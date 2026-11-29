@@ -19,13 +19,35 @@ import { db, handleFirestoreError, OperationType } from './firebase';
 import { deletePostMediaBestEffort } from './mediaPosts';
 import {
   CallType,
+  ChannelRoom,
   ReceiptAiVerdict,
   UserProfile,
   VipBillingCycle,
 } from '../types/social';
 
+export const VIP_WEEKLY_DAYS = 7;
 export const VIP_SUBSCRIPTION_DAYS = 30;
 export const VIP_SUBSCRIPTION_MS = VIP_SUBSCRIPTION_DAYS * 24 * 60 * 60 * 1000;
+
+export function getVipDurationDays(cycle?: VipBillingCycle): number {
+  if (cycle === 'once') return 0;
+  if (cycle === 'weekly') return VIP_WEEKLY_DAYS;
+  return VIP_SUBSCRIPTION_DAYS;
+}
+
+export function formatNgnChannelPriceLabel(
+  priceNgn?: number,
+  billingCycle?: VipBillingCycle,
+  fallbackLabel?: string,
+): string {
+  if (typeof priceNgn === 'number' && Number.isFinite(priceNgn) && priceNgn >= 100) {
+    const formatted = `₦${Math.round(priceNgn).toLocaleString('en-NG')}`;
+    if (billingCycle === 'once') return `${formatted} / One-time`;
+    if (billingCycle === 'weekly') return `${formatted} / Weekly`;
+    return `${formatted} / Monthly`;
+  }
+  return fallbackLabel?.trim() || '';
+}
 
 export interface VoiceNotePayload {
   audioData: string;
@@ -844,6 +866,120 @@ export async function upsertGroupReadReceipt(params: {
   }
 }
 
+export async function ensureCreatorEarningsDoc(params: {
+  creatorId: string;
+  bankName?: string;
+  accountNumber?: string;
+  accountName?: string;
+}): Promise<void> {
+  const earningsRef = doc(db, 'creatorEarnings', params.creatorId);
+  const path = `creatorEarnings/${params.creatorId}`;
+  try {
+    const snap = await retryOnOffline(() => getDoc(earningsRef));
+    const cleanBank = (params.bankName ?? '').trim().slice(0, 80);
+    const cleanAccNum = (params.accountNumber ?? '').trim().slice(0, 20);
+    const cleanAccName = (params.accountName ?? '').trim().slice(0, 100);
+
+    if (!snap.exists()) {
+      await setDoc(earningsRef, {
+        creatorId: params.creatorId,
+        totalGrossNgn: 0,
+        platformFeeNgn: 0,
+        totalEarnedNgn: 0,
+        pendingPayoutNgn: 0,
+        totalRequestedNgn: 0,
+        paidMembersCount: 0,
+        bankName: cleanBank,
+        accountNumber: cleanAccNum,
+        accountName: cleanAccName,
+        updatedAt: serverTimestamp(),
+      });
+    } else if (cleanBank || cleanAccNum || cleanAccName) {
+      await updateDoc(earningsRef, {
+        bankName: cleanBank,
+        accountNumber: cleanAccNum,
+        accountName: cleanAccName,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function saveCreatorBankDetails(params: {
+  creatorId: string;
+  bankName: string;
+  accountNumber: string;
+  accountName: string;
+}): Promise<void> {
+  const cleanBank = params.bankName.trim().slice(0, 80);
+  const cleanAccNum = params.accountNumber.trim().slice(0, 20);
+  const cleanAccName = params.accountName.trim().slice(0, 100);
+  if (!cleanBank || cleanAccNum.length < 6 || !cleanAccName) {
+    throw new Error('Bank name, valid account number, and account name are required.');
+  }
+  await ensureCreatorEarningsDoc({
+    creatorId: params.creatorId,
+    bankName: cleanBank,
+    accountNumber: cleanAccNum,
+    accountName: cleanAccName,
+  });
+}
+
+export async function requestCreatorPayout(params: {
+  creatorId: string;
+  creatorName: string;
+  amountNgn: number;
+  bankName: string;
+  accountNumber: string;
+  accountName: string;
+}): Promise<string> {
+  const cleanAmount = Math.round(params.amountNgn);
+  const cleanBank = params.bankName.trim().slice(0, 80);
+  const cleanAccNum = params.accountNumber.trim().slice(0, 20);
+  const cleanAccName = params.accountName.trim().slice(0, 100);
+
+  if (!Number.isFinite(cleanAmount) || cleanAmount < 100) {
+    throw new Error('Minimum payout amount is ₦100.');
+  }
+  if (!cleanBank || cleanAccNum.length < 6 || !cleanAccName) {
+    throw new Error('Bank name, account number, and account name are required.');
+  }
+
+  const earningsRef = doc(db, 'creatorEarnings', params.creatorId);
+  const reqRef = doc(collection(db, 'payoutRequests'));
+  const path = `payoutRequests/${reqRef.id}`;
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(reqRef, {
+      creatorId: params.creatorId,
+      creatorName: params.creatorName.trim().slice(0, 80) || 'Creator',
+      amountNgn: cleanAmount,
+      bankName: cleanBank,
+      accountNumber: cleanAccNum,
+      accountName: cleanAccName,
+      status: 'pending',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(earningsRef, {
+      pendingPayoutNgn: increment(-cleanAmount),
+      totalRequestedNgn: increment(cleanAmount),
+      lastPayoutRequestId: reqRef.id,
+      bankName: cleanBank,
+      accountNumber: cleanAccNum,
+      accountName: cleanAccName,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+    return reqRef.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
 export async function createFirestoreChannel(params: {
   creatorId: string;
   creatorName: string;
@@ -853,6 +989,10 @@ export async function createFirestoreChannel(params: {
   vipBillingCycle?: VipBillingCycle;
   vipPriceLabel?: string;
   vipPaymentInfo?: string;
+  priceNgn?: number;
+  bankName?: string;
+  accountNumber?: string;
+  accountName?: string;
 }): Promise<string> {
   const cleanName = params.name.trim().slice(0, 80);
   if (!cleanName) {
@@ -861,9 +1001,31 @@ export async function createFirestoreChannel(params: {
 
   const isVip = Boolean(params.isVip);
   const billingCycle: VipBillingCycle =
-    params.vipBillingCycle === 'once' ? 'once' : 'monthly';
+    params.vipBillingCycle === 'once'
+      ? 'once'
+      : params.vipBillingCycle === 'weekly'
+        ? 'weekly'
+        : 'monthly';
+  const cleanPriceNgn =
+    typeof params.priceNgn === 'number' && Number.isFinite(params.priceNgn)
+      ? Math.round(params.priceNgn)
+      : undefined;
+
+  if (isVip && typeof cleanPriceNgn === 'number' && cleanPriceNgn < 100) {
+    throw new Error('Minimum paid channel price is ₦100 NGN.');
+  }
+
+  const cleanBank = (params.bankName ?? '').trim().slice(0, 80);
+  const cleanAccNum = (params.accountNumber ?? '').trim().slice(0, 20);
+  const cleanAccName = (params.accountName ?? '').trim().slice(0, 100);
+
   const channelRef = doc(collection(db, 'channels'));
   const path = `channels/${channelRef.id}`;
+  const computedLabel = formatNgnChannelPriceLabel(
+    cleanPriceNgn,
+    billingCycle,
+    params.vipPriceLabel,
+  );
   const payload: Record<string, unknown> = {
     creatorId: params.creatorId,
     creatorName: params.creatorName.trim().slice(0, 80) || 'Member',
@@ -880,13 +1042,27 @@ export async function createFirestoreChannel(params: {
   if (isVip) {
     payload.isVip = true;
     payload.vipBillingCycle = billingCycle;
-    payload.vipPriceLabel = (params.vipPriceLabel ?? '').trim().slice(0, 60);
+    payload.vipPriceLabel = computedLabel.slice(0, 60);
     payload.vipPaymentInfo = (params.vipPaymentInfo ?? '').trim().slice(0, 500);
     payload.vipMemberIds = [params.creatorId];
+    if (typeof cleanPriceNgn === 'number' && cleanPriceNgn >= 100) {
+      payload.priceNgn = cleanPriceNgn;
+    }
+    if (cleanBank) payload.bankName = cleanBank;
+    if (cleanAccNum) payload.accountNumber = cleanAccNum;
+    if (cleanAccName) payload.accountName = cleanAccName;
   }
 
   try {
     await setDoc(channelRef, payload);
+    if (isVip) {
+      await ensureCreatorEarningsDoc({
+        creatorId: params.creatorId,
+        bankName: cleanBank,
+        accountNumber: cleanAccNum,
+        accountName: cleanAccName,
+      });
+    }
     return channelRef.id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -899,9 +1075,37 @@ export async function updateFirestoreChannelVipSettings(params: {
   vipBillingCycle: VipBillingCycle;
   vipPriceLabel: string;
   vipPaymentInfo: string;
+  priceNgn?: number;
+  bankName?: string;
+  accountNumber?: string;
+  accountName?: string;
 }): Promise<void> {
   const channelRef = doc(db, 'channels', params.channelId);
   const path = `channels/${params.channelId}`;
+  const billingCycle: VipBillingCycle =
+    params.vipBillingCycle === 'once'
+      ? 'once'
+      : params.vipBillingCycle === 'weekly'
+        ? 'weekly'
+        : 'monthly';
+  const cleanPriceNgn =
+    typeof params.priceNgn === 'number' && Number.isFinite(params.priceNgn)
+      ? Math.round(params.priceNgn)
+      : undefined;
+
+  if (typeof cleanPriceNgn === 'number' && cleanPriceNgn < 100) {
+    throw new Error('Minimum paid channel price is ₦100 NGN.');
+  }
+
+  const cleanBank = (params.bankName ?? '').trim().slice(0, 80);
+  const cleanAccNum = (params.accountNumber ?? '').trim().slice(0, 20);
+  const cleanAccName = (params.accountName ?? '').trim().slice(0, 100);
+  const computedLabel = formatNgnChannelPriceLabel(
+    cleanPriceNgn,
+    billingCycle,
+    params.vipPriceLabel,
+  );
+
   try {
     const snap = await retryOnOffline(() => getDoc(channelRef));
     if (!snap.exists()) return;
@@ -913,13 +1117,27 @@ export async function updateFirestoreChannelVipSettings(params: {
       new Set([params.creatorId, ...existingIds]),
     ).slice(0, 50);
 
-    await updateDoc(channelRef, {
+    const updatePayload: Record<string, unknown> = {
       isVip: true,
-      vipBillingCycle: params.vipBillingCycle === 'once' ? 'once' : 'monthly',
-      vipPriceLabel: params.vipPriceLabel.trim().slice(0, 60),
+      vipBillingCycle: billingCycle,
+      vipPriceLabel: computedLabel.slice(0, 60),
       vipPaymentInfo: params.vipPaymentInfo.trim().slice(0, 500),
       vipMemberIds: nextVipIds,
+      bankName: cleanBank,
+      accountNumber: cleanAccNum,
+      accountName: cleanAccName,
       updatedAt: serverTimestamp(),
+    };
+    if (typeof cleanPriceNgn === 'number' && cleanPriceNgn >= 100) {
+      updatePayload.priceNgn = cleanPriceNgn;
+    }
+
+    await updateDoc(channelRef, updatePayload);
+    await ensureCreatorEarningsDoc({
+      creatorId: params.creatorId,
+      bankName: cleanBank,
+      accountNumber: cleanAccNum,
+      accountName: cleanAccName,
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -948,12 +1166,17 @@ export async function grantChannelVipAccess(params: {
       retryOnOffline(() => getDoc(memberRef)),
     ]);
     if (!channelSnap.exists()) return;
-    const rawVip = channelSnap.data().vipMemberIds;
+    const channelData = channelSnap.data();
+    const effectiveCreatorId =
+      typeof channelData.creatorId === 'string' && channelData.creatorId
+        ? channelData.creatorId
+        : params.creatorId;
+    const rawVip = channelData.vipMemberIds;
     const existingIds = Array.isArray(rawVip)
       ? rawVip.filter((id): id is string => typeof id === 'string')
       : [];
     const nextVipIds = Array.from(
-      new Set([params.creatorId, ...existingIds, params.userId]),
+      new Set([effectiveCreatorId, ...existingIds, params.userId]),
     ).slice(0, 50);
 
     const postsSnap = await getDocs(
@@ -961,10 +1184,19 @@ export async function grantChannelVipAccess(params: {
         collection(db, 'channels', params.channelId, 'posts'),
         where('channelId', '==', params.channelId),
         where('visibility', '==', 'vip'),
+        where('authorId', '==', effectiveCreatorId),
       ),
     );
 
-    const isOneTime = channelSnap.data().vipBillingCycle === 'once';
+    const cycle: VipBillingCycle =
+      channelData.vipBillingCycle === 'once'
+        ? 'once'
+        : channelData.vipBillingCycle === 'weekly'
+          ? 'weekly'
+          : 'monthly';
+    const isOneTime = cycle === 'once';
+    const durationDays = getVipDurationDays(cycle);
+    const durationMs = durationDays * 24 * 60 * 60 * 1000;
     const existingExpires = memberSnap.exists()
       ? memberSnap.data().expiresAt
       : null;
@@ -973,30 +1205,31 @@ export async function grantChannelVipAccess(params: {
       existingExpires instanceof Timestamp && existingExpires.toMillis() > nowMs
         ? existingExpires.toMillis()
         : nowMs;
-    const nextExpiresAt = Timestamp.fromMillis(baseMs + VIP_SUBSCRIPTION_MS);
+    const nextExpiresAt = Timestamp.fromMillis(baseMs + durationMs);
+    const accessMode = isOneTime ? 'lifetime' : cycle === 'weekly' ? 'weekly' : 'monthly';
 
     const batch = writeBatch(db);
     if (memberSnap.exists()) {
       if (isOneTime) {
         batch.update(memberRef, {
-          grantedBy: params.creatorId,
+          grantedBy: effectiveCreatorId,
           accessMode: 'lifetime',
           expiresAt: deleteField(),
           durationDays: deleteField(),
         });
       } else {
         batch.update(memberRef, {
-          grantedBy: params.creatorId,
-          accessMode: 'monthly',
+          grantedBy: effectiveCreatorId,
+          accessMode,
           expiresAt: nextExpiresAt,
-          durationDays: VIP_SUBSCRIPTION_DAYS,
+          durationDays,
         });
       }
     } else if (isOneTime) {
       batch.set(memberRef, {
         userId: params.userId,
         channelId: params.channelId,
-        grantedBy: params.creatorId,
+        grantedBy: effectiveCreatorId,
         accessMode: 'lifetime',
         createdAt: serverTimestamp(),
       });
@@ -1004,10 +1237,10 @@ export async function grantChannelVipAccess(params: {
       batch.set(memberRef, {
         userId: params.userId,
         channelId: params.channelId,
-        grantedBy: params.creatorId,
-        accessMode: 'monthly',
+        grantedBy: effectiveCreatorId,
+        accessMode,
         expiresAt: nextExpiresAt,
-        durationDays: VIP_SUBSCRIPTION_DAYS,
+        durationDays,
         createdAt: serverTimestamp(),
       });
     }
@@ -1021,6 +1254,186 @@ export async function grantChannelVipAccess(params: {
     }
     await batch.commit();
   } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function completePaystackChannelJoin(params: {
+  reference: string;
+  channel: ChannelRoom;
+  user: UserProfile;
+  grossAmountNgn: number;
+  platformFeeNgn: number;
+  creatorShareNgn: number;
+  billingCycle: VipBillingCycle;
+  durationDays: number;
+}): Promise<void> {
+  const cleanRef = params.reference.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  if (cleanRef.length < 4) {
+    throw new Error('Invalid Paystack transaction reference.');
+  }
+
+  const channelId = params.channel.id;
+  const creatorId = params.channel.creatorId;
+  const userId = params.user.id;
+  const txRef = doc(db, 'paystackTransactions', cleanRef);
+  const channelRef = doc(db, 'channels', channelId);
+  const memberRef = doc(db, 'channels', channelId, 'vipMembers', userId);
+  const earningsRef = doc(db, 'creatorEarnings', creatorId);
+  const path = `paystackTransactions/${cleanRef}`;
+
+  const runBatch = async (createEarningsDoc: boolean) => {
+    const [channelSnap, memberSnap] = await Promise.all([
+      retryOnOffline(() => getDoc(channelRef)),
+      retryOnOffline(() => getDoc(memberRef)),
+    ]);
+
+    if (!channelSnap.exists()) {
+      throw new Error('Channel not found.');
+    }
+
+    const channelData = channelSnap.data();
+    const effectiveCreatorId =
+      typeof channelData.creatorId === 'string' && channelData.creatorId
+        ? channelData.creatorId
+        : creatorId;
+    const rawVip = channelData.vipMemberIds;
+    const existingIds = Array.isArray(rawVip)
+      ? rawVip.filter((id): id is string => typeof id === 'string')
+      : [];
+    const mergedVipIds = Array.from(
+      new Set([effectiveCreatorId, ...existingIds, userId]),
+    );
+    const canUpdateChannelVipIds = mergedVipIds.length <= 50;
+
+    const isOneTime = params.billingCycle === 'once';
+    const accessMode = isOneTime
+      ? 'lifetime'
+      : params.billingCycle === 'weekly'
+        ? 'weekly'
+        : 'monthly';
+    const safeDays = isOneTime ? 0 : Math.max(1, params.durationDays || 30);
+    const existingExpires = memberSnap.exists()
+      ? memberSnap.data().expiresAt
+      : null;
+    const nowMs = Date.now();
+    const baseMs =
+      existingExpires instanceof Timestamp && existingExpires.toMillis() > nowMs
+        ? existingExpires.toMillis()
+        : nowMs;
+    const nextExpiresAt = Timestamp.fromMillis(
+      baseMs + safeDays * 24 * 60 * 60 * 1000,
+    );
+
+    const batch = writeBatch(db);
+    batch.set(txRef, {
+      reference: cleanRef,
+      channelId,
+      channelName: params.channel.name.trim().slice(0, 80) || 'Channel',
+      creatorId: effectiveCreatorId,
+      userId,
+      userName: params.user.name.trim().slice(0, 80) || 'Member',
+      grossAmountNgn: Math.round(params.grossAmountNgn),
+      platformFeeNgn: Math.round(params.platformFeeNgn),
+      creatorShareNgn: Math.round(params.creatorShareNgn),
+      billingCycle: params.billingCycle,
+      durationDays: safeDays,
+      currency: 'NGN',
+      status: 'success',
+      createdAt: serverTimestamp(),
+    });
+
+    if (memberSnap.exists()) {
+      if (isOneTime) {
+        batch.update(memberRef, {
+          accessMode: 'lifetime',
+          expiresAt: deleteField(),
+          durationDays: deleteField(),
+          lastTransactionId: cleanRef,
+        });
+      } else {
+        batch.update(memberRef, {
+          accessMode,
+          expiresAt: nextExpiresAt,
+          durationDays: safeDays,
+          lastTransactionId: cleanRef,
+        });
+      }
+    } else if (isOneTime) {
+      batch.set(memberRef, {
+        userId,
+        channelId,
+        grantedBy: effectiveCreatorId,
+        accessMode: 'lifetime',
+        lastTransactionId: cleanRef,
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(memberRef, {
+        userId,
+        channelId,
+        grantedBy: effectiveCreatorId,
+        accessMode,
+        expiresAt: nextExpiresAt,
+        durationDays: safeDays,
+        lastTransactionId: cleanRef,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    if (canUpdateChannelVipIds) {
+      batch.update(channelRef, {
+        vipMemberIds: mergedVipIds,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    if (createEarningsDoc) {
+      batch.set(earningsRef, {
+        creatorId,
+        totalGrossNgn: Math.round(params.grossAmountNgn),
+        platformFeeNgn: Math.round(params.platformFeeNgn),
+        totalEarnedNgn: Math.round(params.creatorShareNgn),
+        pendingPayoutNgn: Math.round(params.creatorShareNgn),
+        totalRequestedNgn: 0,
+        paidMembersCount: 1,
+        bankName: (params.channel.bankName ?? '').trim().slice(0, 80),
+        accountNumber: (params.channel.accountNumber ?? '').trim().slice(0, 20),
+        accountName: (params.channel.accountName ?? '').trim().slice(0, 100),
+        lastTransactionId: cleanRef,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.update(earningsRef, {
+        totalGrossNgn: increment(Math.round(params.grossAmountNgn)),
+        platformFeeNgn: increment(Math.round(params.platformFeeNgn)),
+        totalEarnedNgn: increment(Math.round(params.creatorShareNgn)),
+        pendingPayoutNgn: increment(Math.round(params.creatorShareNgn)),
+        paidMembersCount: increment(1),
+        lastTransactionId: cleanRef,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+  };
+
+  try {
+    await runBatch(false);
+  } catch (error) {
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code)
+        : '';
+    const msg = error instanceof Error ? error.message.toLowerCase() : '';
+    if (code === 'not-found' || msg.includes('no document to update')) {
+      try {
+        await runBatch(true);
+        return;
+      } catch (retryErr) {
+        handleFirestoreError(retryErr, OperationType.WRITE, path);
+      }
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
@@ -1044,14 +1457,19 @@ export async function revokeChannelVipAccess(params: {
   try {
     const channelSnap = await retryOnOffline(() => getDoc(channelRef));
     if (!channelSnap.exists()) return;
-    const rawVip = channelSnap.data().vipMemberIds;
+    const channelData = channelSnap.data();
+    const effectiveCreatorId =
+      typeof channelData.creatorId === 'string' && channelData.creatorId
+        ? channelData.creatorId
+        : params.creatorId;
+    const rawVip = channelData.vipMemberIds;
     const existingIds = Array.isArray(rawVip)
       ? rawVip.filter(
           (id): id is string => typeof id === 'string' && id !== params.userId,
         )
       : [];
     const nextVipIds = Array.from(
-      new Set([params.creatorId, ...existingIds]),
+      new Set([effectiveCreatorId, ...existingIds]),
     ).slice(0, 50);
 
     const postsSnap = await getDocs(
@@ -1059,6 +1477,7 @@ export async function revokeChannelVipAccess(params: {
         collection(db, 'channels', params.channelId, 'posts'),
         where('channelId', '==', params.channelId),
         where('visibility', '==', 'vip'),
+        where('authorId', '==', effectiveCreatorId),
       ),
     );
 
@@ -1094,7 +1513,9 @@ export async function pruneExpiredChannelVipMembers(params: {
       ),
     ]);
     if (!channelSnap.exists()) return 0;
-    if (channelSnap.data().vipBillingCycle === 'once') return 0;
+    const channelData = channelSnap.data();
+    if (channelData.creatorId !== params.creatorId) return 0;
+    if (channelData.vipBillingCycle === 'once') return 0;
 
     const nowMs = Date.now();
     const expiredIds = new Set<string>();
@@ -1107,7 +1528,7 @@ export async function pruneExpiredChannelVipMembers(params: {
       }
     }
 
-    const rawVip = channelSnap.data().vipMemberIds;
+    const rawVip = channelData.vipMemberIds;
     const existingIds = Array.isArray(rawVip)
       ? rawVip.filter((id): id is string => typeof id === 'string')
       : [];
@@ -1128,6 +1549,7 @@ export async function pruneExpiredChannelVipMembers(params: {
         collection(db, 'channels', params.channelId, 'posts'),
         where('channelId', '==', params.channelId),
         where('visibility', '==', 'vip'),
+        where('authorId', '==', params.creatorId),
       ),
     );
 
@@ -1141,6 +1563,58 @@ export async function pruneExpiredChannelVipMembers(params: {
     }
     await batch.commit();
     return removedCount;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function syncChannelVipPostVisibility(params: {
+  channelId: string;
+  creatorId: string;
+}): Promise<void> {
+  const channelRef = doc(db, 'channels', params.channelId);
+  const path = `channels/${params.channelId}/posts`;
+  try {
+    const channelSnap = await retryOnOffline(() => getDoc(channelRef));
+    if (!channelSnap.exists()) return;
+    const channelData = channelSnap.data();
+    if (!channelData.isVip || channelData.creatorId !== params.creatorId) return;
+
+    const rawVip = channelData.vipMemberIds;
+    const existingIds = Array.isArray(rawVip)
+      ? rawVip.filter((id): id is string => typeof id === 'string')
+      : [];
+    const expectedVipIds = Array.from(
+      new Set([params.creatorId, ...existingIds]),
+    ).slice(0, 50);
+
+    const postsSnap = await getDocs(
+      query(
+        collection(db, 'channels', params.channelId, 'posts'),
+        where('channelId', '==', params.channelId),
+        where('visibility', '==', 'vip'),
+        where('authorId', '==', params.creatorId),
+      ),
+    );
+    if (postsSnap.empty) return;
+
+    const expectedSet = new Set(expectedVipIds);
+    const docsToUpdate = postsSnap.docs.filter((postDoc) => {
+      const rawVis = postDoc.data().visibleTo;
+      const prevVis = Array.isArray(rawVis)
+        ? rawVis.filter((id): id is string => typeof id === 'string')
+        : [];
+      if (prevVis.length !== expectedSet.size) return true;
+      return prevVis.some((id) => !expectedSet.has(id));
+    });
+
+    if (docsToUpdate.length === 0) return;
+
+    const batch = writeBatch(db);
+    for (const postDoc of docsToUpdate) {
+      batch.update(postDoc.ref, { visibleTo: expectedVipIds });
+    }
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -1365,12 +1839,17 @@ export async function approveChannelVipReceipt(params: {
     ]);
     if (!channelSnap.exists()) return;
 
-    const rawVip = channelSnap.data().vipMemberIds;
+    const channelData = channelSnap.data();
+    const effectiveCreatorId =
+      typeof channelData.creatorId === 'string' && channelData.creatorId
+        ? channelData.creatorId
+        : params.creatorId;
+    const rawVip = channelData.vipMemberIds;
     const existingIds = Array.isArray(rawVip)
       ? rawVip.filter((id): id is string => typeof id === 'string')
       : [];
     const nextVipIds = Array.from(
-      new Set([params.creatorId, ...existingIds, params.subscriberId]),
+      new Set([effectiveCreatorId, ...existingIds, params.subscriberId]),
     ).slice(0, 50);
 
     const postsSnap = await getDocs(
@@ -1378,10 +1857,19 @@ export async function approveChannelVipReceipt(params: {
         collection(db, 'channels', params.channelId, 'posts'),
         where('channelId', '==', params.channelId),
         where('visibility', '==', 'vip'),
+        where('authorId', '==', effectiveCreatorId),
       ),
     );
 
-    const isOneTime = channelSnap.data().vipBillingCycle === 'once';
+    const cycle: VipBillingCycle =
+      channelData.vipBillingCycle === 'once'
+        ? 'once'
+        : channelSnap.data().vipBillingCycle === 'weekly'
+          ? 'weekly'
+          : 'monthly';
+    const isOneTime = cycle === 'once';
+    const durationDays = getVipDurationDays(cycle);
+    const durationMs = durationDays * 24 * 60 * 60 * 1000;
     const existingExpires = memberSnap.exists()
       ? memberSnap.data().expiresAt
       : null;
@@ -1390,7 +1878,8 @@ export async function approveChannelVipReceipt(params: {
       existingExpires instanceof Timestamp && existingExpires.toMillis() > nowMs
         ? existingExpires.toMillis()
         : nowMs;
-    const nextExpiresAt = Timestamp.fromMillis(baseMs + VIP_SUBSCRIPTION_MS);
+    const nextExpiresAt = Timestamp.fromMillis(baseMs + durationMs);
+    const accessMode = isOneTime ? 'lifetime' : cycle === 'weekly' ? 'weekly' : 'monthly';
 
     const batch = writeBatch(db);
     batch.update(receiptRef, {
@@ -1409,9 +1898,9 @@ export async function approveChannelVipReceipt(params: {
       } else {
         batch.update(memberRef, {
           grantedBy: params.creatorId,
-          accessMode: 'monthly',
+          accessMode,
           expiresAt: nextExpiresAt,
-          durationDays: VIP_SUBSCRIPTION_DAYS,
+          durationDays,
         });
       }
     } else if (isOneTime) {
@@ -1427,9 +1916,9 @@ export async function approveChannelVipReceipt(params: {
         userId: params.subscriberId,
         channelId: params.channelId,
         grantedBy: params.creatorId,
-        accessMode: 'monthly',
+        accessMode,
         expiresAt: nextExpiresAt,
-        durationDays: VIP_SUBSCRIPTION_DAYS,
+        durationDays,
         createdAt: serverTimestamp(),
       });
     }

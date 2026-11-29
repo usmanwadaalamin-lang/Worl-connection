@@ -295,7 +295,7 @@ service cloud.firestore {
 
     function isValidChannel(data) {
       return data.keys().hasAll(['creatorId', 'creatorName', 'name', 'description', 'followersCount', 'lastMessage', 'visibility', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['creatorId', 'creatorName', 'name', 'description', 'followersCount', 'lastMessage', 'messageSeq', 'visibility', 'isVip', 'vipPriceLabel', 'vipPaymentInfo', 'vipMemberIds', 'vipBillingCycle', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['creatorId', 'creatorName', 'name', 'description', 'followersCount', 'lastMessage', 'messageSeq', 'visibility', 'isVip', 'vipPriceLabel', 'vipPaymentInfo', 'vipMemberIds', 'vipBillingCycle', 'priceNgn', 'bankName', 'accountNumber', 'accountName', 'createdAt', 'updatedAt'])
         && isValidId(data.creatorId)
         && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 80
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
@@ -308,7 +308,11 @@ service cloud.firestore {
         && (!('vipPriceLabel' in data) || (data.vipPriceLabel is string && data.vipPriceLabel.size() <= 60))
         && (!('vipPaymentInfo' in data) || (data.vipPaymentInfo is string && data.vipPaymentInfo.size() <= 500))
         && (!('vipMemberIds' in data) || isValidMemberIdList(data.vipMemberIds))
-        && (!('vipBillingCycle' in data) || data.vipBillingCycle in ['monthly', 'once'])
+        && (!('vipBillingCycle' in data) || data.vipBillingCycle in ['weekly', 'monthly', 'once'])
+        && (!('priceNgn' in data) || (data.priceNgn is int && data.priceNgn >= 100 && data.priceNgn <= 100000000))
+        && (!('bankName' in data) || (data.bankName is string && data.bankName.size() <= 80))
+        && (!('accountNumber' in data) || (data.accountNumber is string && data.accountNumber.size() <= 20))
+        && (!('accountName' in data) || (data.accountName is string && data.accountName.size() <= 100))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -322,16 +326,17 @@ service cloud.firestore {
 
     function isValidChannelVipMember(data) {
       return data.keys().hasAll(['userId', 'channelId', 'grantedBy', 'createdAt'])
-        && data.keys().hasOnly(['userId', 'channelId', 'grantedBy', 'accessMode', 'expiresAt', 'durationDays', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'channelId', 'grantedBy', 'accessMode', 'expiresAt', 'durationDays', 'lastTransactionId', 'createdAt'])
         && isValidId(data.userId)
         && isValidId(data.channelId)
         && isValidId(data.grantedBy)
-        && (!('accessMode' in data) || data.accessMode in ['monthly', 'lifetime'])
+        && (!('accessMode' in data) || data.accessMode in ['weekly', 'monthly', 'lifetime'])
         && (
           (('accessMode' in data) && data.accessMode == 'lifetime' && !('expiresAt' in data))
           || ('expiresAt' in data && data.expiresAt is timestamp)
         )
         && (!('durationDays' in data) || (data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 365))
+        && (!('lastTransactionId' in data) || isValidId(data.lastTransactionId))
         && data.createdAt is timestamp;
     }
 
@@ -410,6 +415,81 @@ service cloud.firestore {
         && data.sdpMid is string && data.sdpMid.size() <= 64
         && data.sdpMLineIndex is int && data.sdpMLineIndex >= 0 && data.sdpMLineIndex <= 32
         && data.createdAt is timestamp;
+    }
+
+    function isValidPaystackTransaction(data) {
+      return data.keys().hasAll([
+          'reference', 'channelId', 'channelName', 'creatorId', 'userId', 'userName',
+          'grossAmountNgn', 'platformFeeNgn', 'creatorShareNgn',
+          'billingCycle', 'durationDays', 'currency', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'reference', 'channelId', 'channelName', 'creatorId', 'userId', 'userName',
+          'grossAmountNgn', 'platformFeeNgn', 'creatorShareNgn',
+          'billingCycle', 'durationDays', 'currency', 'status', 'createdAt'
+        ])
+        && isValidId(data.reference)
+        && data.reference.size() >= 4
+        && isValidId(data.channelId)
+        && data.channelName is string && data.channelName.size() >= 1 && data.channelName.size() <= 80
+        && isValidId(data.creatorId)
+        && isValidId(data.userId)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80
+        && data.grossAmountNgn is int && data.grossAmountNgn >= 100 && data.grossAmountNgn <= 100000000
+        && data.platformFeeNgn is int && data.platformFeeNgn >= 0
+        && data.creatorShareNgn is int && data.creatorShareNgn >= 0
+        && data.platformFeeNgn + data.creatorShareNgn == data.grossAmountNgn
+        && data.billingCycle in ['weekly', 'monthly', 'once']
+        && data.durationDays is int && data.durationDays >= 0 && data.durationDays <= 365
+        && data.currency == 'NGN'
+        && data.status == 'success'
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCreatorEarnings(data) {
+      return data.keys().hasAll([
+          'creatorId', 'totalGrossNgn', 'platformFeeNgn', 'totalEarnedNgn',
+          'pendingPayoutNgn', 'totalRequestedNgn', 'paidMembersCount', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'creatorId', 'totalGrossNgn', 'platformFeeNgn', 'totalEarnedNgn',
+          'pendingPayoutNgn', 'totalRequestedNgn', 'paidMembersCount',
+          'bankName', 'accountNumber', 'accountName',
+          'lastTransactionId', 'lastPayoutRequestId', 'updatedAt'
+        ])
+        && isValidId(data.creatorId)
+        && data.totalGrossNgn is int && data.totalGrossNgn >= 0
+        && data.platformFeeNgn is int && data.platformFeeNgn >= 0
+        && data.totalEarnedNgn is int && data.totalEarnedNgn >= 0
+        && data.pendingPayoutNgn is int && data.pendingPayoutNgn >= 0
+        && data.totalRequestedNgn is int && data.totalRequestedNgn >= 0
+        && data.paidMembersCount is int && data.paidMembersCount >= 0
+        && (!('bankName' in data) || (data.bankName is string && data.bankName.size() <= 80))
+        && (!('accountNumber' in data) || (data.accountNumber is string && data.accountNumber.size() <= 20))
+        && (!('accountName' in data) || (data.accountName is string && data.accountName.size() <= 100))
+        && (!('lastTransactionId' in data) || isValidId(data.lastTransactionId))
+        && (!('lastPayoutRequestId' in data) || isValidId(data.lastPayoutRequestId))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPayoutRequest(data) {
+      return data.keys().hasAll([
+          'creatorId', 'creatorName', 'amountNgn', 'bankName',
+          'accountNumber', 'accountName', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'creatorId', 'creatorName', 'amountNgn', 'bankName',
+          'accountNumber', 'accountName', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.creatorId)
+        && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 80
+        && data.amountNgn is int && data.amountNgn >= 100 && data.amountNgn <= 100000000
+        && data.bankName is string && data.bankName.size() >= 2 && data.bankName.size() <= 80
+        && data.accountNumber is string && data.accountNumber.size() >= 6 && data.accountNumber.size() <= 20
+        && data.accountName is string && data.accountName.size() >= 2 && data.accountName.size() <= 100
+        && data.status in ['pending', 'processing', 'paid', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     match /users/{userId} {
@@ -858,7 +938,27 @@ service cloud.firestore {
             isOwner(existing().creatorId)
             && incoming().updatedAt == request.time
             && (!('vipMemberIds' in incoming()) || existing().creatorId in incoming().vipMemberIds)
-            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'lastMessage', 'messageSeq', 'isVip', 'vipPriceLabel', 'vipPaymentInfo', 'vipMemberIds', 'vipBillingCycle', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'description', 'lastMessage', 'messageSeq',
+              'isVip', 'vipPriceLabel', 'vipPaymentInfo', 'vipMemberIds', 'vipBillingCycle',
+              'priceNgn', 'bankName', 'accountNumber', 'accountName', 'updatedAt'
+            ])
+          )
+          ||
+          (
+            incoming().updatedAt == request.time
+            && ('isVip' in existing()) && existing().isVip == true
+            && ('vipMemberIds' in incoming())
+            && existing().creatorId in incoming().vipMemberIds
+            && request.auth.uid in incoming().vipMemberIds
+            && (!('vipMemberIds' in existing()) || (
+              incoming().vipMemberIds.hasAll(existing().vipMemberIds)
+              && incoming().vipMemberIds.size() <= existing().vipMemberIds.size() + 1
+            ))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['vipMemberIds', 'updatedAt'])
+            && existsAfter(/databases/$(database)/documents/channels/$(channelId)/vipMembers/$(request.auth.uid))
+            && ('lastTransactionId' in getAfter(/databases/$(database)/documents/channels/$(channelId)/vipMembers/$(request.auth.uid)).data)
+            && existsAfter(/databases/$(database)/documents/paystackTransactions/$(getAfter(/databases/$(database)/documents/channels/$(channelId)/vipMembers/$(request.auth.uid)).data.lastTransactionId))
           )
           ||
           (
@@ -917,30 +1017,59 @@ service cloud.firestore {
           && isValidChannelVipMember(incoming())
           && incoming().userId == userId
           && incoming().channelId == channelId
-          && incoming().grantedBy == request.auth.uid
           && (
             (('accessMode' in incoming()) && incoming().accessMode == 'lifetime')
             || ('expiresAt' in incoming() && incoming().expiresAt > request.time)
           )
           && incoming().createdAt == request.time
           && exists(/databases/$(database)/documents/channels/$(channelId))
-          && get(/databases/$(database)/documents/channels/$(channelId)).data.creatorId == request.auth.uid
-          && exists(/databases/$(database)/documents/users/$(userId));
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && (
+            (
+              incoming().grantedBy == request.auth.uid
+              && get(/databases/$(database)/documents/channels/$(channelId)).data.creatorId == request.auth.uid
+            )
+            ||
+            (
+              isOwner(userId)
+              && ('lastTransactionId' in incoming())
+              && incoming().grantedBy == get(/databases/$(database)/documents/channels/$(channelId)).data.creatorId
+              && existsAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId))
+              && getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.userId == request.auth.uid
+              && getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.channelId == channelId
+              && getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.status == 'success'
+            )
+          );
         allow update: if isVerifiedUser()
           && isValidId(channelId)
           && isValidId(userId)
           && isValidChannelVipMember(incoming())
           && incoming().userId == existing().userId
           && incoming().channelId == existing().channelId
-          && incoming().grantedBy == request.auth.uid
           && incoming().createdAt == existing().createdAt
           && (
             (('accessMode' in incoming()) && incoming().accessMode == 'lifetime')
             || ('expiresAt' in incoming() && incoming().expiresAt > request.time)
           )
           && exists(/databases/$(database)/documents/channels/$(channelId))
-          && get(/databases/$(database)/documents/channels/$(channelId)).data.creatorId == request.auth.uid
-          && incoming().diff(existing()).affectedKeys().hasOnly(['grantedBy', 'accessMode', 'expiresAt', 'durationDays']);
+          && (
+            (
+              incoming().grantedBy == request.auth.uid
+              && get(/databases/$(database)/documents/channels/$(channelId)).data.creatorId == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['grantedBy', 'accessMode', 'expiresAt', 'durationDays'])
+            )
+            ||
+            (
+              isOwner(userId)
+              && ('lastTransactionId' in incoming())
+              && incoming().grantedBy == existing().grantedBy
+              && existsAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId))
+              && getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.userId == request.auth.uid
+              && getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.channelId == channelId
+              && getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.status == 'success'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['accessMode', 'expiresAt', 'durationDays', 'lastTransactionId'])
+            )
+          );
         allow delete: if isVerifiedUser()
           && isValidId(channelId)
           && isValidId(userId)
@@ -1056,7 +1185,6 @@ service cloud.firestore {
           && isValidId(channelId)
           && isValidId(channelPostId)
           && isValidChannelPost(incoming())
-          && isOwner(existing().authorId)
           && incoming().channelId == existing().channelId
           && incoming().authorId == existing().authorId
           && incoming().authorName == existing().authorName
@@ -1064,7 +1192,16 @@ service cloud.firestore {
           && incoming().visibility == 'vip'
           && existing().visibility == 'vip'
           && incoming().createdAt == existing().createdAt
-          && incoming().diff(existing()).affectedKeys().hasOnly(['visibleTo']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['visibleTo'])
+          && (
+            isOwner(existing().authorId)
+            || (
+              request.auth.uid in incoming().visibleTo
+              && incoming().visibleTo.hasAll(existing().visibleTo)
+              && incoming().visibleTo.size() <= existing().visibleTo.size() + 1
+              && existsAfter(/databases/$(database)/documents/channels/$(channelId)/vipMembers/$(request.auth.uid))
+            )
+          );
         allow delete: if isVerifiedUser()
           && isValidId(channelId)
           && isValidId(channelPostId)
@@ -1159,6 +1296,141 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/calls/$(callId)).data.calleeId == incoming().senderId
           && get(/databases/$(database)/documents/calls/$(callId)).data.callerId == incoming().recipientId;
       }
+    }
+
+    match /paystackTransactions/{transactionId} {
+      allow get: if isSignedIn()
+        && isValidId(transactionId)
+        && resource != null
+        && (
+          existing().userId == request.auth.uid
+          || existing().creatorId == request.auth.uid
+          || isAdmin()
+        );
+      allow list: if isSignedIn()
+        && (
+          existing().userId == request.auth.uid
+          || existing().creatorId == request.auth.uid
+          || isAdmin()
+        );
+      allow create: if isVerifiedUser()
+        && isValidId(transactionId)
+        && isValidPaystackTransaction(incoming())
+        && incoming().reference == transactionId
+        && incoming().userId == request.auth.uid
+        && incoming().creatorId != request.auth.uid
+        && incoming().currency == 'NGN'
+        && incoming().status == 'success'
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/channels/$(incoming().channelId))
+        && get(/databases/$(database)/documents/channels/$(incoming().channelId)).data.creatorId == incoming().creatorId
+        && ('isVip' in get(/databases/$(database)/documents/channels/$(incoming().channelId)).data)
+        && get(/databases/$(database)/documents/channels/$(incoming().channelId)).data.isVip == true
+        && ('priceNgn' in get(/databases/$(database)/documents/channels/$(incoming().channelId)).data)
+        && incoming().grossAmountNgn >= get(/databases/$(database)/documents/channels/$(incoming().channelId)).data.priceNgn;
+    }
+
+    match /creatorEarnings/{creatorId} {
+      allow get: if isSignedIn()
+        && isValidId(creatorId)
+        && (isOwner(creatorId) || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().creatorId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(creatorId)
+        && isValidCreatorEarnings(incoming())
+        && incoming().creatorId == creatorId
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isOwner(creatorId)
+            && incoming().totalGrossNgn == 0
+            && incoming().platformFeeNgn == 0
+            && incoming().totalEarnedNgn == 0
+            && incoming().pendingPayoutNgn == 0
+            && incoming().totalRequestedNgn == 0
+            && incoming().paidMembersCount == 0
+          )
+          ||
+          (
+            ('lastTransactionId' in incoming())
+            && isValidId(incoming().lastTransactionId)
+            && existsAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId))
+            && getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.creatorId == creatorId
+            && getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.userId == request.auth.uid
+            && incoming().totalGrossNgn == getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.grossAmountNgn
+            && incoming().platformFeeNgn == getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.platformFeeNgn
+            && incoming().totalEarnedNgn == getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.creatorShareNgn
+            && incoming().pendingPayoutNgn == getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.creatorShareNgn
+            && incoming().totalRequestedNgn == 0
+            && incoming().paidMembersCount == 1
+          )
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(creatorId)
+        && isValidCreatorEarnings(incoming())
+        && incoming().creatorId == existing().creatorId
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isOwner(creatorId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['bankName', 'accountNumber', 'accountName', 'updatedAt'])
+          )
+          ||
+          (
+            isOwner(creatorId)
+            && ('lastPayoutRequestId' in incoming())
+            && isValidId(incoming().lastPayoutRequestId)
+            && existsAfter(/databases/$(database)/documents/payoutRequests/$(incoming().lastPayoutRequestId))
+            && getAfter(/databases/$(database)/documents/payoutRequests/$(incoming().lastPayoutRequestId)).data.creatorId == creatorId
+            && getAfter(/databases/$(database)/documents/payoutRequests/$(incoming().lastPayoutRequestId)).data.amountNgn >= 100
+            && incoming().pendingPayoutNgn == existing().pendingPayoutNgn - getAfter(/databases/$(database)/documents/payoutRequests/$(incoming().lastPayoutRequestId)).data.amountNgn
+            && incoming().totalRequestedNgn == existing().totalRequestedNgn + getAfter(/databases/$(database)/documents/payoutRequests/$(incoming().lastPayoutRequestId)).data.amountNgn
+            && incoming().pendingPayoutNgn >= 0
+            && incoming().diff(existing()).affectedKeys().hasOnly(['pendingPayoutNgn', 'totalRequestedNgn', 'lastPayoutRequestId', 'bankName', 'accountNumber', 'accountName', 'updatedAt'])
+          )
+          ||
+          (
+            ('lastTransactionId' in incoming())
+            && isValidId(incoming().lastTransactionId)
+            && existsAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId))
+            && getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.creatorId == creatorId
+            && getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.userId == request.auth.uid
+            && incoming().totalGrossNgn == existing().totalGrossNgn + getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.grossAmountNgn
+            && incoming().platformFeeNgn == existing().platformFeeNgn + getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.platformFeeNgn
+            && incoming().totalEarnedNgn == existing().totalEarnedNgn + getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.creatorShareNgn
+            && incoming().pendingPayoutNgn == existing().pendingPayoutNgn + getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.creatorShareNgn
+            && incoming().paidMembersCount == existing().paidMembersCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['totalGrossNgn', 'platformFeeNgn', 'totalEarnedNgn', 'pendingPayoutNgn', 'paidMembersCount', 'lastTransactionId', 'updatedAt'])
+          )
+        );
+    }
+
+    match /payoutRequests/{requestId} {
+      allow get: if isSignedIn()
+        && isValidId(requestId)
+        && resource != null
+        && (existing().creatorId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().creatorId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidPayoutRequest(incoming())
+        && incoming().creatorId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/creatorEarnings/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/creatorEarnings/$(request.auth.uid)).data.lastPayoutRequestId == requestId;
+      allow update: if isAdmin()
+        && isValidId(requestId)
+        && isValidPayoutRequest(incoming())
+        && incoming().creatorId == existing().creatorId
+        && incoming().amountNgn == existing().amountNgn
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().status in ['pending', 'processing', 'paid', 'rejected']
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
     }
   }
 }

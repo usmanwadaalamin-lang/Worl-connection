@@ -291,6 +291,52 @@ export interface Translations {
   vipApproveLifetimeBtn: string;
   vipApprovedLifetimeStatus: string;
   vipReceiptSentOnceToast: string;
+  // Paid Channels (NGN Paystack) & Creator Earnings
+  channelTierLabel: string;
+  channelTierFreeLabel: string;
+  channelTierPaidLabel: string;
+  vipBillingWeeklyLabel: string;
+  vipBillingWeeklyHint: string;
+  vipWeeklyBadge: string;
+  vipMonthlyShort: string;
+  vipOnceShort: string;
+  priceNgnLabel: string;
+  errMinPriceNgn: string;
+  creatorBankSectionTitle: string;
+  bankNameLabel: string;
+  accountNumberLabel: string;
+  accountNameLabel: string;
+  errBankDetailsRequired: string;
+  payAndJoinBtn: string;
+  renewAndJoinBtn: string;
+  processingPaystackBtn: string;
+  verifyingPaystackBtn: string;
+  paystackSuccessToast: string;
+  paystackEmailLabel: string;
+  paystackEmailPlaceholder: string;
+  paystackMissingKeyErr: string;
+  paystackSecuredNote: string;
+  manualTransferToggle: string;
+  creatorEarningsTitle: string;
+  creatorEarningsSub: string;
+  totalPaidMembersLabel: string;
+  creatorBalanceLabel: string;
+  grossRevenueLabel: string;
+  platformFeeNoteLabel: string;
+  requestedPayoutTotalLabel: string;
+  requestPayoutBtn: string;
+  requestingPayoutBtn: string;
+  payoutRequestedToast: string;
+  errNoPayoutBalance: string;
+  saveBankDetailsBtn: string;
+  bankDetailsSavedToast: string;
+  recentPayoutsTitle: string;
+  payoutStatusPending: string;
+  payoutStatusPaid: string;
+  payoutStatusProcessing: string;
+  payoutStatusRejected: string;
+  vipAutoLockWeeklyBanner: string;
+  vipExpiredWeeklyDesc: string;
   // Chat AI Features (Translate, Transcribe, Summarize)
   translateBtn: string;
   translatingLabel: string;
@@ -688,6 +734,56 @@ const HAUSA: Translations = {
   vipApprovedLifetimeStatus: 'An Amince · VIP Na Dindindin',
   vipReceiptSentOnceToast:
     'An tura rasit! Mai channel zai duba alert ya buɗe maka VIP na dindindin.',
+  channelTierLabel: 'Nau’in Channel',
+  channelTierFreeLabel: 'Kyauta (Free)',
+  channelTierPaidLabel: 'Na Kuɗi (VIP / Course)',
+  vipBillingWeeklyLabel: 'Mako-Mako (Kwanaki 7)',
+  vipBillingWeeklyHint: 'Zai rufe bayan kwana 7 har sai an sabunta',
+  vipWeeklyBadge: 'Mako-Mako',
+  vipMonthlyShort: 'Wata-Wata',
+  vipOnceShort: 'Sau Ɗaya',
+  priceNgnLabel: 'Farashi a Naira (NGN, mafi ƙaranci ₦100)',
+  errMinPriceNgn: 'Mafi ƙarancin farashin channel shi ne ₦100.',
+  creatorBankSectionTitle: 'Bayanan Asusun Banki (Payout Details)',
+  bankNameLabel: 'Sunan Banki',
+  accountNumberLabel: 'Lambar Asusu (Account Number)',
+  accountNameLabel: 'Sunan Asusu (Account Name)',
+  errBankDetailsRequired:
+    'Shigar da sunan banki, lambar asusu (a ƙalla lambobi 6), da sunan asusu.',
+  payAndJoinBtn: 'Biya ka Shiga',
+  renewAndJoinBtn: 'Sabunta ka Shiga',
+  processingPaystackBtn: 'Ana buɗe Paystack...',
+  verifyingPaystackBtn: 'Ana tabbatar da biyan kuɗi...',
+  paystackSuccessToast: 'An tabbatar da biyan kuɗi! An buɗe maka channel.',
+  paystackEmailLabel: 'Imel don Rasit na Paystack',
+  paystackEmailPlaceholder: 'misali@gmail.com',
+  paystackMissingKeyErr:
+    'Ba a saita maɓallin Paystack (VITE_PAYSTACK_PUBLIC_KEY) tukuna ba. Sanya shi a Vercel ko Environment Variables.',
+  paystackSecuredNote:
+    'Biya cikin aminci ta Paystack (ATM Card, Bank Transfer, USSD)',
+  manualTransferToggle: 'Ko tura rasit ɗin transfer da hannu',
+  creatorEarningsTitle: 'Kuɗaɗen Shiga (Creator Earnings)',
+  creatorEarningsSub: '90% naka ne · 10% kuɗin dandalin World Connection',
+  totalPaidMembersLabel: 'Membobin da Suka Biya',
+  creatorBalanceLabel: 'Kuɗinka (90%)',
+  grossRevenueLabel: 'Jimillar Ciniki',
+  platformFeeNoteLabel: 'Kuɗin Dandali (10%)',
+  requestedPayoutTotalLabel: 'Waɗanda Aka Nema',
+  requestPayoutBtn: 'Nemi Ciren Kuɗi (Request Payout)',
+  requestingPayoutBtn: 'Ana aika buƙata...',
+  payoutRequestedToast: 'An aika buƙatar ciren kuɗi zuwa asusunka!',
+  errNoPayoutBalance:
+    'Dole ne ka samu a ƙalla ₦100 a asusun kuɗinka kafin neman cirewa.',
+  saveBankDetailsBtn: 'Ajiye Bayanan Banki',
+  bankDetailsSavedToast: 'An sabunta bayanan banki!',
+  recentPayoutsTitle: 'Tarihin Buƙatun Ciren Kuɗi',
+  payoutStatusPending: 'Ana Duba',
+  payoutStatusPaid: 'An Biya',
+  payoutStatusProcessing: 'Ana Aiki',
+  payoutStatusRejected: 'An Ƙi',
+  vipAutoLockWeeklyBanner: 'VIP na Mako 1 · Zai rufe bayan',
+  vipExpiredWeeklyDesc:
+    'Wa’adin mako 1 (kwanaki 7) ya ƙare. Biya kuɗin sabuntawa a ƙasa don sake buɗe channel.',
   translateBtn: 'Fassara',
   translatingLabel: 'Ana fassara...',
   translatedToPrefix: 'Fassara zuwa',
@@ -1084,6 +1180,55 @@ const ENGLISH: Translations = {
   vipApprovedLifetimeStatus: 'Approved · Lifetime VIP',
   vipReceiptSentOnceToast:
     'Receipt submitted! The creator will confirm bank alert and unlock lifetime VIP.',
+  channelTierLabel: 'Channel Pricing',
+  channelTierFreeLabel: 'Free',
+  channelTierPaidLabel: 'Paid (VIP / Course)',
+  vipBillingWeeklyLabel: 'Weekly (7 Days)',
+  vipBillingWeeklyHint: '7 days access until renewed',
+  vipWeeklyBadge: 'Weekly',
+  vipMonthlyShort: 'Monthly',
+  vipOnceShort: 'One-time',
+  priceNgnLabel: 'Price in Naira (NGN, minimum ₦100)',
+  errMinPriceNgn: 'Minimum channel price is ₦100 NGN.',
+  creatorBankSectionTitle: 'Creator Bank Payout Details',
+  bankNameLabel: 'Bank Name',
+  accountNumberLabel: 'Account Number',
+  accountNameLabel: 'Account Name',
+  errBankDetailsRequired:
+    'Please enter Bank Name, Account Number (at least 6 digits), and Account Name.',
+  payAndJoinBtn: 'Pay & Join',
+  renewAndJoinBtn: 'Renew & Join',
+  processingPaystackBtn: 'Opening Paystack...',
+  verifyingPaystackBtn: 'Verifying payment...',
+  paystackSuccessToast: 'Payment verified! Channel access unlocked.',
+  paystackEmailLabel: 'Email for Paystack Receipt',
+  paystackEmailPlaceholder: 'you@example.com',
+  paystackMissingKeyErr:
+    'Paystack public key (VITE_PAYSTACK_PUBLIC_KEY) is not configured yet. Please add it to your environment variables.',
+  paystackSecuredNote:
+    'Secured live checkout via Paystack (Card, Bank Transfer, USSD)',
+  manualTransferToggle: 'Or submit manual transfer receipt',
+  creatorEarningsTitle: 'Creator Earnings',
+  creatorEarningsSub: '90% creator share · 10% World Connection platform fee',
+  totalPaidMembersLabel: 'Total Paid Members',
+  creatorBalanceLabel: 'Your 90% Balance',
+  grossRevenueLabel: 'Gross Sales',
+  platformFeeNoteLabel: 'Platform Fee (10%)',
+  requestedPayoutTotalLabel: 'Requested Payouts',
+  requestPayoutBtn: 'Request Payout',
+  requestingPayoutBtn: 'Submitting request...',
+  payoutRequestedToast: 'Payout request recorded! Our team will process it shortly.',
+  errNoPayoutBalance: 'You need at least ₦100 available balance to request a payout.',
+  saveBankDetailsBtn: 'Save Bank Details',
+  bankDetailsSavedToast: 'Payout bank details saved!',
+  recentPayoutsTitle: 'Payout Request History',
+  payoutStatusPending: 'Pending',
+  payoutStatusPaid: 'Paid',
+  payoutStatusProcessing: 'Processing',
+  payoutStatusRejected: 'Rejected',
+  vipAutoLockWeeklyBanner: 'Weekly VIP · Auto-locks in',
+  vipExpiredWeeklyDesc:
+    'Your 7-day weekly pass has expired. Renew below with Paystack to restore channel access.',
   translateBtn: 'Translate',
   translatingLabel: 'Translating...',
   translatedToPrefix: 'Translated to',

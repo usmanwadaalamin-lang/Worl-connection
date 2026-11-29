@@ -182,9 +182,15 @@ export function UpdatesView({
                             <span className="px-1.5 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 text-[10px] font-bold uppercase tracking-wide shrink-0">
                               {t.vipBadge}
                               {ch.vipBillingCycle === 'once'
-                                ? ` · ${t.vipOnceBadge}`
-                                : ''}
-                              {ch.vipPriceLabel ? ` · ${ch.vipPriceLabel}` : ''}
+                                ? ` · ${t.vipOnceShort}`
+                                : ch.vipBillingCycle === 'weekly'
+                                  ? ` · ${t.vipWeeklyBadge}`
+                                  : ''}
+                              {typeof ch.priceNgn === 'number' && ch.priceNgn >= 100
+                                ? ` · ₦${Math.round(ch.priceNgn).toLocaleString('en-NG')}`
+                                : ch.vipPriceLabel
+                                  ? ` · ${ch.vipPriceLabel}`
+                                  : ''}
                             </span>
                           )}
                         </div>

@@ -692,7 +692,26 @@
         },
         "vipBillingCycle": {
           "type": "string",
-          "enum": ["monthly", "once"]
+          "enum": ["weekly", "monthly", "once"]
+        },
+        "priceNgn": {
+          "type": "integer",
+          "description": "Channel price in Nigerian Naira (NGN, minimum 100 for paid channels)."
+        },
+        "bankName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "accountNumber": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20
+        },
+        "accountName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
         },
         "createdAt": {
           "type": "string",
@@ -748,7 +767,7 @@
         },
         "accessMode": {
           "type": "string",
-          "enum": ["monthly", "lifetime"]
+          "enum": ["weekly", "monthly", "lifetime"]
         },
         "expiresAt": {
           "type": "string",
@@ -756,6 +775,12 @@
         },
         "durationDays": {
           "type": "integer"
+        },
+        "lastTransactionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "createdAt": {
           "type": "string",
@@ -1070,6 +1095,222 @@
         }
       },
       "required": ["senderId", "recipientId", "candidate", "sdpMid", "sdpMLineIndex", "createdAt"]
+    },
+    "PaystackTransactionDoc": {
+      "title": "PaystackTransactionDoc",
+      "description": "Verified NGN Paystack payment record with 90/10 creator-platform split.",
+      "type": "object",
+      "properties": {
+        "reference": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "channelId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "channelName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "creatorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "grossAmountNgn": {
+          "type": "integer"
+        },
+        "platformFeeNgn": {
+          "type": "integer"
+        },
+        "creatorShareNgn": {
+          "type": "integer"
+        },
+        "billingCycle": {
+          "type": "string",
+          "enum": ["weekly", "monthly", "once"]
+        },
+        "durationDays": {
+          "type": "integer"
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["NGN"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["success"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "reference",
+        "channelId",
+        "channelName",
+        "creatorId",
+        "userId",
+        "userName",
+        "grossAmountNgn",
+        "platformFeeNgn",
+        "creatorShareNgn",
+        "billingCycle",
+        "durationDays",
+        "currency",
+        "status",
+        "createdAt"
+      ]
+    },
+    "CreatorEarningsDoc": {
+      "title": "CreatorEarningsDoc",
+      "description": "Creator balance ledger tracking 90% share, 10% platform fee, paid members, and payout bank details.",
+      "type": "object",
+      "properties": {
+        "creatorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "totalGrossNgn": {
+          "type": "integer"
+        },
+        "platformFeeNgn": {
+          "type": "integer"
+        },
+        "totalEarnedNgn": {
+          "type": "integer"
+        },
+        "pendingPayoutNgn": {
+          "type": "integer"
+        },
+        "totalRequestedNgn": {
+          "type": "integer"
+        },
+        "paidMembersCount": {
+          "type": "integer"
+        },
+        "bankName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "accountNumber": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20
+        },
+        "accountName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "lastTransactionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lastPayoutRequestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "creatorId",
+        "totalGrossNgn",
+        "platformFeeNgn",
+        "totalEarnedNgn",
+        "pendingPayoutNgn",
+        "totalRequestedNgn",
+        "paidMembersCount",
+        "updatedAt"
+      ]
+    },
+    "PayoutRequestDoc": {
+      "title": "PayoutRequestDoc",
+      "description": "Creator withdrawal request against available pendingPayoutNgn balance.",
+      "type": "object",
+      "properties": {
+        "creatorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "creatorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "amountNgn": {
+          "type": "integer"
+        },
+        "bankName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "accountNumber": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 20
+        },
+        "accountName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "processing", "paid", "rejected"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "creatorId",
+        "creatorName",
+        "amountNgn",
+        "bankName",
+        "accountNumber",
+        "accountName",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1168,6 +1409,18 @@
     "/calls/{callId}/calleeCandidates/{candidateId}": {
       "schema": { "$ref": "#/entities/CallCandidateDoc" },
       "description": "ICE candidates emitted by the callee."
+    },
+    "/paystackTransactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/PaystackTransactionDoc" },
+      "description": "Verified NGN Paystack payments with 90/10 split breakdown."
+    },
+    "/creatorEarnings/{creatorId}": {
+      "schema": { "$ref": "#/entities/CreatorEarningsDoc" },
+      "description": "Creator balance and bank payout metadata."
+    },
+    "/payoutRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/PayoutRequestDoc" },
+      "description": "Creator payout withdrawal requests."
     }
   }
 }

@@ -117,7 +117,7 @@ export interface GroupMessageItem {
   ms: number;
 }
 
-export type VipBillingCycle = 'monthly' | 'once';
+export type VipBillingCycle = 'weekly' | 'monthly' | 'once';
 
 export interface ChannelRoom {
   id: string;
@@ -133,6 +133,10 @@ export interface ChannelRoom {
   vipPriceLabel?: string;
   vipPaymentInfo?: string;
   vipMemberIds?: string[];
+  priceNgn?: number;
+  bankName?: string;
+  accountNumber?: string;
+  accountName?: string;
   updatedAt: string;
   updatedAtMs: number;
 }
@@ -158,9 +162,10 @@ export interface ChannelVipMemberItem {
   userId: string;
   channelId: string;
   grantedBy: string;
-  accessMode: 'monthly' | 'lifetime';
+  accessMode: 'weekly' | 'monthly' | 'lifetime';
   expiresAtMs: number | null;
   durationDays: number;
+  lastTransactionId?: string;
   createdAtMs: number;
 }
 
@@ -179,6 +184,53 @@ export interface ChannelVipReceipt {
   aiVerdict: ReceiptAiVerdict;
   aiSummary: string;
   reviewedBy?: string;
+  createdAt: string;
+  createdAtMs: number;
+}
+
+export interface PaystackTransactionItem {
+  id: string;
+  reference: string;
+  channelId: string;
+  channelName: string;
+  creatorId: string;
+  userId: string;
+  userName: string;
+  grossAmountNgn: number;
+  platformFeeNgn: number;
+  creatorShareNgn: number;
+  billingCycle: VipBillingCycle;
+  durationDays: number;
+  currency: 'NGN';
+  status: 'success';
+  createdAt: string;
+  createdAtMs: number;
+}
+
+export interface CreatorEarningsSummary {
+  creatorId: string;
+  totalGrossNgn: number;
+  platformFeeNgn: number;
+  totalEarnedNgn: number;
+  pendingPayoutNgn: number;
+  totalRequestedNgn: number;
+  paidMembersCount: number;
+  bankName: string;
+  accountNumber: string;
+  accountName: string;
+  updatedAt: string;
+  updatedAtMs: number;
+}
+
+export interface PayoutRequestItem {
+  id: string;
+  creatorId: string;
+  creatorName: string;
+  amountNgn: number;
+  bankName: string;
+  accountNumber: string;
+  accountName: string;
+  status: 'pending' | 'processing' | 'paid' | 'rejected';
   createdAt: string;
   createdAtMs: number;
 }

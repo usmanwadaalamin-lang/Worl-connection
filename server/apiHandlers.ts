@@ -1649,3 +1649,148 @@ export async function handleYouTube(
     source: 'rss',
   });
 }
+
+const PAYSTACK_REF_RE = /^[a-zA-Z0-9_-]{4,128}$/;
+
+export async function handleVerifyPaystack(
+  req: ApiRequestLike,
+  res: ApiResponseLike,
+): Promise<void> {
+  if (req.method !== 'POST') {
+    sendJson(res, 405, { error: 'Method not allowed. Use POST.' });
+    return;
+  }
+
+  const secretKey = process.env.PAYSTACK_SECRET_KEY?.trim() || '';
+  if (!secretKey) {
+    sendJson(res, 500, {
+      error:
+        'Paystack secret key (PAYSTACK_SECRET_KEY) is not configured on the server yet.',
+    });
+    return;
+  }
+
+  const body = await readJsonBody(req);
+  const reference =
+    typeof body.reference === 'string' ? body.reference.trim() : '';
+  const channelId =
+    typeof body.channelId === 'string' ? body.channelId.trim() : '';
+  const billingCycle =
+    body.billingCycle === 'weekly' ||
+    body.billingCycle === 'monthly' ||
+    body.billingCycle === 'once'
+      ? body.billingCycle
+      : 'monthly';
+  const expectedAmountNgn = Math.round(Number(body.expectedAmountNgn ?? 0));
+
+  if (!PAYSTACK_REF_RE.test(reference)) {
+    sendJson(res, 400, { error: 'Invalid Paystack transaction reference.' });
+    return;
+  }
+  if (!PAYSTACK_REF_RE.test(channelId)) {
+    sendJson(res, 400, { error: 'Invalid channel identifier.' });
+    return;
+  }
+  if (!Number.isFinite(expectedAmountNgn) || expectedAmountNgn < 100) {
+    sendJson(res, 400, {
+      error: 'Minimum channel price is ₦100 NGN.',
+    });
+    return;
+  }
+
+  try {
+    const verifyRes = await fetch(
+      `https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${secretKey}`,
+          'Content-Type': 'application/json',
+        },
+        signal: AbortSignal.timeout(12000),
+      },
+    );
+
+    const payload = (await verifyRes.json().catch(() => ({}))) as {
+      status?: boolean;
+      message?: string;
+      data?: {
+        status?: string;
+        reference?: string;
+        amount?: number;
+        currency?: string;
+        paid_at?: string;
+        channel?: string;
+        customer?: {
+          email?: string;
+        };
+      };
+    };
+
+    if (!verifyRes.ok || payload.status !== true || !payload.data) {
+      sendJson(res, 400, {
+        error:
+          typeof payload.message === 'string' && payload.message.trim()
+            ? payload.message.trim()
+            : 'Unable to verify transaction with Paystack.',
+      });
+      return;
+    }
+
+    const tx = payload.data;
+    const txStatus = String(tx.status || '').toLowerCase();
+    const currency = String(tx.currency || '').toUpperCase();
+    const paidKobo = Number(tx.amount ?? 0);
+    const expectedKobo = expectedAmountNgn * 100;
+
+    if (txStatus !== 'success') {
+      sendJson(res, 400, {
+        error: `Paystack payment was not successful (status: ${txStatus || 'unknown'}).`,
+      });
+      return;
+    }
+
+    if (currency !== 'NGN') {
+      sendJson(res, 400, {
+        error: `Unsupported currency "${currency || 'unknown'}". Expected NGN.`,
+      });
+      return;
+    }
+
+    if (!Number.isFinite(paidKobo) || paidKobo < expectedKobo) {
+      sendJson(res, 400, {
+        error: `Amount paid (₦${Math.floor(paidKobo / 100)}) is less than the required channel price (₦${expectedAmountNgn}).`,
+      });
+      return;
+    }
+
+    const grossAmountNgn = Math.round(paidKobo / 100);
+    const platformFeeNgn = Math.round(grossAmountNgn * 0.1);
+    const creatorShareNgn = grossAmountNgn - platformFeeNgn;
+    const durationDays =
+      billingCycle === 'once' ? 0 : billingCycle === 'weekly' ? 7 : 30;
+
+    sendJson(res, 200, {
+      verified: true,
+      reference: String(tx.reference || reference),
+      channelId,
+      billingCycle,
+      durationDays,
+      currency: 'NGN',
+      grossAmountNgn,
+      platformFeeNgn,
+      creatorShareNgn,
+      paidAt: typeof tx.paid_at === 'string' ? tx.paid_at : '',
+      customerEmail:
+        typeof tx.customer?.email === 'string' ? tx.customer.email : '',
+    });
+  } catch (err) {
+    sendJson(res, 500, {
+      error:
+        err instanceof Error && err.message.trim()
+          ? err.message.trim()
+          : 'Unable to reach Paystack verification servers.',
+    });
+  }
+}
+

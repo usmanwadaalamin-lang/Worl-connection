@@ -19,12 +19,19 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { AppSettings, Post, UserProfile } from '../types/social';
+import {
+  AppSettings,
+  CreatorEarningsSummary,
+  PayoutRequestItem,
+  Post,
+  UserProfile,
+} from '../types/social';
 import { compressAvatarImage } from '../lib/firestoreSocial';
 import { Language, Translations } from '../lib/i18n';
 import { PWAInstallState } from '../lib/usePWAInstall';
 import { WebNotificationsState } from '../lib/useWebNotifications';
 import { Avatar } from './Avatar';
+import { CreatorEarningsCard } from './CreatorEarningsCard';
 import { PostCard } from './PostCard';
 import { LanguageSwitcher } from './LanguageSwitcher';
 
@@ -34,6 +41,9 @@ interface ProfileViewProps {
   userPosts: Post[];
   isAdmin?: boolean;
   onOpenSponsoredModal?: () => void;
+  creatorEarnings?: CreatorEarningsSummary | null;
+  payoutRequests?: PayoutRequestItem[];
+  paidChannelsCount?: number;
   settings: AppSettings;
   t: Translations;
   onUpdateProfile: (
@@ -60,6 +70,9 @@ export function ProfileView({
   userPosts,
   isAdmin,
   onOpenSponsoredModal,
+  creatorEarnings,
+  payoutRequests = [],
+  paidChannelsCount = 0,
   settings,
   t,
   onUpdateProfile,
@@ -403,6 +416,19 @@ export function ProfileView({
             <span className="text-xs text-slate-400">{t.signOutSub}</span>
           </button>
         </div>
+      </div>
+
+      {/* Creator Earnings & Payouts */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6">
+        <CreatorEarningsCard
+          creatorId={currentUser.id}
+          creatorName={currentUser.name}
+          earnings={creatorEarnings ?? null}
+          payoutRequests={payoutRequests}
+          paidChannelsCount={paidChannelsCount}
+          t={t}
+          onShowToast={onShowToast}
+        />
       </div>
 
       <div className="space-y-3">

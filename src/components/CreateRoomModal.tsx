@@ -23,6 +23,7 @@ import {
   shortenRoomInviteLink,
 } from '../lib/inviteLinks';
 import { Avatar } from './Avatar';
+import { formatNgnChannelPriceLabel } from '../lib/firestoreSocial';
 
 export type RoomModalMode = 'group' | 'channel' | 'private' | 'group_members';
 
@@ -31,6 +32,11 @@ interface CreateRoomModalProps {
   users: UserProfile[];
   currentUserId: string;
   existingGroup?: GroupRoom | null;
+  defaultBankDetails?: {
+    bankName?: string;
+    accountNumber?: string;
+    accountName?: string;
+  };
   t: Translations;
   onClose: () => void;
   onCreateGroup: (params: {
@@ -49,6 +55,10 @@ interface CreateRoomModalProps {
     vipBillingCycle?: VipBillingCycle;
     vipPriceLabel?: string;
     vipPaymentInfo?: string;
+    priceNgn?: number;
+    bankName?: string;
+    accountNumber?: string;
+    accountName?: string;
   }) => Promise<string | void>;
   onStartPrivateChat: (userId: string) => void;
   onOpenCreatedRoom?: (kind: RoomInviteKind, roomId: string) => void;
@@ -59,6 +69,7 @@ export function CreateRoomModal({
   users,
   currentUserId,
   existingGroup,
+  defaultBankDetails,
   t,
   onClose,
   onCreateGroup,
@@ -72,7 +83,10 @@ export function CreateRoomModal({
   const [isVipChannel, setIsVipChannel] = useState(false);
   const [vipBillingCycle, setVipBillingCycle] =
     useState<VipBillingCycle>('monthly');
-  const [vipPriceLabel, setVipPriceLabel] = useState('');
+  const [priceNgnInput, setPriceNgnInput] = useState('1000');
+  const [bankName, setBankName] = useState('');
+  const [accountNumber, setAccountNumber] = useState('');
+  const [accountName, setAccountName] = useState('');
   const [vipPaymentInfo, setVipPaymentInfo] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [memberSearch, setMemberSearch] = useState('');
@@ -98,7 +112,10 @@ export function CreateRoomModal({
     setDescription('');
     setIsVipChannel(false);
     setVipBillingCycle('monthly');
-    setVipPriceLabel('');
+    setPriceNgnInput('1000');
+    setBankName(defaultBankDetails?.bankName ?? '');
+    setAccountNumber(defaultBankDetails?.accountNumber ?? '');
+    setAccountName(defaultBankDetails?.accountName ?? '');
     setVipPaymentInfo('');
     setMemberSearch('');
     setError(null);
@@ -112,7 +129,14 @@ export function CreateRoomModal({
     } else {
       setSelectedIds([]);
     }
-  }, [mode, existingGroup, currentUserId]);
+  }, [
+    mode,
+    existingGroup,
+    currentUserId,
+    defaultBankDetails?.bankName,
+    defaultBankDetails?.accountNumber,
+    defaultBankDetails?.accountName,
+  ]);
 
   const createdKind = createdInvite?.kind ?? null;
   const createdId = createdInvite?.id ?? null;
@@ -195,6 +219,23 @@ export function CreateRoomModal({
       return;
     }
 
+    let parsedPriceNgn: number | undefined;
+    if (mode === 'channel' && isVipChannel) {
+      parsedPriceNgn = Math.round(Number(priceNgnInput));
+      if (!Number.isFinite(parsedPriceNgn) || parsedPriceNgn < 100) {
+        setError(t.errMinPriceNgn);
+        return;
+      }
+      if (
+        bankName.trim().length < 2 ||
+        accountNumber.trim().length < 6 ||
+        accountName.trim().length < 2
+      ) {
+        setError(t.errBankDetailsRequired);
+        return;
+      }
+    }
+
     setSubmitting(true);
     try {
       if (mode === 'group') {
@@ -215,13 +256,21 @@ export function CreateRoomModal({
         }
       } else if (mode === 'channel') {
         const cleanName = name.trim();
+        const priceLabel =
+          isVipChannel && typeof parsedPriceNgn === 'number'
+            ? formatNgnChannelPriceLabel(parsedPriceNgn, vipBillingCycle)
+            : undefined;
         const createdId = await onCreateChannel({
           name: cleanName,
           description: description.trim(),
           isVip: isVipChannel,
           vipBillingCycle: isVipChannel ? vipBillingCycle : undefined,
-          vipPriceLabel: isVipChannel ? vipPriceLabel.trim() : undefined,
+          vipPriceLabel: priceLabel,
           vipPaymentInfo: isVipChannel ? vipPaymentInfo.trim() : undefined,
+          priceNgn: isVipChannel ? parsedPriceNgn : undefined,
+          bankName: isVipChannel ? bankName.trim() : undefined,
+          accountNumber: isVipChannel ? accountNumber.trim() : undefined,
+          accountName: isVipChannel ? accountName.trim() : undefined,
         });
         if (typeof createdId === 'string' && createdId) {
           setCreatedInvite({
@@ -501,45 +550,99 @@ export function CreateRoomModal({
 
                 {mode === 'channel' && (
                   <div className="rounded-2xl border border-amber-200/80 dark:border-amber-800/60 bg-amber-50/50 dark:bg-amber-950/20 p-3.5 space-y-3">
-                    <button
-                      type="button"
-                      onClick={() => setIsVipChannel((prev) => !prev)}
-                      aria-pressed={isVipChannel}
-                      className="w-full flex items-center justify-between gap-3 text-left"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <Crown className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                            {t.vipChannelToggleLabel}
-                          </p>
-                          <p className="text-xs text-slate-500 dark:text-slate-400">
-                            {t.vipChannelToggleHint}
-                          </p>
-                        </div>
-                      </div>
-                      <span
-                        className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
-                          isVipChannel
-                            ? 'bg-amber-600'
-                            : 'bg-slate-300 dark:bg-slate-700'
-                        }`}
-                      >
-                        <span
-                          className={`block w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
-                            isVipChannel ? 'translate-x-5' : 'translate-x-0'
-                          }`}
-                        />
+                    <div>
+                      <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                        {t.channelTierLabel}
                       </span>
-                    </button>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setIsVipChannel(false)}
+                          className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                            !isVipChannel
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                          }`}
+                        >
+                          <Megaphone className="w-3.5 h-3.5 shrink-0" />
+                          <span>{t.channelTierFreeLabel}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setIsVipChannel(true)}
+                          className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                            isVipChannel
+                              ? 'bg-amber-600 text-white border-amber-600'
+                              : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                          }`}
+                        >
+                          <Crown className="w-3.5 h-3.5 shrink-0" />
+                          <span>{t.channelTierPaidLabel}</span>
+                        </button>
+                      </div>
+                      <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        {isVipChannel
+                          ? t.vipChannelToggleHint
+                          : t.createChannelSub}
+                      </p>
+                    </div>
 
                     {isVipChannel && (
-                      <div className="space-y-3 pt-2 border-t border-amber-200/70 dark:border-amber-800/50">
+                      <div className="space-y-3 pt-2.5 border-t border-amber-200/70 dark:border-amber-800/50">
+                        <div>
+                          <label
+                            htmlFor="vip-price-ngn"
+                            className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"
+                          >
+                            {t.priceNgnLabel}
+                          </label>
+                          <div className="relative">
+                            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-500 dark:text-slate-400 pointer-events-none">
+                              ₦
+                            </span>
+                            <input
+                              id="vip-price-ngn"
+                              type="number"
+                              min={100}
+                              step={50}
+                              required
+                              value={priceNgnInput}
+                              onChange={(e) => setPriceNgnInput(e.target.value)}
+                              placeholder="1000"
+                              className="w-full min-h-[44px] pl-8 pr-3.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                            />
+                          </div>
+                        </div>
+
                         <div>
                           <span className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">
                             {t.vipBillingTypeLabel}
                           </span>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setVipBillingCycle('weekly')}
+                              className={`p-2.5 rounded-xl border text-left transition-colors ${
+                                vipBillingCycle === 'weekly'
+                                  ? 'bg-amber-600 text-white border-amber-600'
+                                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200'
+                              }`}
+                            >
+                              <p className="text-xs font-bold">
+                                {t.vipBillingWeeklyLabel}
+                              </p>
+                              <p
+                                className={`text-[11px] mt-0.5 ${
+                                  vipBillingCycle === 'weekly'
+                                    ? 'text-amber-50'
+                                    : 'text-slate-500 dark:text-slate-400'
+                                }`}
+                              >
+                                {t.vipBillingWeeklyHint}
+                              </p>
+                            </button>
+
                             <button
                               type="button"
                               onClick={() => setVipBillingCycle('monthly')}
@@ -588,27 +691,66 @@ export function CreateRoomModal({
                           </div>
                         </div>
 
-                        <div>
-                          <label
-                            htmlFor="vip-price"
-                            className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"
-                          >
-                            {t.vipPriceLabelField}
-                          </label>
-                          <input
-                            id="vip-price"
-                            type="text"
-                            maxLength={60}
-                            value={vipPriceLabel}
-                            onChange={(e) => setVipPriceLabel(e.target.value)}
-                            placeholder={
-                              vipBillingCycle === 'once'
-                                ? '₦5,000 (Sau ɗaya)'
-                                : '₦2,000 / wata'
-                            }
-                            className="w-full min-h-[42px] px-3.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500"
-                          />
+                        <div className="rounded-xl bg-white/80 dark:bg-slate-900/70 border border-amber-200/70 dark:border-amber-800/50 p-3 space-y-2.5">
+                          <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                            {t.creatorBankSectionTitle}
+                          </p>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div>
+                              <label
+                                htmlFor="vip-bank-name"
+                                className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
+                              >
+                                {t.bankNameLabel}
+                              </label>
+                              <input
+                                id="vip-bank-name"
+                                type="text"
+                                maxLength={80}
+                                value={bankName}
+                                onChange={(e) => setBankName(e.target.value)}
+                                placeholder="OPay / Access / GTBank"
+                                className="w-full min-h-[40px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                              />
+                            </div>
+                            <div>
+                              <label
+                                htmlFor="vip-acc-num"
+                                className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
+                              >
+                                {t.accountNumberLabel}
+                              </label>
+                              <input
+                                id="vip-acc-num"
+                                type="text"
+                                inputMode="numeric"
+                                maxLength={20}
+                                value={accountNumber}
+                                onChange={(e) => setAccountNumber(e.target.value)}
+                                placeholder="0123456789"
+                                className="w-full min-h-[40px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <label
+                              htmlFor="vip-acc-name"
+                              className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
+                            >
+                              {t.accountNameLabel}
+                            </label>
+                            <input
+                              id="vip-acc-name"
+                              type="text"
+                              maxLength={100}
+                              value={accountName}
+                              onChange={(e) => setAccountName(e.target.value)}
+                              placeholder="Full Account Name"
+                              className="w-full min-h-[40px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                            />
+                          </div>
                         </div>
+
                         <div>
                           <label
                             htmlFor="vip-payment"

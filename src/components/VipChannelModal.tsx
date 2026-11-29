@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   UserMinus,
   UserPlus,
+  Wallet,
   X,
   XCircle,
 } from 'lucide-react';
@@ -25,6 +26,8 @@ import {
   ChannelRoom,
   ChannelVipMemberItem,
   ChannelVipReceipt,
+  CreatorEarningsSummary,
+  PayoutRequestItem,
   UserProfile,
   VipBillingCycle,
 } from '../types/social';
@@ -33,15 +36,22 @@ import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   approveChannelVipReceipt,
   formatFirestoreTime,
+  formatNgnChannelPriceLabel,
   pruneExpiredChannelVipMembers,
   rejectChannelVipReceipt,
+  syncChannelVipPostVisibility,
 } from '../lib/firestoreSocial';
 import { Avatar } from './Avatar';
+import { CreatorEarningsCard } from './CreatorEarningsCard';
 
 interface VipChannelModalProps {
   channel: ChannelRoom | null;
   users: UserProfile[];
   currentUserId: string;
+  currentUserName: string;
+  earnings?: CreatorEarningsSummary | null;
+  payoutRequests?: PayoutRequestItem[];
+  paidChannelsCount?: number;
   t: Translations;
   onClose: () => void;
   onSaveSettings: (params: {
@@ -49,18 +59,26 @@ interface VipChannelModalProps {
     vipBillingCycle: VipBillingCycle;
     vipPriceLabel: string;
     vipPaymentInfo: string;
+    priceNgn?: number;
+    bankName?: string;
+    accountNumber?: string;
+    accountName?: string;
   }) => Promise<void>;
   onGrantVip: (channelId: string, userId: string) => Promise<void>;
   onRevokeVip: (channelId: string, userId: string) => Promise<void>;
   onToast?: (msg: string) => void;
 }
 
-type ModalTab = 'receipts' | 'members';
+type ModalTab = 'receipts' | 'members' | 'earnings';
 
 export function VipChannelModal({
   channel,
   users,
   currentUserId,
+  currentUserName,
+  earnings,
+  payoutRequests = [],
+  paidChannelsCount = 0,
   t,
   onClose,
   onSaveSettings,
@@ -68,9 +86,12 @@ export function VipChannelModal({
   onRevokeVip,
   onToast,
 }: VipChannelModalProps) {
-  const [activeTab, setActiveTab] = useState<ModalTab>('receipts');
+  const [activeTab, setActiveTab] = useState<ModalTab>('members');
   const [billingCycle, setBillingCycle] = useState<VipBillingCycle>('monthly');
-  const [priceLabel, setPriceLabel] = useState('');
+  const [priceNgnInput, setPriceNgnInput] = useState('1000');
+  const [bankName, setBankName] = useState('');
+  const [accountNumber, setAccountNumber] = useState('');
+  const [accountName, setAccountName] = useState('');
   const [paymentInfo, setPaymentInfo] = useState('');
   const [memberSearch, setMemberSearch] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
@@ -84,13 +105,26 @@ export function VipChannelModal({
 
   useEffect(() => {
     if (!channel) return;
-    setBillingCycle(channel.vipBillingCycle === 'once' ? 'once' : 'monthly');
-    setPriceLabel(channel.vipPriceLabel ?? '');
+    setBillingCycle(
+      channel.vipBillingCycle === 'once'
+        ? 'once'
+        : channel.vipBillingCycle === 'weekly'
+          ? 'weekly'
+          : 'monthly',
+    );
+    setPriceNgnInput(
+      typeof channel.priceNgn === 'number' && channel.priceNgn >= 100
+        ? String(channel.priceNgn)
+        : '1000',
+    );
+    setBankName(channel.bankName || earnings?.bankName || '');
+    setAccountNumber(channel.accountNumber || earnings?.accountNumber || '');
+    setAccountName(channel.accountName || earnings?.accountName || '');
     setPaymentInfo(channel.vipPaymentInfo ?? '');
     setMemberSearch('');
     setError(null);
     setZoomedImage(null);
-  }, [channel]);
+  }, [channel, earnings?.bankName, earnings?.accountNumber, earnings?.accountName]);
 
   useEffect(() => {
     if (!channel) {
@@ -103,7 +137,14 @@ export function VipChannelModal({
     void pruneExpiredChannelVipMembers({
       channelId,
       creatorId: currentUserId,
-    }).catch(() => {});
+    })
+      .then(() =>
+        syncChannelVipPostVisibility({
+          channelId,
+          creatorId: currentUserId,
+        }),
+      )
+      .catch(() => {});
 
     const unsubMembers = onSnapshot(
       query(
@@ -115,16 +156,29 @@ export function VipChannelModal({
           const data = d.data();
           const expTs = data.expiresAt;
           const createdTs = data.createdAt;
+          const accessMode =
+            data.accessMode === 'lifetime'
+              ? 'lifetime'
+              : data.accessMode === 'weekly'
+                ? 'weekly'
+                : 'monthly';
           return {
             userId: String(data.userId ?? d.id),
             channelId: String(data.channelId ?? channelId),
             grantedBy: String(data.grantedBy ?? currentUserId),
-            accessMode:
-              data.accessMode === 'lifetime' ? 'lifetime' : 'monthly',
+            accessMode,
             expiresAtMs:
               expTs instanceof Timestamp ? expTs.toMillis() : null,
             durationDays:
-              typeof data.durationDays === 'number' ? data.durationDays : 30,
+              typeof data.durationDays === 'number'
+                ? data.durationDays
+                : accessMode === 'weekly'
+                  ? 7
+                  : 30,
+            lastTransactionId:
+              typeof data.lastTransactionId === 'string'
+                ? data.lastTransactionId
+                : undefined,
             createdAtMs:
               createdTs instanceof Timestamp ? createdTs.toMillis() : Date.now(),
           };
@@ -258,13 +312,34 @@ export function VipChannelModal({
     e.preventDefault();
     if (savingSettings) return;
     setError(null);
+    const parsedPriceNgn = Math.round(Number(priceNgnInput));
+    if (!Number.isFinite(parsedPriceNgn) || parsedPriceNgn < 100) {
+      setError(t.errMinPriceNgn);
+      return;
+    }
+    if (
+      bankName.trim().length < 2 ||
+      accountNumber.trim().length < 6 ||
+      accountName.trim().length < 2
+    ) {
+      setError(t.errBankDetailsRequired);
+      return;
+    }
     setSavingSettings(true);
     try {
+      const computedLabel = formatNgnChannelPriceLabel(
+        parsedPriceNgn,
+        billingCycle,
+      );
       await onSaveSettings({
         channelId: channel.id,
         vipBillingCycle: billingCycle,
-        vipPriceLabel: priceLabel.trim(),
+        vipPriceLabel: computedLabel,
         vipPaymentInfo: paymentInfo.trim(),
+        priceNgn: parsedPriceNgn,
+        bankName: bankName.trim(),
+        accountNumber: accountNumber.trim(),
+        accountName: accountName.trim(),
       });
     } catch (err) {
       setError(
@@ -343,18 +418,46 @@ export function VipChannelModal({
         </div>
 
         {/* Sub-Navigation Tabs */}
-        <div className="px-5 pt-3 pb-2 border-b border-slate-100 dark:border-slate-800 grid grid-cols-2 gap-2 shrink-0">
+        <div className="px-5 pt-3 pb-2 border-b border-slate-100 dark:border-slate-800 grid grid-cols-3 gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setActiveTab('members')}
+            className={`min-h-[40px] px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+              activeTab === 'members'
+                ? 'bg-amber-600 text-white'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4 shrink-0" />
+            <span className="truncate">
+              {t.vipMembersTab} ({activeSubscribersCount})
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('earnings')}
+            className={`min-h-[40px] px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+              activeTab === 'earnings'
+                ? 'bg-emerald-600 text-white'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
+            }`}
+          >
+            <Wallet className="w-4 h-4 shrink-0" />
+            <span className="truncate">{t.creatorEarningsTitle}</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setActiveTab('receipts')}
-            className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors ${
+            className={`min-h-[40px] px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
               activeTab === 'receipts'
                 ? 'bg-amber-600 text-white'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
           >
             <ReceiptText className="w-4 h-4 shrink-0" />
-            <span>{t.vipReceiptsTab}</span>
+            <span className="truncate">{t.vipReceiptsTab}</span>
             {pendingReceiptsCount > 0 && (
               <span
                 className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${
@@ -367,21 +470,6 @@ export function VipChannelModal({
               </span>
             )}
           </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('members')}
-            className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors ${
-              activeTab === 'members'
-                ? 'bg-amber-600 text-white'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
-            }`}
-          >
-            <ShieldCheck className="w-4 h-4 shrink-0" />
-            <span>
-              {t.vipMembersTab} ({activeSubscribersCount})
-            </span>
-          </button>
         </div>
 
         <div className="p-5 space-y-5 overflow-y-auto flex-1">
@@ -391,7 +479,20 @@ export function VipChannelModal({
             </div>
           )}
 
-          {activeTab === 'receipts' ? (
+          {activeTab === 'earnings' ? (
+            <CreatorEarningsCard
+              creatorId={currentUserId}
+              creatorName={currentUserName}
+              earnings={earnings ?? null}
+              payoutRequests={payoutRequests}
+              paidChannelsCount={paidChannelsCount}
+              defaultBankName={channel.bankName}
+              defaultAccountNumber={channel.accountNumber}
+              defaultAccountName={channel.accountName}
+              t={t}
+              onShowToast={onToast}
+            />
+          ) : activeTab === 'receipts' ? (
             <div className="space-y-4">
               <div className="rounded-xl p-3 bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
                 {t.vipSafetyTip}
@@ -569,13 +670,61 @@ export function VipChannelModal({
             </div>
           ) : (
             <>
-              {/* Edit VIP Billing Cycle, Price & Payment Details */}
+              {/* Edit VIP Billing Cycle, NGN Price & Bank Payout Details */}
               <form onSubmit={handleSaveSettings} className="space-y-3">
+                <div>
+                  <label
+                    htmlFor="vip-edit-price-ngn"
+                    className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"
+                  >
+                    {t.priceNgnLabel}
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-500 dark:text-slate-400 pointer-events-none">
+                      ₦
+                    </span>
+                    <input
+                      id="vip-edit-price-ngn"
+                      type="number"
+                      min={100}
+                      step={50}
+                      required
+                      value={priceNgnInput}
+                      onChange={(e) => setPriceNgnInput(e.target.value)}
+                      placeholder="1000"
+                      className="w-full min-h-[44px] pl-8 pr-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    />
+                  </div>
+                </div>
+
                 <div>
                   <span className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">
                     {t.vipBillingTypeLabel}
                   </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setBillingCycle('weekly')}
+                      className={`p-2.5 rounded-xl border text-left transition-colors ${
+                        billingCycle === 'weekly'
+                          ? 'bg-amber-600 text-white border-amber-600'
+                          : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200'
+                      }`}
+                    >
+                      <p className="text-xs font-bold">
+                        {t.vipBillingWeeklyLabel}
+                      </p>
+                      <p
+                        className={`text-[11px] mt-0.5 ${
+                          billingCycle === 'weekly'
+                            ? 'text-amber-50'
+                            : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {t.vipBillingWeeklyHint}
+                      </p>
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => setBillingCycle('monthly')}
@@ -624,26 +773,64 @@ export function VipChannelModal({
                   </div>
                 </div>
 
-                <div>
-                  <label
-                    htmlFor="vip-edit-price"
-                    className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"
-                  >
-                    {t.vipPriceLabelField}
-                  </label>
-                  <input
-                    id="vip-edit-price"
-                    type="text"
-                    maxLength={60}
-                    value={priceLabel}
-                    onChange={(e) => setPriceLabel(e.target.value)}
-                    placeholder={
-                      billingCycle === 'once'
-                        ? '₦5,000 (Sau ɗaya)'
-                        : '₦2,000 / wata'
-                    }
-                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500"
-                  />
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-3 space-y-2.5">
+                  <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                    {t.creatorBankSectionTitle}
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label
+                        htmlFor="vip-edit-bank-name"
+                        className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
+                      >
+                        {t.bankNameLabel}
+                      </label>
+                      <input
+                        id="vip-edit-bank-name"
+                        type="text"
+                        maxLength={80}
+                        value={bankName}
+                        onChange={(e) => setBankName(e.target.value)}
+                        placeholder="OPay / Access / GTBank"
+                        className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="vip-edit-acc-num"
+                        className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
+                      >
+                        {t.accountNumberLabel}
+                      </label>
+                      <input
+                        id="vip-edit-acc-num"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={20}
+                        value={accountNumber}
+                        onChange={(e) => setAccountNumber(e.target.value)}
+                        placeholder="0123456789"
+                        className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="vip-edit-acc-name"
+                      className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
+                    >
+                      {t.accountNameLabel}
+                    </label>
+                    <input
+                      id="vip-edit-acc-name"
+                      type="text"
+                      maxLength={100}
+                      value={accountName}
+                      onChange={(e) => setAccountName(e.target.value)}
+                      placeholder="Full Account Name"
+                      className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    />
+                  </div>
                 </div>
 
                 <div>
@@ -655,12 +842,12 @@ export function VipChannelModal({
                   </label>
                   <textarea
                     id="vip-edit-payment"
-                    rows={3}
+                    rows={2}
                     maxLength={500}
                     value={paymentInfo}
                     onChange={(e) => setPaymentInfo(e.target.value)}
                     placeholder={t.vipPaymentInfoPlaceholder}
-                    className="w-full p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500 resize-none"
+                    className="w-full p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500 resize-none"
                   />
                 </div>
 

@@ -10,6 +10,7 @@ import {
   handleTranscribe,
   handleTranslate,
   handleVerifyEmailDomain,
+  handleVerifyPaystack,
   handleVerifyReceipt,
   handleYouTube,
 } from './server/apiHandlers.ts';
@@ -26,6 +27,7 @@ async function startServer() {
   app.post('/api/verify-email-domain', handleVerifyEmailDomain);
   app.post('/api/think', handleThink);
   app.post('/api/verify-receipt', handleVerifyReceipt);
+  app.post('/api/verify-paystack', handleVerifyPaystack);
   app.post('/api/translate', handleTranslate);
   app.post('/api/transcribe', handleTranscribe);
   app.post('/api/summarize-chat', handleSummarizeChat);

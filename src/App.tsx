@@ -26,8 +26,10 @@ import {
   ChannelRoom,
   ChatMessage,
   ChatThreadSummary,
+  CreatorEarningsSummary,
   GroupRoom,
   NotificationItem,
+  PayoutRequestItem,
   Post,
   SponsoredPost,
   TabId,
@@ -159,6 +161,9 @@ export default function App() {
   const [dmThreads, setDmThreads] = useState<ChatThreadSummary[]>([]);
   const [groups, setGroups] = useState<GroupRoom[]>([]);
   const [channels, setChannels] = useState<ChannelRoom[]>([]);
+  const [creatorEarnings, setCreatorEarnings] =
+    useState<CreatorEarningsSummary | null>(null);
+  const [payoutRequests, setPayoutRequests] = useState<PayoutRequestItem[]>([]);
   const [followedChannelIds, setFollowedChannelIds] = useState<Set<string>>(
     new Set(),
   );
@@ -392,6 +397,8 @@ export default function App() {
       setGroupsSyncTick(0);
       setChannelsSyncTick(0);
       setNotifSyncTick(0);
+      setCreatorEarnings(null);
+      setPayoutRequests([]);
       return;
     }
     const uid = authUser.uid;
@@ -675,7 +682,11 @@ export default function App() {
             messageSeq: Math.max(0, Number(data.messageSeq ?? 0)),
             isVip: Boolean(data.isVip),
             vipBillingCycle:
-              data.vipBillingCycle === 'once' ? 'once' : 'monthly',
+              data.vipBillingCycle === 'once'
+                ? 'once'
+                : data.vipBillingCycle === 'weekly'
+                  ? 'weekly'
+                  : 'monthly',
             vipPriceLabel:
               typeof data.vipPriceLabel === 'string'
                 ? data.vipPriceLabel
@@ -683,6 +694,20 @@ export default function App() {
             vipPaymentInfo:
               typeof data.vipPaymentInfo === 'string'
                 ? data.vipPaymentInfo
+                : undefined,
+            priceNgn:
+              typeof data.priceNgn === 'number' && Number.isFinite(data.priceNgn)
+                ? data.priceNgn
+                : undefined,
+            bankName:
+              typeof data.bankName === 'string' ? data.bankName : undefined,
+            accountNumber:
+              typeof data.accountNumber === 'string'
+                ? data.accountNumber
+                : undefined,
+            accountName:
+              typeof data.accountName === 'string'
+                ? data.accountName
                 : undefined,
             vipMemberIds: rawVipIds,
             updatedAt: label,
@@ -752,6 +777,70 @@ export default function App() {
       },
     );
 
+    const unsubCreatorEarnings = onSnapshot(
+      doc(db, 'creatorEarnings', uid),
+      (snap) => {
+        if (!snap.exists()) {
+          setCreatorEarnings(null);
+          return;
+        }
+        const data = snap.data();
+        const { label, ms } = formatFirestoreTime(data.updatedAt);
+        setCreatorEarnings({
+          creatorId: uid,
+          totalGrossNgn: Number(data.totalGrossNgn ?? 0),
+          platformFeeNgn: Number(data.platformFeeNgn ?? 0),
+          totalEarnedNgn: Number(data.totalEarnedNgn ?? 0),
+          pendingPayoutNgn: Number(data.pendingPayoutNgn ?? 0),
+          totalRequestedNgn: Number(data.totalRequestedNgn ?? 0),
+          paidMembersCount: Number(data.paidMembersCount ?? 0),
+          bankName: typeof data.bankName === 'string' ? data.bankName : '',
+          accountNumber:
+            typeof data.accountNumber === 'string' ? data.accountNumber : '',
+          accountName:
+            typeof data.accountName === 'string' ? data.accountName : '',
+          updatedAt: label,
+          updatedAtMs: ms,
+        });
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.GET, `creatorEarnings/${uid}`);
+      },
+    );
+
+    const unsubPayoutRequests = onSnapshot(
+      query(collection(db, 'payoutRequests'), where('creatorId', '==', uid)),
+      (snap) => {
+        const list: PayoutRequestItem[] = snap.docs.map((d) => {
+          const data = d.data();
+          const { label, ms } = formatFirestoreTime(data.createdAt);
+          const status =
+            data.status === 'paid' ||
+            data.status === 'processing' ||
+            data.status === 'rejected'
+              ? data.status
+              : 'pending';
+          return {
+            id: d.id,
+            creatorId: String(data.creatorId ?? uid),
+            creatorName: String(data.creatorName ?? ''),
+            amountNgn: Number(data.amountNgn ?? 0),
+            bankName: String(data.bankName ?? ''),
+            accountNumber: String(data.accountNumber ?? ''),
+            accountName: String(data.accountName ?? ''),
+            status,
+            createdAt: label,
+            createdAtMs: ms,
+          };
+        });
+        list.sort((a, b) => b.createdAtMs - a.createdAtMs);
+        setPayoutRequests(list);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'payoutRequests');
+      },
+    );
+
     return () => {
       unsubUsers();
       unsubFollowing();
@@ -764,6 +853,8 @@ export default function App() {
       unsubChannels();
       unsubReadStates();
       unsubSponsored();
+      unsubCreatorEarnings();
+      unsubPayoutRequests();
     };
   }, [authUser, isEmailVerified, isOwnerAdmin]);
 
@@ -1320,6 +1411,9 @@ export default function App() {
   }, 0);
   const unreadChatsCount = unreadDmCount + unreadGroupCount + unreadChannelCount;
   const userPosts = posts.filter((p) => p.authorId === currentUser.id);
+  const paidChannelsCount = channels.filter(
+    (c) => c.creatorId === currentUser.id && c.isVip,
+  ).length;
 
   const handlePublishPost = async (
     text: string,
@@ -1739,6 +1833,9 @@ export default function App() {
               userContact={authUser.email || authUser.phoneNumber || null}
               userPosts={userPosts}
               isAdmin={isOwnerAdmin}
+              creatorEarnings={creatorEarnings}
+              payoutRequests={payoutRequests}
+              paidChannelsCount={paidChannelsCount}
               onOpenSponsoredModal={() => setSponsoredModalOpen(true)}
               settings={settings}
               t={t}
@@ -1845,6 +1942,15 @@ export default function App() {
         users={users}
         currentUserId={currentUser.id}
         existingGroup={editingGroup}
+        defaultBankDetails={
+          creatorEarnings
+            ? {
+                bankName: creatorEarnings.bankName,
+                accountNumber: creatorEarnings.accountNumber,
+                accountName: creatorEarnings.accountName,
+              }
+            : undefined
+        }
         t={t}
         onClose={() => {
           setRoomModalMode(null);
@@ -1878,6 +1984,10 @@ export default function App() {
           vipBillingCycle,
           vipPriceLabel,
           vipPaymentInfo,
+          priceNgn,
+          bankName,
+          accountNumber,
+          accountName,
         }) => {
           const channelId = await createFirestoreChannel({
             creatorId: currentUser.id,
@@ -1888,6 +1998,10 @@ export default function App() {
             vipBillingCycle,
             vipPriceLabel,
             vipPaymentInfo,
+            priceNgn,
+            bankName,
+            accountNumber,
+            accountName,
           });
           setActiveConversation({ kind: 'channel', channelId });
           setMobileThreadOpen(true);
@@ -1939,6 +2053,10 @@ export default function App() {
         }
         users={users}
         currentUserId={currentUser.id}
+        currentUserName={currentUser.name}
+        earnings={creatorEarnings}
+        payoutRequests={payoutRequests}
+        paidChannelsCount={paidChannelsCount}
         t={t}
         onClose={() => setVipManagingChannelId(null)}
         onSaveSettings={async ({
@@ -1946,6 +2064,10 @@ export default function App() {
           vipBillingCycle,
           vipPriceLabel,
           vipPaymentInfo,
+          priceNgn,
+          bankName,
+          accountNumber,
+          accountName,
         }) => {
           await updateFirestoreChannelVipSettings({
             channelId,
@@ -1953,6 +2075,10 @@ export default function App() {
             vipBillingCycle,
             vipPriceLabel,
             vipPaymentInfo,
+            priceNgn,
+            bankName,
+            accountNumber,
+            accountName,
           });
           setToast(t.vipSettingsSaved);
         }}

@@ -17,6 +17,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  CreditCard,
   Crown,
   ExternalLink,
   ImagePlus,
@@ -33,6 +34,7 @@ import {
   Search,
   Send,
   Share2,
+  ShieldCheck,
   Sparkles,
   Trash2,
   UserPlus,
@@ -52,6 +54,7 @@ import {
   GroupMessageItem,
   GroupRoom,
   UserProfile,
+  VipBillingCycle,
 } from '../types/social';
 import { Avatar } from './Avatar';
 import { VoiceNotePlayer } from './VoiceNotePlayer';
@@ -73,10 +76,12 @@ import {
 } from '../lib/thinkApi';
 import { extractYouTubeVideoIds } from '../lib/youtube';
 import { YouTubeEmbed } from './YouTubeEmbed';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
+  completePaystackChannelJoin,
   compressReceiptImage,
   formatFirestoreTime,
+  formatNgnChannelPriceLabel,
   markDirectMessagesRead,
   markRoomReadCursor,
   pruneExpiredChannelVipMembers,
@@ -84,9 +89,16 @@ import {
   sendFirestoreDirectMessage,
   sendFirestoreGroupMessage,
   submitChannelVipReceipt,
+  syncChannelVipPostVisibility,
   upsertGroupReadReceipt,
   VoiceNotePayload,
 } from '../lib/firestoreSocial';
+import {
+  formatNaira,
+  getPaystackPublicKey,
+  openPaystackCheckout,
+  verifyPaystackPaymentOnServer,
+} from '../lib/paystack';
 import { Language, Translations } from '../lib/i18n';
 import { RoomModalMode } from './CreateRoomModal';
 
@@ -175,7 +187,7 @@ export function ChatView({
   const [vipDocState, setVipDocState] = useState<{
     loaded: boolean;
     exists: boolean;
-    accessMode: 'monthly' | 'lifetime';
+    accessMode: 'weekly' | 'monthly' | 'lifetime';
     expiresAtMs: number | null;
   }>({
     loaded: false,
@@ -187,6 +199,13 @@ export function ChatView({
   const [myVipReceipts, setMyVipReceipts] = useState<ChannelVipReceipt[]>([]);
   const [creatorPendingReceiptsCount, setCreatorPendingReceiptsCount] =
     useState(0);
+  const [paystackStage, setPaystackStage] = useState<
+    'idle' | 'checkout' | 'verifying'
+  >('idle');
+  const [paystackError, setPaystackError] = useState<string | null>(null);
+  const [paystackEmailInput, setPaystackEmailInput] = useState<string>(
+    () => auth.currentUser?.email || '',
+  );
   const [receiptAmount, setReceiptAmount] = useState('');
   const [receiptRef, setReceiptRef] = useState('');
   const [receiptNote, setReceiptNote] = useState('');
@@ -475,9 +494,12 @@ export function ChatView({
     return () => unsub();
   }, [activeConversation, activeGroup, currentUserId]);
 
-  // Listen to live VIP membership record & 30-day expiration for current user
+  // Listen to live VIP membership record & expiration for current user
   useEffect(() => {
     setCopiedVipInfo(false);
+    setPaystackStage('idle');
+    setPaystackError(null);
+    setPaystackEmailInput((prev) => auth.currentUser?.email || prev || '');
     setReceiptError(null);
     setReceiptImage('');
     setReceiptRef('');
@@ -498,7 +520,13 @@ export function ChatView({
       return;
     }
 
-    setReceiptAmount(activeChannel.vipPriceLabel ?? '');
+    setReceiptAmount(
+      formatNgnChannelPriceLabel(
+        activeChannel.priceNgn,
+        activeChannel.vipBillingCycle,
+        activeChannel.vipPriceLabel,
+      ),
+    );
     setVipNowMs(Date.now());
     setVipDocState({
       loaded: false,
@@ -527,8 +555,12 @@ export function ChatView({
           return;
         }
         const data = snap.data();
-        const accessMode =
-          data.accessMode === 'lifetime' ? 'lifetime' : 'monthly';
+        const accessMode: 'weekly' | 'monthly' | 'lifetime' =
+          data.accessMode === 'lifetime'
+            ? 'lifetime'
+            : data.accessMode === 'weekly'
+              ? 'weekly'
+              : 'monthly';
         const rawExp = data.expiresAt;
         const expiresAtMs =
           rawExp instanceof Timestamp ? rawExp.toMillis() : null;
@@ -658,7 +690,14 @@ export function ChatView({
     void pruneExpiredChannelVipMembers({
       channelId,
       creatorId: currentUserId,
-    }).catch(() => {});
+    })
+      .then(() =>
+        syncChannelVipPostVisibility({
+          channelId,
+          creatorId: currentUserId,
+        }),
+      )
+      .catch(() => {});
 
     const unsub = onSnapshot(
       query(
@@ -1988,8 +2027,10 @@ export function ChatView({
                         {ch.isVip && (
                           <span className="px-1.5 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 text-[10px] font-bold uppercase shrink-0">
                             {ch.vipBillingCycle === 'once'
-                              ? `${t.vipBadge} · ${t.vipOnceBadge}`
-                              : t.vipBadge}
+                              ? `${t.vipBadge} · ${t.vipOnceShort}`
+                              : ch.vipBillingCycle === 'weekly'
+                                ? `${t.vipBadge} · ${t.vipWeeklyBadge}`
+                                : t.vipBadge}
                           </span>
                         )}
                       </div>
@@ -2214,8 +2255,15 @@ export function ChatView({
                   <p className="text-xs text-slate-500 dark:text-slate-400 truncate tabular-nums">
                     {activeChannel.followersCount} {t.followersWord} ·{' '}
                     {activeChannel.creatorName}
-                    {activeChannel.isVip && activeChannel.vipPriceLabel
-                      ? ` · ${activeChannel.vipPriceLabel}`
+                    {activeChannel.isVip
+                      ? (() => {
+                          const lbl = formatNgnChannelPriceLabel(
+                            activeChannel.priceNgn,
+                            activeChannel.vipBillingCycle,
+                            activeChannel.vipPriceLabel,
+                          );
+                          return lbl ? ` · ${lbl}` : '';
+                        })()
                       : ''}
                   </p>
                 </div>
@@ -2817,390 +2865,575 @@ export function ChatView({
           {activeConversation.kind === 'channel' && activeChannel && (
             <>
               {!canReadActiveChannel ? (
-                <div className="py-2 sm:py-4 flex justify-center">
-                  <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800/70 p-5 sm:p-6 space-y-4 shadow-xs">
-                    {isVipExpired && (
-                      <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 p-3.5 space-y-1">
-                        <div className="flex items-center gap-2 text-rose-800 dark:text-rose-300 font-bold text-xs">
-                          <AlertTriangle className="w-4 h-4 shrink-0" />
-                          <span>{t.vipExpiredTitle}</span>
-                        </div>
-                        <p className="text-xs text-rose-700 dark:text-rose-200 leading-relaxed">
-                          {t.vipExpiredDesc}
-                        </p>
-                      </div>
-                    )}
+                (() => {
+                  const channelCycle: VipBillingCycle =
+                    activeChannel.vipBillingCycle === 'once'
+                      ? 'once'
+                      : activeChannel.vipBillingCycle === 'weekly'
+                        ? 'weekly'
+                        : 'monthly';
+                  const isWeekly = channelCycle === 'weekly';
+                  const effectivePriceNgn =
+                    typeof activeChannel.priceNgn === 'number' &&
+                    Number.isFinite(activeChannel.priceNgn) &&
+                    activeChannel.priceNgn >= 100
+                      ? Math.round(activeChannel.priceNgn)
+                      : 0;
+                  const formattedPrice = formatNgnChannelPriceLabel(
+                    effectivePriceNgn || undefined,
+                    channelCycle,
+                    activeChannel.vipPriceLabel,
+                  );
+                  const scheduleLabel =
+                    channelCycle === 'once'
+                      ? t.vipOnceBadge
+                      : isWeekly
+                        ? t.vipBillingWeeklyLabel
+                        : t.vipBillingMonthlyLabel;
+                  const hasPaystackKey = Boolean(getPaystackPublicKey());
+                  const accountEmail = auth.currentUser?.email || '';
+                  const effectiveEmail = (accountEmail || paystackEmailInput).trim();
+                  const paystackBusy = paystackStage !== 'idle';
 
-                    <div className="flex items-start gap-3">
-                      <div className="w-11 h-11 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
-                        <Crown className="w-5 h-5" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <h4 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-                            {t.vipLockedTitle}
-                          </h4>
-                          <span className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 text-[10px] font-bold uppercase">
-                            {isOneTimeChannel
-                              ? t.vipOnceBadge
-                              : t.vipBillingMonthlyLabel}
-                          </span>
-                        </div>
-                        {activeChannel.vipPriceLabel && (
-                          <p className="mt-0.5 text-sm font-bold text-amber-700 dark:text-amber-400">
-                            {activeChannel.vipPriceLabel}
+                  const handlePayWithPaystack = async () => {
+                    if (paystackBusy || effectivePriceNgn < 100) return;
+                    if (!hasPaystackKey) {
+                      setPaystackError(t.paystackMissingKeyErr);
+                      return;
+                    }
+                    setPaystackError(null);
+                    setPaystackStage('checkout');
+                    try {
+                      const reference = await openPaystackCheckout({
+                        email: effectiveEmail,
+                        amountNgn: effectivePriceNgn,
+                        channelId: activeChannel.id,
+                        channelName: activeChannel.name,
+                        billingCycle: channelCycle,
+                        userId: currentUserId,
+                      });
+                      setPaystackStage('verifying');
+                      const verified = await verifyPaystackPaymentOnServer({
+                        reference,
+                        channelId: activeChannel.id,
+                        expectedAmountNgn: effectivePriceNgn,
+                        billingCycle: channelCycle,
+                      });
+                      await completePaystackChannelJoin({
+                        reference: verified.reference,
+                        channel: activeChannel,
+                        user: currentUser,
+                        grossAmountNgn: verified.grossAmountNgn,
+                        platformFeeNgn: verified.platformFeeNgn,
+                        creatorShareNgn: verified.creatorShareNgn,
+                        billingCycle: verified.billingCycle,
+                        durationDays: verified.durationDays,
+                      });
+                      onShowToast?.(t.paystackSuccessToast);
+                    } catch (err) {
+                      if (
+                        err instanceof Error &&
+                        err.message === 'PAYSTACK_CANCELLED'
+                      ) {
+                        return;
+                      }
+                      setPaystackError(
+                        extractReadableError(
+                          err,
+                          'Unable to complete Paystack payment.',
+                        ),
+                      );
+                    } finally {
+                      setPaystackStage('idle');
+                    }
+                  };
+
+                  const manualSection = (
+                    <div className="space-y-4">
+                      {activeChannel.vipPaymentInfo && (
+                        <div className="rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/50 p-3.5 space-y-2">
+                          <p className="text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                            {t.vipHowToPayTitle}
                           </p>
-                        )}
-                      </div>
-                    </div>
-
-                    <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                      {isOneTimeChannel ? t.vipLockedOnceDesc : t.vipLockedDesc}
-                    </p>
-
-                    {activeChannel.vipPaymentInfo && (
-                      <div className="rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/50 p-3.5 space-y-2">
-                        <p className="text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
-                          {t.vipHowToPayTitle}
-                        </p>
-                        <p className="text-sm text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words leading-relaxed">
-                          {activeChannel.vipPaymentInfo}
-                        </p>
-                        <div className="flex flex-wrap items-center gap-2 pt-1">
-                          {(() => {
-                            const match = activeChannel.vipPaymentInfo.match(
-                              /https?:\/\/[^\s)]+/i,
-                            );
-                            const safePaymentUrl =
-                              match && /^https?:\/\//i.test(match[0])
-                                ? match[0]
-                                : '';
-                            return safePaymentUrl ? (
-                              <a
-                                href={safePaymentUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="min-h-[40px] px-3.5 rounded-xl bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 inline-flex items-center gap-1.5"
-                              >
-                                <span>{t.vipOpenPaymentLink}</span>
-                                <ExternalLink className="w-3.5 h-3.5" />
-                              </a>
-                            ) : null;
-                          })()}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (navigator.clipboard?.writeText) {
-                                navigator.clipboard
-                                  .writeText(activeChannel.vipPaymentInfo || '')
-                                  .catch(() => {});
-                              }
-                              setCopiedVipInfo(true);
-                              window.setTimeout(
-                                () => setCopiedVipInfo(false),
-                                2500,
+                          <p className="text-sm text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words leading-relaxed">
+                            {activeChannel.vipPaymentInfo}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            {(() => {
+                              const match = activeChannel.vipPaymentInfo.match(
+                                /https?:\/\/[^\s)]+/i,
                               );
-                            }}
-                            className="min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 inline-flex items-center gap-1.5"
-                          >
-                            {copiedVipInfo ? (
-                              <>
-                                <Check className="w-3.5 h-3.5 text-emerald-600" />
-                                <span>{t.vipCopiedToast}</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3.5 h-3.5" />
-                                <span>{t.vipCopyPaymentInfo}</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Latest Submitted Receipt Status */}
-                    {myVipReceipts.length > 0 && (
-                      <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3.5 space-y-2">
-                        {(() => {
-                          const latest = myVipReceipts[0];
-                          return (
-                            <>
-                              <div className="flex items-center justify-between gap-2 flex-wrap">
-                                <span
-                                  className={`px-2 py-0.5 rounded-md text-[11px] font-bold inline-flex items-center gap-1 ${
-                                    latest.status === 'approved'
-                                      ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300'
-                                      : latest.status === 'rejected'
-                                        ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-800 dark:text-rose-300'
-                                        : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
-                                  }`}
+                              const safePaymentUrl =
+                                match && /^https?:\/\//i.test(match[0])
+                                  ? match[0]
+                                  : '';
+                              return safePaymentUrl ? (
+                                <a
+                                  href={safePaymentUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="min-h-[40px] px-3.5 rounded-xl bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 inline-flex items-center gap-1.5"
                                 >
-                                  <Clock className="w-3 h-3" />
-                                  <span>
-                                    {latest.status === 'approved'
-                                      ? isOneTimeChannel
-                                        ? t.vipApprovedLifetimeStatus
-                                        : t.vipApprovedStatus
-                                      : latest.status === 'rejected'
-                                        ? t.vipRejectedStatus
-                                        : t.vipPendingStatus}
-                                  </span>
-                                </span>
-                                <span
-                                  className={`px-2 py-0.5 rounded-md text-[10px] font-semibold inline-flex items-center gap-1 ${
-                                    latest.aiVerdict === 'match'
-                                      ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300'
-                                      : latest.aiVerdict === 'mismatch'
-                                        ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-800 dark:text-rose-300'
-                                        : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
-                                  }`}
-                                >
-                                  {latest.aiVerdict === 'match' ? (
-                                    <CheckCircle2 className="w-3 h-3" />
-                                  ) : latest.aiVerdict === 'mismatch' ? (
-                                    <XCircle className="w-3 h-3" />
-                                  ) : (
-                                    <AlertTriangle className="w-3 h-3" />
-                                  )}
-                                  <span>
-                                    {latest.aiVerdict === 'match'
-                                      ? t.vipVerdictMatch
-                                      : latest.aiVerdict === 'mismatch'
-                                        ? t.vipVerdictMismatch
-                                        : latest.aiVerdict === 'review'
-                                          ? t.vipVerdictReview
-                                          : t.vipVerdictUnavailable}
-                                  </span>
-                                </span>
-                              </div>
-                              {latest.aiSummary && (
-                                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                                  {latest.aiSummary}
-                                </p>
-                              )}
-                            </>
-                          );
-                        })()}
-                      </div>
-                    )}
-
-                    {/* Submit Payment Receipt Form */}
-                    <form
-                      onSubmit={async (e) => {
-                        e.preventDefault();
-                        if (receiptSubmitting) return;
-                        if (!receiptAmount.trim() && !receiptImage) {
-                          setReceiptError(t.vipErrNeedAmountOrImage);
-                          return;
-                        }
-                        setReceiptError(null);
-                        setReceiptSubmitting(true);
-                        try {
-                          await submitChannelVipReceipt({
-                            channelId: activeChannel.id,
-                            creatorId: activeChannel.creatorId,
-                            channelName: activeChannel.name,
-                            vipPriceLabel: activeChannel.vipPriceLabel,
-                            vipPaymentInfo: activeChannel.vipPaymentInfo,
-                            user: currentUser,
-                            amountText: receiptAmount,
-                            referenceText: receiptRef,
-                            note: receiptNote,
-                            receiptImage: receiptImage || undefined,
-                            language,
-                          });
-                          setReceiptRef('');
-                          setReceiptNote('');
-                          setReceiptImage('');
-                          if (receiptFileInputRef.current) {
-                            receiptFileInputRef.current.value = '';
-                          }
-                          onShowToast?.(
-                            isOneTimeChannel
-                              ? t.vipReceiptSentOnceToast
-                              : t.vipReceiptSentToast,
-                          );
-                        } catch (err) {
-                          setReceiptError(
-                            err instanceof Error
-                              ? err.message
-                              : 'Unable to submit receipt.',
-                          );
-                        } finally {
-                          setReceiptSubmitting(false);
-                        }
-                      }}
-                      className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-3"
-                    >
-                      <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
-                        <ReceiptText className="w-4 h-4 text-amber-600 shrink-0" />
-                        <span>{t.vipSubmitReceiptTitle}</span>
-                      </div>
-
-                      {receiptError && (
-                        <div className="rounded-xl p-2.5 text-xs font-medium bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
-                          {receiptError}
-                        </div>
-                      )}
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <div>
-                          <label
-                            htmlFor="vip-receipt-amount"
-                            className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
-                          >
-                            {t.vipAmountPaidLabel}
-                          </label>
-                          <input
-                            id="vip-receipt-amount"
-                            type="text"
-                            maxLength={60}
-                            value={receiptAmount}
-                            onChange={(e) => setReceiptAmount(e.target.value)}
-                            placeholder={activeChannel.vipPriceLabel || '₦2,000'}
-                            className="w-full min-h-[42px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
-                          />
-                        </div>
-
-                        <div>
-                          <label
-                            htmlFor="vip-receipt-ref"
-                            className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
-                          >
-                            {t.vipReferenceLabel}
-                          </label>
-                          <input
-                            id="vip-receipt-ref"
-                            type="text"
-                            maxLength={120}
-                            value={receiptRef}
-                            onChange={(e) => setReceiptRef(e.target.value)}
-                            placeholder="OPay / Ref / Suna"
-                            className="w-full min-h-[42px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor="vip-receipt-note"
-                          className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
-                        >
-                          {t.vipNoteLabel}
-                        </label>
-                        <input
-                          id="vip-receipt-note"
-                          type="text"
-                          maxLength={500}
-                          value={receiptNote}
-                          onChange={(e) => setReceiptNote(e.target.value)}
-                          placeholder="..."
-                          className="w-full min-h-[42px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
-                        />
-                      </div>
-
-                      <div className="space-y-2">
-                        <input
-                          ref={receiptFileInputRef}
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            if (!file) return;
-                            setReceiptError(null);
-                            try {
-                              const compressed =
-                                await compressReceiptImage(file);
-                              setReceiptImage(compressed);
-                            } catch (err) {
-                              setReceiptError(
-                                err instanceof Error
-                                  ? err.message
-                                  : 'Unable to load receipt image.',
-                              );
-                            }
-                          }}
-                        />
-
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => receiptFileInputRef.current?.click()}
-                            className="min-h-[40px] px-3.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 inline-flex items-center gap-1.5"
-                          >
-                            <ImagePlus className="w-4 h-4 text-amber-600" />
-                            <span>
-                              {receiptImage
-                                ? t.vipChangeReceiptBtn
-                                : t.vipPickReceiptBtn}
-                            </span>
-                          </button>
-
-                          {receiptImage && (
+                                  <span>{t.vipOpenPaymentLink}</span>
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                </a>
+                              ) : null;
+                            })()}
                             <button
                               type="button"
                               onClick={() => {
-                                setReceiptImage('');
-                                if (receiptFileInputRef.current) {
-                                  receiptFileInputRef.current.value = '';
+                                if (navigator.clipboard?.writeText) {
+                                  navigator.clipboard
+                                    .writeText(activeChannel.vipPaymentInfo || '')
+                                    .catch(() => {});
                                 }
+                                setCopiedVipInfo(true);
+                                window.setTimeout(
+                                  () => setCopiedVipInfo(false),
+                                  2500,
+                                );
                               }}
-                              className="min-h-[40px] px-2.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50"
+                              className="min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 inline-flex items-center gap-1.5"
                             >
-                              {t.cancel}
+                              {copiedVipInfo ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                  <span>{t.vipCopiedToast}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3.5 h-3.5" />
+                                  <span>{t.vipCopyPaymentInfo}</span>
+                                </>
+                              )}
                             </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Latest Submitted Receipt Status */}
+                      {myVipReceipts.length > 0 && (
+                        <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3.5 space-y-2">
+                          {(() => {
+                            const latest = myVipReceipts[0];
+                            return (
+                              <>
+                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-md text-[11px] font-bold inline-flex items-center gap-1 ${
+                                      latest.status === 'approved'
+                                        ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300'
+                                        : latest.status === 'rejected'
+                                          ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-800 dark:text-rose-300'
+                                          : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
+                                    }`}
+                                  >
+                                    <Clock className="w-3 h-3" />
+                                    <span>
+                                      {latest.status === 'approved'
+                                        ? isOneTimeChannel
+                                          ? t.vipApprovedLifetimeStatus
+                                          : t.vipApprovedStatus
+                                        : latest.status === 'rejected'
+                                          ? t.vipRejectedStatus
+                                          : t.vipPendingStatus}
+                                    </span>
+                                  </span>
+                                  <span
+                                    className={`px-2 py-0.5 rounded-md text-[10px] font-semibold inline-flex items-center gap-1 ${
+                                      latest.aiVerdict === 'match'
+                                        ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300'
+                                        : latest.aiVerdict === 'mismatch'
+                                          ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-800 dark:text-rose-300'
+                                          : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                                    }`}
+                                  >
+                                    {latest.aiVerdict === 'match' ? (
+                                      <CheckCircle2 className="w-3 h-3" />
+                                    ) : latest.aiVerdict === 'mismatch' ? (
+                                      <XCircle className="w-3 h-3" />
+                                    ) : (
+                                      <AlertTriangle className="w-3 h-3" />
+                                    )}
+                                    <span>
+                                      {latest.aiVerdict === 'match'
+                                        ? t.vipVerdictMatch
+                                        : latest.aiVerdict === 'mismatch'
+                                          ? t.vipVerdictMismatch
+                                          : latest.aiVerdict === 'review'
+                                            ? t.vipVerdictReview
+                                            : t.vipVerdictUnavailable}
+                                    </span>
+                                  </span>
+                                </div>
+                                {latest.aiSummary && (
+                                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                                    {latest.aiSummary}
+                                  </p>
+                                )}
+                              </>
+                            );
+                          })()}
+                        </div>
+                      )}
+
+                      {/* Submit Payment Receipt Form */}
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          if (receiptSubmitting) return;
+                          if (!receiptAmount.trim() && !receiptImage) {
+                            setReceiptError(t.vipErrNeedAmountOrImage);
+                            return;
+                          }
+                          setReceiptError(null);
+                          setReceiptSubmitting(true);
+                          try {
+                            await submitChannelVipReceipt({
+                              channelId: activeChannel.id,
+                              creatorId: activeChannel.creatorId,
+                              channelName: activeChannel.name,
+                              vipPriceLabel: formattedPrice,
+                              vipPaymentInfo: activeChannel.vipPaymentInfo,
+                              user: currentUser,
+                              amountText: receiptAmount,
+                              referenceText: receiptRef,
+                              note: receiptNote,
+                              receiptImage: receiptImage || undefined,
+                              language,
+                            });
+                            setReceiptRef('');
+                            setReceiptNote('');
+                            setReceiptImage('');
+                            if (receiptFileInputRef.current) {
+                              receiptFileInputRef.current.value = '';
+                            }
+                            onShowToast?.(
+                              isOneTimeChannel
+                                ? t.vipReceiptSentOnceToast
+                                : t.vipReceiptSentToast,
+                            );
+                          } catch (err) {
+                            setReceiptError(
+                              err instanceof Error
+                                ? err.message
+                                : 'Unable to submit receipt.',
+                            );
+                          } finally {
+                            setReceiptSubmitting(false);
+                          }
+                        }}
+                        className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-3"
+                      >
+                        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                          <ReceiptText className="w-4 h-4 text-amber-600 shrink-0" />
+                          <span>{t.vipSubmitReceiptTitle}</span>
+                        </div>
+
+                        {receiptError && (
+                          <div className="rounded-xl p-2.5 text-xs font-medium bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                            {receiptError}
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label
+                              htmlFor="vip-receipt-amount"
+                              className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
+                            >
+                              {t.vipAmountPaidLabel}
+                            </label>
+                            <input
+                              id="vip-receipt-amount"
+                              type="text"
+                              maxLength={60}
+                              value={receiptAmount}
+                              onChange={(e) => setReceiptAmount(e.target.value)}
+                              placeholder={formattedPrice || '₦2,000'}
+                              className="w-full min-h-[42px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                            />
+                          </div>
+
+                          <div>
+                            <label
+                              htmlFor="vip-receipt-ref"
+                              className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
+                            >
+                              {t.vipReferenceLabel}
+                            </label>
+                            <input
+                              id="vip-receipt-ref"
+                              type="text"
+                              maxLength={120}
+                              value={receiptRef}
+                              onChange={(e) => setReceiptRef(e.target.value)}
+                              placeholder="OPay / Ref / Suna"
+                              className="w-full min-h-[42px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="vip-receipt-note"
+                            className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
+                          >
+                            {t.vipNoteLabel}
+                          </label>
+                          <input
+                            id="vip-receipt-note"
+                            type="text"
+                            maxLength={500}
+                            value={receiptNote}
+                            onChange={(e) => setReceiptNote(e.target.value)}
+                            placeholder="..."
+                            className="w-full min-h-[42px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                          />
+                        </div>
+
+                        <div className="space-y-2">
+                          <input
+                            ref={receiptFileInputRef}
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              setReceiptError(null);
+                              try {
+                                const compressed =
+                                  await compressReceiptImage(file);
+                                setReceiptImage(compressed);
+                              } catch (err) {
+                                setReceiptError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Unable to load receipt image.',
+                                );
+                              }
+                            }}
+                          />
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => receiptFileInputRef.current?.click()}
+                              className="min-h-[40px] px-3.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 inline-flex items-center gap-1.5"
+                            >
+                              <ImagePlus className="w-4 h-4 text-amber-600" />
+                              <span>
+                                {receiptImage
+                                  ? t.vipChangeReceiptBtn
+                                  : t.vipPickReceiptBtn}
+                              </span>
+                            </button>
+
+                            {receiptImage && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setReceiptImage('');
+                                  if (receiptFileInputRef.current) {
+                                    receiptFileInputRef.current.value = '';
+                                  }
+                                }}
+                                className="min-h-[40px] px-2.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50"
+                              >
+                                {t.cancel}
+                              </button>
+                            )}
+                          </div>
+
+                          {receiptImage && (
+                            <img
+                              src={receiptImage}
+                              alt={t.vipReceiptImageLabel}
+                              className="max-h-36 rounded-xl border border-slate-200 dark:border-slate-700 object-contain"
+                            />
                           )}
                         </div>
 
-                        {receiptImage && (
-                          <img
-                            src={receiptImage}
-                            alt={t.vipReceiptImageLabel}
-                            className="max-h-36 rounded-xl border border-slate-200 dark:border-slate-700 object-contain"
-                          />
-                        )}
-                      </div>
-
-                      <button
-                        type="submit"
-                        disabled={receiptSubmitting}
-                        className="w-full min-h-[44px] px-4 rounded-xl bg-amber-600 text-white text-sm font-semibold hover:bg-amber-700 disabled:opacity-50 inline-flex items-center justify-center gap-2 transition-colors"
-                      >
-                        {receiptSubmitting ? (
-                          <>
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                            <span>{t.vipVerifyingReceiptBtn}</span>
-                          </>
-                        ) : (
-                          <>
-                            <ReceiptText className="w-4 h-4" />
-                            <span>{t.vipSubmitReceiptBtn}</span>
-                          </>
-                        )}
-                      </button>
-                    </form>
-
-                    <div className="pt-1 space-y-2 border-t border-slate-100 dark:border-slate-800">
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        {t.vipWaitingActivation}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onSelectConversation(
-                            { kind: 'dm', userId: activeChannel.creatorId },
-                            true,
-                          )
-                        }
-                        className="w-full min-h-[42px] px-4 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-colors"
-                      >
-                        {t.vipMessageCreatorBtn}
-                      </button>
+                        <button
+                          type="submit"
+                          disabled={receiptSubmitting}
+                          className="w-full min-h-[44px] px-4 rounded-xl bg-amber-600 text-white text-sm font-semibold hover:bg-amber-700 disabled:opacity-50 inline-flex items-center justify-center gap-2 transition-colors"
+                        >
+                          {receiptSubmitting ? (
+                            <>
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                              <span>{t.vipVerifyingReceiptBtn}</span>
+                            </>
+                          ) : (
+                            <>
+                              <ReceiptText className="w-4 h-4" />
+                              <span>{t.vipSubmitReceiptBtn}</span>
+                            </>
+                          )}
+                        </button>
+                      </form>
                     </div>
-                  </div>
-                </div>
+                  );
+
+                  return (
+                    <div className="py-2 sm:py-4 flex justify-center">
+                      <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800/70 p-5 sm:p-6 space-y-4 shadow-xs">
+                        {isVipExpired && (
+                          <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 p-3.5 space-y-1">
+                            <div className="flex items-center gap-2 text-rose-800 dark:text-rose-300 font-bold text-xs">
+                              <AlertTriangle className="w-4 h-4 shrink-0" />
+                              <span>{t.vipExpiredTitle}</span>
+                            </div>
+                            <p className="text-xs text-rose-700 dark:text-rose-200 leading-relaxed">
+                              {vipDocState.accessMode === 'weekly' || isWeekly
+                                ? t.vipExpiredWeeklyDesc
+                                : t.vipExpiredDesc}
+                            </p>
+                          </div>
+                        )}
+
+                        <div className="flex items-start gap-3">
+                          <div className="w-11 h-11 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
+                            <Crown className="w-5 h-5" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h4 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
+                                {activeChannel.name}
+                              </h4>
+                              <span className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 text-[10px] font-bold uppercase">
+                                {scheduleLabel}
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                              {t.vipLockedTitle}
+                            </p>
+                            {formattedPrice && (
+                              <p className="mt-1.5 font-display text-lg font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                                {formattedPrice}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                          {activeChannel.description ||
+                            (isOneTimeChannel
+                              ? t.vipLockedOnceDesc
+                              : t.vipLockedDesc)}
+                        </p>
+
+                        {effectivePriceNgn >= 100 && (
+                          <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/70 dark:bg-emerald-950/30 p-4 space-y-3">
+                            <div className="flex items-center justify-between gap-2 text-xs font-semibold text-emerald-900 dark:text-emerald-200">
+                              <span className="inline-flex items-center gap-1.5">
+                                <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                <span>{t.paystackSecuredNote}</span>
+                              </span>
+                            </div>
+
+                            {!hasPaystackKey ? (
+                              <div className="rounded-xl p-3 text-xs font-medium bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800">
+                                {t.paystackMissingKeyErr}
+                              </div>
+                            ) : (
+                              <>
+                                {!accountEmail && (
+                                  <div>
+                                    <label
+                                      htmlFor="paystack-receipt-email"
+                                      className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                    >
+                                      {t.paystackEmailLabel}
+                                    </label>
+                                    <input
+                                      id="paystack-receipt-email"
+                                      type="email"
+                                      value={paystackEmailInput}
+                                      onChange={(e) =>
+                                        setPaystackEmailInput(e.target.value)
+                                      }
+                                      placeholder={t.paystackEmailPlaceholder}
+                                      className="w-full min-h-[42px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                    />
+                                  </div>
+                                )}
+
+                                {paystackError && (
+                                  <div className="rounded-xl p-2.5 text-xs font-medium bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                                    {paystackError}
+                                  </div>
+                                )}
+
+                                <button
+                                  type="button"
+                                  disabled={paystackBusy}
+                                  onClick={() => void handlePayWithPaystack()}
+                                  className="w-full min-h-[48px] px-4 rounded-xl bg-emerald-600 text-white text-sm font-bold hover:bg-emerald-700 disabled:opacity-60 inline-flex items-center justify-center gap-2 transition-colors shadow-xs"
+                                >
+                                  {paystackBusy ? (
+                                    <>
+                                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                                      <span>
+                                        {paystackStage === 'verifying'
+                                          ? t.verifyingPaystackBtn
+                                          : t.processingPaystackBtn}
+                                      </span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <CreditCard className="w-4 h-4 shrink-0" />
+                                      <span>
+                                        {isVipExpired
+                                          ? t.renewAndJoinBtn
+                                          : t.payAndJoinBtn}{' '}
+                                        · {formatNaira(effectivePriceNgn)}
+                                      </span>
+                                    </>
+                                  )}
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        )}
+
+                        {effectivePriceNgn >= 100 ? (
+                          <details className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 px-3.5 py-2.5">
+                            <summary className="cursor-pointer text-xs font-semibold text-slate-600 dark:text-slate-300 select-none">
+                              {t.manualTransferToggle}
+                            </summary>
+                            <div className="mt-3">{manualSection}</div>
+                          </details>
+                        ) : (
+                          manualSection
+                        )}
+
+                        <div className="pt-1 space-y-2 border-t border-slate-100 dark:border-slate-800">
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            {t.vipWaitingActivation}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onSelectConversation(
+                                { kind: 'dm', userId: activeChannel.creatorId },
+                                true,
+                              )
+                            }
+                            className={`w-full min-h-[42px] px-4 rounded-xl text-xs font-semibold transition-colors ${
+                              effectivePriceNgn >= 100
+                                ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                            }`}
+                          >
+                            {t.vipMessageCreatorBtn}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()
               ) : (
                 <>
                   {activeChannel.isVip && (
@@ -3211,7 +3444,12 @@ export function ChatView({
                           {vipDocState.exists && vipDocState.accessMode === 'lifetime'
                             ? t.vipLifetimeBanner
                             : vipDaysLeft !== null
-                              ? `${t.vipAutoLockBanner} ${vipDaysLeft} ${t.vipDaysWord}`
+                              ? `${
+                                  vipDocState.accessMode === 'weekly' ||
+                                  activeChannel.vipBillingCycle === 'weekly'
+                                    ? t.vipAutoLockWeeklyBanner
+                                    : t.vipAutoLockBanner
+                                } ${vipDaysLeft} ${t.vipDaysWord}`
                               : isOneTimeChannel
                                 ? t.vipLifetimeBanner
                                 : t.vipBroadcastHint}
