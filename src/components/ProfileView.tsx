@@ -30,6 +30,7 @@ import { compressAvatarImage } from '../lib/firestoreSocial';
 import { Language, Translations } from '../lib/i18n';
 import { PWAInstallState } from '../lib/usePWAInstall';
 import { WebNotificationsState } from '../lib/useWebNotifications';
+import { useBackHandler } from '../lib/backNavigation';
 import { Avatar } from './Avatar';
 import { CreatorEarningsCard } from './CreatorEarningsCard';
 import { PostCard } from './PostCard';
@@ -43,6 +44,7 @@ interface ProfileViewProps {
   onOpenSponsoredModal?: () => void;
   creatorEarnings?: CreatorEarningsSummary | null;
   payoutRequests?: PayoutRequestItem[];
+  adminPayoutRequests?: PayoutRequestItem[];
   paidChannelsCount?: number;
   settings: AppSettings;
   t: Translations;
@@ -72,6 +74,7 @@ export function ProfileView({
   onOpenSponsoredModal,
   creatorEarnings,
   payoutRequests = [],
+  adminPayoutRequests = [],
   paidChannelsCount = 0,
   settings,
   t,
@@ -91,6 +94,8 @@ export function ProfileView({
   const [activeDialog, setActiveDialog] = useState<
     null | 'edit' | 'settings' | 'about'
   >(null);
+
+  useBackHandler(activeDialog !== null, () => setActiveDialog(null));
   const [nameInput, setNameInput] = useState(currentUser.name);
   const [bioInput, setBioInput] = useState(currentUser.bio);
   const [avatarInput, setAvatarInput] = useState(currentUser.avatarUrl);
@@ -426,6 +431,9 @@ export function ProfileView({
           earnings={creatorEarnings ?? null}
           payoutRequests={payoutRequests}
           paidChannelsCount={paidChannelsCount}
+          defaultBankCode={creatorEarnings?.bankCode}
+          isAdmin={isAdmin}
+          adminPayoutRequests={adminPayoutRequests}
           t={t}
           onShowToast={onShowToast}
         />

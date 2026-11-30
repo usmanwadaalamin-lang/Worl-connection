@@ -12,6 +12,7 @@ import {
   Clock,
   Crown,
   ImageIcon,
+  Loader2,
   ReceiptText,
   RefreshCw,
   Search,
@@ -22,11 +23,13 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { useBackHandler } from '../lib/backNavigation';
 import {
   ChannelRoom,
   ChannelVipMemberItem,
   ChannelVipReceipt,
   CreatorEarningsSummary,
+  PaystackBankOption,
   PayoutRequestItem,
   UserProfile,
   VipBillingCycle,
@@ -41,6 +44,13 @@ import {
   rejectChannelVipReceipt,
   syncChannelVipPostVisibility,
 } from '../lib/firestoreSocial';
+import {
+  createPaystackSubaccount,
+  fetchNigerianBanks,
+  matchBankCodeByName,
+  NIGERIAN_BANKS_FALLBACK,
+  resolveNigerianBankAccount,
+} from '../lib/paystack';
 import { Avatar } from './Avatar';
 import { CreatorEarningsCard } from './CreatorEarningsCard';
 
@@ -60,9 +70,11 @@ interface VipChannelModalProps {
     vipPriceLabel: string;
     vipPaymentInfo: string;
     priceNgn?: number;
+    bankCode?: string;
     bankName?: string;
     accountNumber?: string;
     accountName?: string;
+    paystackSubaccountCode?: string;
   }) => Promise<void>;
   onGrantVip: (channelId: string, userId: string) => Promise<void>;
   onRevokeVip: (channelId: string, userId: string) => Promise<void>;
@@ -89,9 +101,13 @@ export function VipChannelModal({
   const [activeTab, setActiveTab] = useState<ModalTab>('members');
   const [billingCycle, setBillingCycle] = useState<VipBillingCycle>('monthly');
   const [priceNgnInput, setPriceNgnInput] = useState('1000');
+  const [banks, setBanks] = useState<PaystackBankOption[]>(NIGERIAN_BANKS_FALLBACK);
+  const [bankCode, setBankCode] = useState('');
   const [bankName, setBankName] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
   const [accountName, setAccountName] = useState('');
+  const [resolvingAccount, setResolvingAccount] = useState(false);
+  const [accountVerified, setAccountVerified] = useState(false);
   const [paymentInfo, setPaymentInfo] = useState('');
   const [memberSearch, setMemberSearch] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
@@ -100,8 +116,30 @@ export function VipChannelModal({
   const [zoomedImage, setZoomedImage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  useBackHandler(zoomedImage !== null, () => setZoomedImage(null));
+
   const [vipMembers, setVipMembers] = useState<ChannelVipMemberItem[]>([]);
   const [receipts, setReceipts] = useState<ChannelVipReceipt[]>([]);
+
+  useEffect(() => {
+    if (!channel) return;
+    let active = true;
+    void fetchNigerianBanks().then((list) => {
+      if (!active || list.length === 0) return;
+      setBanks(list);
+      setBankCode((prevCode) => {
+        if (prevCode && list.some((b) => b.code === prevCode)) return prevCode;
+        return matchBankCodeByName(
+          list,
+          channel.bankName || earnings?.bankName,
+          channel.bankCode || earnings?.bankCode,
+        );
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [channel, earnings?.bankName, earnings?.bankCode]);
 
   useEffect(() => {
     if (!channel) return;
@@ -117,14 +155,30 @@ export function VipChannelModal({
         ? String(channel.priceNgn)
         : '1000',
     );
-    setBankName(channel.bankName || earnings?.bankName || '');
+    const resolvedBankName = channel.bankName || earnings?.bankName || '';
+    const resolvedBankCode = matchBankCodeByName(
+      banks,
+      resolvedBankName,
+      channel.bankCode || earnings?.bankCode,
+    );
+    const matchedBank = banks.find((b) => b.code === resolvedBankCode);
+    setBankCode(resolvedBankCode);
+    setBankName(matchedBank?.name ?? resolvedBankName);
     setAccountNumber(channel.accountNumber || earnings?.accountNumber || '');
     setAccountName(channel.accountName || earnings?.accountName || '');
+    setAccountVerified(false);
     setPaymentInfo(channel.vipPaymentInfo ?? '');
     setMemberSearch('');
     setError(null);
     setZoomedImage(null);
-  }, [channel, earnings?.bankName, earnings?.accountNumber, earnings?.accountName]);
+  }, [
+    channel,
+    earnings?.bankCode,
+    earnings?.bankName,
+    earnings?.accountNumber,
+    earnings?.accountName,
+    banks,
+  ]);
 
   useEffect(() => {
     if (!channel) {
@@ -308,6 +362,33 @@ export function VipChannelModal({
 
   const isOneTimeChannel = channel.vipBillingCycle === 'once';
 
+  const handleVerifyBankAccount = async () => {
+    if (resolvingAccount) return;
+    setError(null);
+    const digits = accountNumber.replace(/\D/g, '');
+    if (!bankCode || digits.length < 10) {
+      setError(t.errBankDetailsRequired);
+      return;
+    }
+    setResolvingAccount(true);
+    try {
+      const resolved = await resolveNigerianBankAccount({
+        bankCode,
+        accountNumber: digits,
+      });
+      setAccountNumber(resolved.accountNumber);
+      setAccountName(resolved.accountName);
+      setAccountVerified(true);
+    } catch (err) {
+      setAccountVerified(false);
+      setError(
+        err instanceof Error ? err.message : 'Unable to verify bank account.',
+      );
+    } finally {
+      setResolvingAccount(false);
+    }
+  };
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (savingSettings) return;
@@ -317,9 +398,10 @@ export function VipChannelModal({
       setError(t.errMinPriceNgn);
       return;
     }
+    const cleanAccDigits = accountNumber.replace(/\D/g, '');
     if (
       bankName.trim().length < 2 ||
-      accountNumber.trim().length < 6 ||
+      cleanAccDigits.length < 10 ||
       accountName.trim().length < 2
     ) {
       setError(t.errBankDetailsRequired);
@@ -327,6 +409,29 @@ export function VipChannelModal({
     }
     setSavingSettings(true);
     try {
+      let subaccountCode =
+        channel.paystackSubaccountCode ||
+        earnings?.paystackSubaccountCode ||
+        undefined;
+      if (bankCode && cleanAccDigits.length >= 10) {
+        try {
+          const subRes = await createPaystackSubaccount({
+            businessName: currentUserName || channel.name,
+            bankCode,
+            accountNumber: cleanAccDigits,
+            existingSubaccountCode: subaccountCode,
+          });
+          subaccountCode = subRes.subaccountCode;
+        } catch (subErr) {
+          const msg = subErr instanceof Error ? subErr.message : '';
+          if (msg && !/PAYSTACK_SECRET_KEY|not configured/i.test(msg)) {
+            setError(msg);
+            setSavingSettings(false);
+            return;
+          }
+        }
+      }
+
       const computedLabel = formatNgnChannelPriceLabel(
         parsedPriceNgn,
         billingCycle,
@@ -337,9 +442,11 @@ export function VipChannelModal({
         vipPriceLabel: computedLabel,
         vipPaymentInfo: paymentInfo.trim(),
         priceNgn: parsedPriceNgn,
+        bankCode: bankCode || undefined,
         bankName: bankName.trim(),
-        accountNumber: accountNumber.trim(),
+        accountNumber: cleanAccDigits,
         accountName: accountName.trim(),
+        paystackSubaccountCode: subaccountCode,
       });
     } catch (err) {
       setError(
@@ -486,6 +593,7 @@ export function VipChannelModal({
               earnings={earnings ?? null}
               payoutRequests={payoutRequests}
               paidChannelsCount={paidChannelsCount}
+              defaultBankCode={channel.bankCode || earnings?.bankCode}
               defaultBankName={channel.bankName}
               defaultAccountNumber={channel.accountNumber}
               defaultAccountName={channel.accountName}
@@ -774,53 +882,112 @@ export function VipChannelModal({
                 </div>
 
                 <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-3 space-y-2.5">
-                  <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                    {t.creatorBankSectionTitle}
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <div>
-                      <label
-                        htmlFor="vip-edit-bank-name"
-                        className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
-                      >
-                        {t.bankNameLabel}
-                      </label>
-                      <input
-                        id="vip-edit-bank-name"
-                        type="text"
-                        maxLength={80}
-                        value={bankName}
-                        onChange={(e) => setBankName(e.target.value)}
-                        placeholder="OPay / Access / GTBank"
-                        className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
-                      />
-                    </div>
-                    <div>
-                      <label
-                        htmlFor="vip-edit-acc-num"
-                        className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
-                      >
-                        {t.accountNumberLabel}
-                      </label>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                      {t.creatorBankSectionTitle}
+                    </p>
+                    <span
+                      className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                        channel.paystackSubaccountCode || earnings?.paystackSubaccountCode
+                          ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60'
+                          : 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60'
+                      }`}
+                    >
+                      <ShieldCheck className="w-3 h-3" />
+                      <span>
+                        {channel.paystackSubaccountCode || earnings?.paystackSubaccountCode
+                          ? t.autoSplitActiveBadge
+                          : t.autoSplitPendingBadge}
+                      </span>
+                    </span>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="vip-edit-bank-select"
+                      className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
+                    >
+                      {t.selectBankLabel}
+                    </label>
+                    <select
+                      id="vip-edit-bank-select"
+                      value={bankCode}
+                      onChange={(e) => {
+                        const nextCode = e.target.value;
+                        setBankCode(nextCode);
+                        const found = banks.find((b) => b.code === nextCode);
+                        setBankName(found ? found.name : '');
+                        setAccountVerified(false);
+                      }}
+                      className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    >
+                      <option value="">-- {t.selectBankLabel} --</option>
+                      {banks.map((b) => (
+                        <option key={b.code} value={b.code}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="vip-edit-acc-num"
+                      className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
+                    >
+                      {t.accountNumberLabel}
+                    </label>
+                    <div className="flex gap-2">
                       <input
                         id="vip-edit-acc-num"
                         type="text"
                         inputMode="numeric"
-                        maxLength={20}
+                        maxLength={10}
                         value={accountNumber}
-                        onChange={(e) => setAccountNumber(e.target.value)}
+                        onChange={(e) => {
+                          setAccountNumber(e.target.value.replace(/\D/g, '').slice(0, 10));
+                          setAccountVerified(false);
+                        }}
                         placeholder="0123456789"
-                        className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                        className="flex-1 min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
                       />
+                      <button
+                        type="button"
+                        disabled={
+                          resolvingAccount ||
+                          !bankCode ||
+                          accountNumber.replace(/\D/g, '').length < 10
+                        }
+                        onClick={() => void handleVerifyBankAccount()}
+                        className="min-h-[40px] px-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 inline-flex items-center gap-1.5 shrink-0"
+                      >
+                        {resolvingAccount ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>{t.verifyingAccountBtn}</span>
+                          </>
+                        ) : (
+                          <span>{t.verifyAccountBtn}</span>
+                        )}
+                      </button>
                     </div>
                   </div>
+
                   <div>
-                    <label
-                      htmlFor="vip-edit-acc-name"
-                      className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
-                    >
-                      {t.accountNameLabel}
-                    </label>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label
+                        htmlFor="vip-edit-acc-name"
+                        className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400"
+                      >
+                        {t.accountNameLabel}
+                      </label>
+                      {accountVerified && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>{t.accountVerifiedLabel}</span>
+                        </span>
+                      )}
+                    </div>
                     <input
                       id="vip-edit-acc-name"
                       type="text"

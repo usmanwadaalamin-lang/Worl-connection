@@ -150,27 +150,33 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'authorId', 'mediaType', 'mimeType', 'chunkCount',
-          'totalBytes', 'durationSec', 'width', 'height', 'visibility', 'createdAt'
+          'totalBytes', 'durationSec', 'width', 'height', 'visibility',
+          'allowedUids', 'channelId', 'createdAt'
         ])
         && isValidId(data.authorId)
         && data.mediaType in ['image', 'video']
         && isValidMediaMimeType(data.mimeType)
-        && data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 30
-        && data.totalBytes is int && data.totalBytes >= 1 && data.totalBytes <= 13500000
-        && data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 60
+        && data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 340
+        && data.totalBytes is int && data.totalBytes >= 1 && data.totalBytes <= 215000000
+        && data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 1200
         && data.width is int && data.width >= 1 && data.width <= 4096
         && data.height is int && data.height >= 1 && data.height <= 4096
-        && data.visibility is string && data.visibility == 'public'
+        && data.visibility is string && data.visibility in ['public', 'scoped']
+        && (!('allowedUids' in data) || isValidMemberIdList(data.allowedUids))
+        && (data.visibility == 'public' || ('allowedUids' in data))
+        && (!('channelId' in data) || isValidId(data.channelId))
         && data.createdAt is timestamp;
     }
 
     function isValidMediaChunk(data) {
       return data.keys().hasAll(['mediaId', 'authorId', 'index', 'data', 'createdAt'])
-        && data.keys().hasOnly(['mediaId', 'authorId', 'index', 'data', 'createdAt'])
+        && data.keys().hasOnly(['mediaId', 'authorId', 'index', 'data', 'visibility', 'allowedUids', 'createdAt'])
         && isValidId(data.mediaId)
         && isValidId(data.authorId)
-        && data.index is int && data.index >= 0 && data.index < 30
-        && data.data is string && data.data.size() >= 1 && data.data.size() <= 660000
+        && data.index is int && data.index >= 0 && data.index < 340
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 900000
+        && (!('visibility' in data) || data.visibility in ['public', 'scoped'])
+        && (!('allowedUids' in data) || isValidMemberIdList(data.allowedUids))
         && data.createdAt is timestamp;
     }
 
@@ -223,20 +229,45 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidStorageMediaUrl(url) {
+      return url is string
+        && url.size() >= 1
+        && url.size() <= 1024
+        && url.matches('^https://(firebasestorage\\.googleapis\\.com|storage\\.googleapis\\.com)/.*$');
+    }
+
+    function isValidChatMediaFields(data, maxDurationSec) {
+      return (!('mediaId' in data) || isValidId(data.mediaId))
+        && (!('mediaUrl' in data) || isValidStorageMediaUrl(data.mediaUrl))
+        && (!('mediaType' in data) || data.mediaType in ['image', 'video'])
+        && (!('mediaMimeType' in data) || isValidMediaMimeType(data.mediaMimeType))
+        && (!('mediaPoster' in data) || isValidMediaPoster(data.mediaPoster))
+        && (!('mediaDuration' in data) || (data.mediaDuration is int && data.mediaDuration >= 0 && data.mediaDuration <= maxDurationSec))
+        && (!('mediaWidth' in data) || (data.mediaWidth is int && data.mediaWidth >= 1 && data.mediaWidth <= 4096))
+        && (!('mediaHeight' in data) || (data.mediaHeight is int && data.mediaHeight >= 1 && data.mediaHeight <= 4096))
+        && (!('mediaType' in data) || ('mediaId' in data) || ('mediaUrl' in data));
+    }
+
     function isValidVoiceFields(data) {
-      return (!('messageType' in data) || data.messageType in ['text', 'voice'])
+      return (!('messageType' in data) || data.messageType in ['text', 'voice', 'image', 'video'])
         && (!('audioData' in data) || (data.audioData is string && data.audioData.size() >= 10 && data.audioData.size() <= 350000 && data.audioData.matches('^data:audio/.*')))
         && (!('audioDuration' in data) || (data.audioDuration is int && data.audioDuration >= 0 && data.audioDuration <= 120));
     }
 
     function isValidChatMessage(data) {
       return data.keys().hasAll(['senderId', 'recipientId', 'text', 'createdAt'])
-        && data.keys().hasOnly(['senderId', 'recipientId', 'text', 'messageType', 'audioData', 'audioDuration', 'read', 'createdAt'])
+        && data.keys().hasOnly([
+          'senderId', 'recipientId', 'text', 'messageType', 'audioData', 'audioDuration',
+          'mediaId', 'mediaUrl', 'mediaType', 'mediaMimeType', 'mediaPoster',
+          'mediaDuration', 'mediaWidth', 'mediaHeight', 'read', 'createdAt'
+        ])
         && isValidId(data.senderId)
         && isValidId(data.recipientId)
         && data.senderId != data.recipientId
-        && data.text is string && data.text.size() >= 1 && data.text.size() <= 2000
+        && data.text is string && data.text.size() <= 2000
+        && (data.text.size() >= 1 || ('mediaType' in data && data.mediaType in ['image', 'video']))
         && isValidVoiceFields(data)
+        && isValidChatMediaFields(data, 180)
         && (!('read' in data) || data.read is bool)
         && data.createdAt is timestamp;
     }
@@ -273,13 +304,20 @@ service cloud.firestore {
 
     function isValidGroupMessage(data) {
       return data.keys().hasAll(['groupId', 'senderId', 'senderName', 'visibleTo', 'text', 'createdAt'])
-        && data.keys().hasOnly(['groupId', 'senderId', 'senderName', 'visibleTo', 'text', 'messageType', 'audioData', 'audioDuration', 'seq', 'createdAt'])
+        && data.keys().hasOnly([
+          'groupId', 'senderId', 'senderName', 'visibleTo', 'text', 'messageType',
+          'audioData', 'audioDuration', 'mediaId', 'mediaUrl', 'mediaType',
+          'mediaMimeType', 'mediaPoster', 'mediaDuration', 'mediaWidth', 'mediaHeight',
+          'seq', 'createdAt'
+        ])
         && isValidId(data.groupId)
         && isValidId(data.senderId)
         && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
         && isValidMemberIdList(data.visibleTo)
-        && data.text is string && data.text.size() >= 1 && data.text.size() <= 2000
+        && data.text is string && data.text.size() <= 2000
+        && (data.text.size() >= 1 || ('mediaType' in data && data.mediaType in ['image', 'video']))
         && isValidVoiceFields(data)
+        && isValidChatMediaFields(data, 180)
         && (!('seq' in data) || (data.seq is int && data.seq >= 0))
         && data.createdAt is timestamp;
     }
@@ -295,7 +333,7 @@ service cloud.firestore {
 
     function isValidChannel(data) {
       return data.keys().hasAll(['creatorId', 'creatorName', 'name', 'description', 'followersCount', 'lastMessage', 'visibility', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['creatorId', 'creatorName', 'name', 'description', 'followersCount', 'lastMessage', 'messageSeq', 'visibility', 'isVip', 'vipPriceLabel', 'vipPaymentInfo', 'vipMemberIds', 'vipBillingCycle', 'priceNgn', 'bankName', 'accountNumber', 'accountName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['creatorId', 'creatorName', 'name', 'description', 'followersCount', 'lastMessage', 'messageSeq', 'visibility', 'isVip', 'vipPriceLabel', 'vipPaymentInfo', 'vipMemberIds', 'vipBillingCycle', 'priceNgn', 'bankCode', 'bankName', 'accountNumber', 'accountName', 'paystackSubaccountCode', 'createdAt', 'updatedAt'])
         && isValidId(data.creatorId)
         && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 80
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
@@ -310,9 +348,11 @@ service cloud.firestore {
         && (!('vipMemberIds' in data) || isValidMemberIdList(data.vipMemberIds))
         && (!('vipBillingCycle' in data) || data.vipBillingCycle in ['weekly', 'monthly', 'once'])
         && (!('priceNgn' in data) || (data.priceNgn is int && data.priceNgn >= 100 && data.priceNgn <= 100000000))
+        && (!('bankCode' in data) || (data.bankCode is string && data.bankCode.size() <= 20))
         && (!('bankName' in data) || (data.bankName is string && data.bankName.size() <= 80))
         && (!('accountNumber' in data) || (data.accountNumber is string && data.accountNumber.size() <= 20))
         && (!('accountName' in data) || (data.accountName is string && data.accountName.size() <= 100))
+        && (!('paystackSubaccountCode' in data) || (data.paystackSubaccountCode is string && data.paystackSubaccountCode.size() <= 64))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -375,12 +415,19 @@ service cloud.firestore {
 
     function isValidChannelPost(data) {
       return data.keys().hasAll(['channelId', 'authorId', 'authorName', 'text', 'visibility', 'createdAt'])
-        && data.keys().hasOnly(['channelId', 'authorId', 'authorName', 'text', 'messageType', 'audioData', 'audioDuration', 'visibility', 'visibleTo', 'createdAt'])
+        && data.keys().hasOnly([
+          'channelId', 'authorId', 'authorName', 'text', 'messageType',
+          'audioData', 'audioDuration', 'mediaId', 'mediaUrl', 'mediaType',
+          'mediaMimeType', 'mediaPoster', 'mediaDuration', 'mediaWidth', 'mediaHeight',
+          'visibility', 'visibleTo', 'createdAt'
+        ])
         && isValidId(data.channelId)
         && isValidId(data.authorId)
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
-        && data.text is string && data.text.size() >= 1 && data.text.size() <= 2000
+        && data.text is string && data.text.size() <= 2000
+        && (data.text.size() >= 1 || ('mediaType' in data && data.mediaType in ['image', 'video']))
         && isValidVoiceFields(data)
+        && isValidChatMediaFields(data, 1200)
         && data.visibility in ['public', 'vip']
         && (
           data.visibility == 'public'
@@ -426,7 +473,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'reference', 'channelId', 'channelName', 'creatorId', 'userId', 'userName',
           'grossAmountNgn', 'platformFeeNgn', 'creatorShareNgn',
-          'billingCycle', 'durationDays', 'currency', 'status', 'createdAt'
+          'billingCycle', 'durationDays', 'currency', 'status',
+          'subaccountCode', 'subaccountSettled', 'createdAt'
         ])
         && isValidId(data.reference)
         && data.reference.size() >= 4
@@ -443,6 +491,8 @@ service cloud.firestore {
         && data.durationDays is int && data.durationDays >= 0 && data.durationDays <= 365
         && data.currency == 'NGN'
         && data.status == 'success'
+        && (!('subaccountCode' in data) || (data.subaccountCode is string && data.subaccountCode.size() <= 64))
+        && (!('subaccountSettled' in data) || data.subaccountSettled is bool)
         && data.createdAt is timestamp;
     }
 
@@ -453,8 +503,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'creatorId', 'totalGrossNgn', 'platformFeeNgn', 'totalEarnedNgn',
-          'pendingPayoutNgn', 'totalRequestedNgn', 'paidMembersCount',
-          'bankName', 'accountNumber', 'accountName',
+          'pendingPayoutNgn', 'autoSettledNgn', 'totalRequestedNgn', 'paidMembersCount',
+          'bankCode', 'bankName', 'accountNumber', 'accountName', 'paystackSubaccountCode',
           'lastTransactionId', 'lastPayoutRequestId', 'updatedAt'
         ])
         && isValidId(data.creatorId)
@@ -462,11 +512,14 @@ service cloud.firestore {
         && data.platformFeeNgn is int && data.platformFeeNgn >= 0
         && data.totalEarnedNgn is int && data.totalEarnedNgn >= 0
         && data.pendingPayoutNgn is int && data.pendingPayoutNgn >= 0
+        && (!('autoSettledNgn' in data) || (data.autoSettledNgn is int && data.autoSettledNgn >= 0))
         && data.totalRequestedNgn is int && data.totalRequestedNgn >= 0
         && data.paidMembersCount is int && data.paidMembersCount >= 0
+        && (!('bankCode' in data) || (data.bankCode is string && data.bankCode.size() <= 20))
         && (!('bankName' in data) || (data.bankName is string && data.bankName.size() <= 80))
         && (!('accountNumber' in data) || (data.accountNumber is string && data.accountNumber.size() <= 20))
         && (!('accountName' in data) || (data.accountName is string && data.accountName.size() <= 100))
+        && (!('paystackSubaccountCode' in data) || (data.paystackSubaccountCode is string && data.paystackSubaccountCode.size() <= 64))
         && (!('lastTransactionId' in data) || isValidId(data.lastTransactionId))
         && (!('lastPayoutRequestId' in data) || isValidId(data.lastPayoutRequestId))
         && data.updatedAt is timestamp;
@@ -478,16 +531,22 @@ service cloud.firestore {
           'accountNumber', 'accountName', 'status', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'creatorId', 'creatorName', 'amountNgn', 'bankName',
-          'accountNumber', 'accountName', 'status', 'createdAt', 'updatedAt'
+          'creatorId', 'creatorName', 'amountNgn', 'bankCode', 'bankName',
+          'accountNumber', 'accountName', 'status',
+          'transferCode', 'transferReference', 'failureReason',
+          'createdAt', 'updatedAt'
         ])
         && isValidId(data.creatorId)
         && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 80
         && data.amountNgn is int && data.amountNgn >= 100 && data.amountNgn <= 100000000
+        && (!('bankCode' in data) || (data.bankCode is string && data.bankCode.size() <= 20))
         && data.bankName is string && data.bankName.size() >= 2 && data.bankName.size() <= 80
         && data.accountNumber is string && data.accountNumber.size() >= 6 && data.accountNumber.size() <= 20
         && data.accountName is string && data.accountName.size() >= 2 && data.accountName.size() <= 100
         && data.status in ['pending', 'processing', 'paid', 'rejected']
+        && (!('transferCode' in data) || (data.transferCode is string && data.transferCode.size() <= 80))
+        && (!('transferReference' in data) || (data.transferReference is string && data.transferReference.size() <= 128))
+        && (!('failureReason' in data) || (data.failureReason is string && data.failureReason.size() <= 280))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -595,6 +654,8 @@ service cloud.firestore {
             exists(/databases/$(database)/documents/media/$(incoming().mediaId))
             && get(/databases/$(database)/documents/media/$(incoming().mediaId)).data.authorId == request.auth.uid
             && get(/databases/$(database)/documents/media/$(incoming().mediaId)).data.mediaType == incoming().mediaType
+            && get(/databases/$(database)/documents/media/$(incoming().mediaId)).data.visibility == 'public'
+            && get(/databases/$(database)/documents/media/$(incoming().mediaId)).data.durationSec <= 60
           )
         );
       allow update: if isVerifiedUser()
@@ -671,13 +732,60 @@ service cloud.firestore {
     }
 
     match /media/{mediaId} {
-      allow get: if isSignedIn() && isValidId(mediaId) && resource != null && existing().visibility == 'public';
-      allow list: if isSignedIn() && existing().visibility == 'public';
+      allow get: if isSignedIn()
+        && isValidId(mediaId)
+        && resource != null
+        && (
+          existing().visibility == 'public'
+          || (
+            existing().visibility == 'scoped'
+            && (
+              existing().authorId == request.auth.uid
+              || ('allowedUids' in existing() && request.auth.uid in existing().allowedUids)
+            )
+          )
+        );
+      allow list: if isSignedIn()
+        && (
+          existing().visibility == 'public'
+          || (
+            existing().visibility == 'scoped'
+            && (
+              existing().authorId == request.auth.uid
+              || ('allowedUids' in existing() && request.auth.uid in existing().allowedUids)
+            )
+          )
+        );
       allow create: if isVerifiedUser()
         && isValidId(mediaId)
         && isValidMediaAsset(incoming())
         && incoming().authorId == request.auth.uid
-        && incoming().createdAt == request.time;
+        && incoming().createdAt == request.time
+        && (
+          incoming().visibility == 'public'
+          || (
+            incoming().visibility == 'scoped'
+            && ('allowedUids' in incoming())
+            && request.auth.uid in incoming().allowedUids
+          )
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(mediaId)
+        && isValidMediaAsset(incoming())
+        && isOwner(existing().authorId)
+        && existing().visibility == 'scoped'
+        && incoming().visibility == 'scoped'
+        && incoming().authorId == existing().authorId
+        && incoming().mediaType == existing().mediaType
+        && incoming().mimeType == existing().mimeType
+        && incoming().chunkCount == existing().chunkCount
+        && incoming().totalBytes == existing().totalBytes
+        && incoming().durationSec == existing().durationSec
+        && incoming().width == existing().width
+        && incoming().height == existing().height
+        && incoming().createdAt == existing().createdAt
+        && incoming().authorId in incoming().allowedUids
+        && incoming().diff(existing()).affectedKeys().hasOnly(['allowedUids']);
       allow delete: if isVerifiedUser() && isValidId(mediaId) && isOwner(existing().authorId);
 
       match /chunks/{chunkId} {
@@ -686,8 +794,25 @@ service cloud.firestore {
           && isValidId(chunkId)
           && resource != null
           && exists(/databases/$(database)/documents/media/$(mediaId))
-          && get(/databases/$(database)/documents/media/$(mediaId)).data.visibility == 'public';
-        allow list: if isSignedIn() && existing().mediaId == mediaId;
+          && (
+            get(/databases/$(database)/documents/media/$(mediaId)).data.visibility == 'public'
+            || (
+              get(/databases/$(database)/documents/media/$(mediaId)).data.visibility == 'scoped'
+              && (
+                get(/databases/$(database)/documents/media/$(mediaId)).data.authorId == request.auth.uid
+                || ('allowedUids' in get(/databases/$(database)/documents/media/$(mediaId)).data
+                  && request.auth.uid in get(/databases/$(database)/documents/media/$(mediaId)).data.allowedUids)
+              )
+            )
+          );
+        allow list: if isSignedIn()
+          && existing().mediaId == mediaId
+          && (
+            existing().authorId == request.auth.uid
+            || !('visibility' in existing())
+            || existing().visibility == 'public'
+            || ('allowedUids' in existing() && request.auth.uid in existing().allowedUids)
+          );
         allow create: if isVerifiedUser()
           && isValidId(mediaId)
           && isValidId(chunkId)
@@ -697,7 +822,16 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && exists(/databases/$(database)/documents/media/$(mediaId))
           && get(/databases/$(database)/documents/media/$(mediaId)).data.authorId == request.auth.uid
-          && incoming().index < get(/databases/$(database)/documents/media/$(mediaId)).data.chunkCount;
+          && incoming().index < get(/databases/$(database)/documents/media/$(mediaId)).data.chunkCount
+          && (
+            get(/databases/$(database)/documents/media/$(mediaId)).data.visibility == 'public'
+            || (
+              ('visibility' in incoming())
+              && incoming().visibility == 'scoped'
+              && ('allowedUids' in incoming())
+              && incoming().allowedUids == get(/databases/$(database)/documents/media/$(mediaId)).data.allowedUids
+            )
+          );
         allow delete: if isVerifiedUser() && isValidId(mediaId) && isValidId(chunkId) && isOwner(existing().authorId);
       }
     }
@@ -941,7 +1075,7 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'description', 'lastMessage', 'messageSeq',
               'isVip', 'vipPriceLabel', 'vipPaymentInfo', 'vipMemberIds', 'vipBillingCycle',
-              'priceNgn', 'bankName', 'accountNumber', 'accountName', 'updatedAt'
+              'priceNgn', 'bankCode', 'bankName', 'accountNumber', 'accountName', 'paystackSubaccountCode', 'updatedAt'
             ])
           )
           ||
@@ -1348,6 +1482,7 @@ service cloud.firestore {
             && incoming().platformFeeNgn == 0
             && incoming().totalEarnedNgn == 0
             && incoming().pendingPayoutNgn == 0
+            && (!('autoSettledNgn' in incoming()) || incoming().autoSettledNgn == 0)
             && incoming().totalRequestedNgn == 0
             && incoming().paidMembersCount == 0
           )
@@ -1361,7 +1496,22 @@ service cloud.firestore {
             && incoming().totalGrossNgn == getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.grossAmountNgn
             && incoming().platformFeeNgn == getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.platformFeeNgn
             && incoming().totalEarnedNgn == getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.creatorShareNgn
-            && incoming().pendingPayoutNgn == getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.creatorShareNgn
+            && (
+              (
+                ('subaccountSettled' in getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data)
+                && getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.subaccountSettled == true
+                && incoming().pendingPayoutNgn == 0
+                && ('autoSettledNgn' in incoming())
+                && incoming().autoSettledNgn == getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.creatorShareNgn
+              )
+              ||
+              (
+                (!('subaccountSettled' in getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data)
+                  || getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.subaccountSettled == false)
+                && incoming().pendingPayoutNgn == getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.creatorShareNgn
+                && (!('autoSettledNgn' in incoming()) || incoming().autoSettledNgn == 0)
+              )
+            )
             && incoming().totalRequestedNgn == 0
             && incoming().paidMembersCount == 1
           )
@@ -1374,7 +1524,7 @@ service cloud.firestore {
         && (
           (
             isOwner(creatorId)
-            && incoming().diff(existing()).affectedKeys().hasOnly(['bankName', 'accountNumber', 'accountName', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['bankCode', 'bankName', 'accountNumber', 'accountName', 'paystackSubaccountCode', 'updatedAt'])
           )
           ||
           (
@@ -1387,7 +1537,7 @@ service cloud.firestore {
             && incoming().pendingPayoutNgn == existing().pendingPayoutNgn - getAfter(/databases/$(database)/documents/payoutRequests/$(incoming().lastPayoutRequestId)).data.amountNgn
             && incoming().totalRequestedNgn == existing().totalRequestedNgn + getAfter(/databases/$(database)/documents/payoutRequests/$(incoming().lastPayoutRequestId)).data.amountNgn
             && incoming().pendingPayoutNgn >= 0
-            && incoming().diff(existing()).affectedKeys().hasOnly(['pendingPayoutNgn', 'totalRequestedNgn', 'lastPayoutRequestId', 'bankName', 'accountNumber', 'accountName', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['pendingPayoutNgn', 'totalRequestedNgn', 'lastPayoutRequestId', 'bankCode', 'bankName', 'accountNumber', 'accountName', 'paystackSubaccountCode', 'updatedAt'])
           )
           ||
           (
@@ -1399,9 +1549,24 @@ service cloud.firestore {
             && incoming().totalGrossNgn == existing().totalGrossNgn + getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.grossAmountNgn
             && incoming().platformFeeNgn == existing().platformFeeNgn + getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.platformFeeNgn
             && incoming().totalEarnedNgn == existing().totalEarnedNgn + getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.creatorShareNgn
-            && incoming().pendingPayoutNgn == existing().pendingPayoutNgn + getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.creatorShareNgn
+            && (
+              (
+                ('subaccountSettled' in getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data)
+                && getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.subaccountSettled == true
+                && incoming().pendingPayoutNgn == existing().pendingPayoutNgn
+                && ('autoSettledNgn' in incoming())
+                && incoming().autoSettledNgn == (('autoSettledNgn' in existing() ? existing().autoSettledNgn : 0) + getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.creatorShareNgn)
+              )
+              ||
+              (
+                (!('subaccountSettled' in getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data)
+                  || getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.subaccountSettled == false)
+                && incoming().pendingPayoutNgn == existing().pendingPayoutNgn + getAfter(/databases/$(database)/documents/paystackTransactions/$(incoming().lastTransactionId)).data.creatorShareNgn
+                && (!('autoSettledNgn' in incoming()) || incoming().autoSettledNgn == ('autoSettledNgn' in existing() ? existing().autoSettledNgn : 0))
+              )
+            )
             && incoming().paidMembersCount == existing().paidMembersCount + 1
-            && incoming().diff(existing()).affectedKeys().hasOnly(['totalGrossNgn', 'platformFeeNgn', 'totalEarnedNgn', 'pendingPayoutNgn', 'paidMembersCount', 'lastTransactionId', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['totalGrossNgn', 'platformFeeNgn', 'totalEarnedNgn', 'pendingPayoutNgn', 'autoSettledNgn', 'paidMembersCount', 'lastTransactionId', 'updatedAt'])
           )
         );
     }
@@ -1417,7 +1582,7 @@ service cloud.firestore {
         && isValidId(requestId)
         && isValidPayoutRequest(incoming())
         && incoming().creatorId == request.auth.uid
-        && incoming().status == 'pending'
+        && incoming().status in ['pending', 'processing']
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && exists(/databases/$(database)/documents/creatorEarnings/$(request.auth.uid))
@@ -1430,7 +1595,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().status in ['pending', 'processing', 'paid', 'rejected']
-        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'transferCode', 'transferReference', 'failureReason', 'updatedAt']);
     }
   }
 }

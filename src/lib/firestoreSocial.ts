@@ -55,6 +55,50 @@ export interface VoiceNotePayload {
   fallbackText: string;
 }
 
+export interface ChatMediaPayload {
+  mediaId?: string;
+  mediaUrl?: string;
+  mediaType: 'image' | 'video';
+  mediaMimeType: string;
+  mediaPoster: string;
+  mediaDuration: number;
+  mediaWidth: number;
+  mediaHeight: number;
+  fallbackText: string;
+}
+
+function applyChatMediaFields(
+  payload: Record<string, unknown>,
+  media: ChatMediaPayload,
+  maxDurationSec: number,
+): void {
+  payload.messageType = media.mediaType;
+  if (media.mediaId) {
+    payload.mediaId = media.mediaId;
+  }
+  if (media.mediaUrl) {
+    payload.mediaUrl = media.mediaUrl.slice(0, 1024);
+  }
+  payload.mediaType = media.mediaType;
+  payload.mediaMimeType = media.mediaMimeType;
+  payload.mediaPoster =
+    media.mediaPoster && media.mediaPoster.length <= 120000
+      ? media.mediaPoster
+      : '';
+  payload.mediaDuration = Math.max(
+    0,
+    Math.min(maxDurationSec, Math.round(media.mediaDuration || 0)),
+  );
+  payload.mediaWidth = Math.max(
+    1,
+    Math.min(4096, Math.round(media.mediaWidth || 1)),
+  );
+  payload.mediaHeight = Math.max(
+    1,
+    Math.min(4096, Math.round(media.mediaHeight || 1)),
+  );
+}
+
 export function formatFirestoreTime(ts: unknown): {
   label: string;
   ms: number;
@@ -533,10 +577,11 @@ export async function sendFirestoreDirectMessage(params: {
   recipientId: string;
   text: string;
   voice?: VoiceNotePayload;
+  media?: ChatMediaPayload;
 }): Promise<void> {
-  const { senderId, recipientId, text, voice } = params;
+  const { senderId, recipientId, text, voice, media } = params;
   const effectiveText = (voice ? voice.fallbackText : text).trim().slice(0, 2000);
-  if (!effectiveText || senderId === recipientId) return;
+  if ((!effectiveText && !media) || senderId === recipientId) return;
   if (
     voice &&
     (!voice.audioData.startsWith('data:audio/') ||
@@ -544,6 +589,12 @@ export async function sendFirestoreDirectMessage(params: {
   ) {
     throw new Error('Voice message exceeds size limit.');
   }
+
+  const threadPreview = media
+    ? effectiveText
+      ? `${media.mediaType === 'video' ? '🎥' : '📷'} ${effectiveText}`
+      : media.fallbackText
+    : effectiveText;
 
   const sorted = [senderId, recipientId].sort();
   const threadId = `${sorted[0]}_${sorted[1]}`;
@@ -562,7 +613,7 @@ export async function sendFirestoreDirectMessage(params: {
       await setDoc(threadRef, {
         participantA: sorted[0],
         participantB: sorted[1],
-        lastMessage: effectiveText.slice(0, 1000),
+        lastMessage: threadPreview.slice(0, 1000),
         lastSenderId: senderId,
         unreadCountA: senderId === sorted[0] ? 0 : 1,
         unreadCountB: senderId === sorted[1] ? 0 : 1,
@@ -571,7 +622,7 @@ export async function sendFirestoreDirectMessage(params: {
     } else {
       currentOp = OperationType.UPDATE;
       await updateDoc(threadRef, {
-        lastMessage: effectiveText.slice(0, 1000),
+        lastMessage: threadPreview.slice(0, 1000),
         lastSenderId: senderId,
         unreadCountA: senderId === sorted[0] ? 0 : increment(1),
         unreadCountB: senderId === sorted[1] ? 0 : increment(1),
@@ -595,6 +646,8 @@ export async function sendFirestoreDirectMessage(params: {
         0,
         Math.min(120, Math.round(voice.duration)),
       );
+    } else if (media) {
+      applyChatMediaFields(payload, media, 180);
     }
     await setDoc(messageRef, payload);
   } catch (error) {
@@ -743,13 +796,14 @@ export async function sendFirestoreGroupMessage(params: {
   senderName: string;
   text: string;
   voice?: VoiceNotePayload;
+  media?: ChatMediaPayload;
 }): Promise<void> {
   const effectiveText = (
     params.voice ? params.voice.fallbackText : params.text
   )
     .trim()
     .slice(0, 2000);
-  if (!effectiveText) return;
+  if (!effectiveText && !params.media) return;
   if (
     params.voice &&
     (!params.voice.audioData.startsWith('data:audio/') ||
@@ -757,6 +811,12 @@ export async function sendFirestoreGroupMessage(params: {
   ) {
     throw new Error('Voice message exceeds size limit.');
   }
+
+  const previewBody = params.media
+    ? effectiveText
+      ? `${params.media.mediaType === 'video' ? '🎥' : '📷'} ${effectiveText}`
+      : params.media.fallbackText
+    : effectiveText;
 
   const groupRef = doc(db, 'groups', params.groupId);
   const msgRef = doc(collection(db, 'groups', params.groupId, 'messages'));
@@ -802,10 +862,12 @@ export async function sendFirestoreGroupMessage(params: {
         0,
         Math.min(120, Math.round(params.voice.duration)),
       );
+    } else if (params.media) {
+      applyChatMediaFields(msgPayload, params.media, 180);
     }
     batch.set(msgRef, msgPayload);
     batch.update(groupRef, {
-      lastMessage: `${params.senderName.trim().slice(0, 24)}: ${effectiveText}`.slice(0, 1000),
+      lastMessage: `${params.senderName.trim().slice(0, 24)}: ${previewBody}`.slice(0, 1000),
       lastSenderId: params.senderId,
       messageSeq: increment(1),
       updatedAt: serverTimestamp(),
@@ -868,39 +930,58 @@ export async function upsertGroupReadReceipt(params: {
 
 export async function ensureCreatorEarningsDoc(params: {
   creatorId: string;
+  bankCode?: string;
   bankName?: string;
   accountNumber?: string;
   accountName?: string;
+  paystackSubaccountCode?: string;
 }): Promise<void> {
   const earningsRef = doc(db, 'creatorEarnings', params.creatorId);
   const path = `creatorEarnings/${params.creatorId}`;
   try {
     const snap = await retryOnOffline(() => getDoc(earningsRef));
+    const cleanBankCode = (params.bankCode ?? '').trim().slice(0, 20);
     const cleanBank = (params.bankName ?? '').trim().slice(0, 80);
     const cleanAccNum = (params.accountNumber ?? '').trim().slice(0, 20);
     const cleanAccName = (params.accountName ?? '').trim().slice(0, 100);
+    const cleanSubaccount = (params.paystackSubaccountCode ?? '').trim().slice(0, 64);
 
     if (!snap.exists()) {
-      await setDoc(earningsRef, {
+      const createPayload: Record<string, unknown> = {
         creatorId: params.creatorId,
         totalGrossNgn: 0,
         platformFeeNgn: 0,
         totalEarnedNgn: 0,
         pendingPayoutNgn: 0,
+        autoSettledNgn: 0,
         totalRequestedNgn: 0,
         paidMembersCount: 0,
+        bankCode: cleanBankCode,
+        bankName: cleanBank,
+        accountNumber: cleanAccNum,
+        accountName: cleanAccName,
+        paystackSubaccountCode: cleanSubaccount,
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(earningsRef, createPayload);
+    } else if (
+      cleanBankCode ||
+      cleanBank ||
+      cleanAccNum ||
+      cleanAccName ||
+      cleanSubaccount
+    ) {
+      const patch: Record<string, unknown> = {
+        bankCode: cleanBankCode,
         bankName: cleanBank,
         accountNumber: cleanAccNum,
         accountName: cleanAccName,
         updatedAt: serverTimestamp(),
-      });
-    } else if (cleanBank || cleanAccNum || cleanAccName) {
-      await updateDoc(earningsRef, {
-        bankName: cleanBank,
-        accountNumber: cleanAccNum,
-        accountName: cleanAccName,
-        updatedAt: serverTimestamp(),
-      });
+      };
+      if (cleanSubaccount) {
+        patch.paystackSubaccountCode = cleanSubaccount;
+      }
+      await updateDoc(earningsRef, patch);
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -909,36 +990,88 @@ export async function ensureCreatorEarningsDoc(params: {
 
 export async function saveCreatorBankDetails(params: {
   creatorId: string;
+  bankCode?: string;
   bankName: string;
   accountNumber: string;
   accountName: string;
+  paystackSubaccountCode?: string;
 }): Promise<void> {
+  const cleanBankCode = (params.bankCode ?? '').trim().slice(0, 20);
   const cleanBank = params.bankName.trim().slice(0, 80);
   const cleanAccNum = params.accountNumber.trim().slice(0, 20);
   const cleanAccName = params.accountName.trim().slice(0, 100);
+  const cleanSubaccount = (params.paystackSubaccountCode ?? '').trim().slice(0, 64);
   if (!cleanBank || cleanAccNum.length < 6 || !cleanAccName) {
     throw new Error('Bank name, valid account number, and account name are required.');
   }
   await ensureCreatorEarningsDoc({
     creatorId: params.creatorId,
+    bankCode: cleanBankCode,
     bankName: cleanBank,
     accountNumber: cleanAccNum,
     accountName: cleanAccName,
+    paystackSubaccountCode: cleanSubaccount,
   });
+
+  // Propagate updated subaccount & bank details to all VIP channels owned by this creator
+  try {
+    const ownedChannelsSnap = await retryOnOffline(() =>
+      getDocs(
+        query(
+          collection(db, 'channels'),
+          where('creatorId', '==', params.creatorId),
+        ),
+      ),
+    );
+    if (!ownedChannelsSnap.empty) {
+      const batch = writeBatch(db);
+      let updates = 0;
+      for (const chDoc of ownedChannelsSnap.docs) {
+        const chData = chDoc.data();
+        if (!chData.isVip) continue;
+        const chPatch: Record<string, unknown> = {
+          bankCode: cleanBankCode,
+          bankName: cleanBank,
+          accountNumber: cleanAccNum,
+          accountName: cleanAccName,
+          updatedAt: serverTimestamp(),
+        };
+        if (cleanSubaccount) {
+          chPatch.paystackSubaccountCode = cleanSubaccount;
+        }
+        batch.update(chDoc.ref, chPatch);
+        updates += 1;
+      }
+      if (updates > 0) {
+        await batch.commit();
+      }
+    }
+  } catch {
+    // Non-fatal if channel sync fails; creatorEarnings already persisted
+  }
 }
 
 export async function requestCreatorPayout(params: {
+  requestId?: string;
   creatorId: string;
   creatorName: string;
   amountNgn: number;
+  bankCode?: string;
   bankName: string;
   accountNumber: string;
   accountName: string;
+  paystackSubaccountCode?: string;
+  status?: 'pending' | 'processing';
+  transferCode?: string;
+  transferReference?: string;
+  failureReason?: string;
 }): Promise<string> {
   const cleanAmount = Math.round(params.amountNgn);
+  const cleanBankCode = (params.bankCode ?? '').trim().slice(0, 20);
   const cleanBank = params.bankName.trim().slice(0, 80);
   const cleanAccNum = params.accountNumber.trim().slice(0, 20);
   const cleanAccName = params.accountName.trim().slice(0, 100);
+  const cleanSubaccount = (params.paystackSubaccountCode ?? '').trim().slice(0, 64);
 
   if (!Number.isFinite(cleanAmount) || cleanAmount < 100) {
     throw new Error('Minimum payout amount is ₦100.');
@@ -948,35 +1081,87 @@ export async function requestCreatorPayout(params: {
   }
 
   const earningsRef = doc(db, 'creatorEarnings', params.creatorId);
-  const reqRef = doc(collection(db, 'payoutRequests'));
+  const reqRef =
+    params.requestId && /^[a-zA-Z0-9_-]{6,128}$/.test(params.requestId.trim())
+      ? doc(db, 'payoutRequests', params.requestId.trim())
+      : doc(collection(db, 'payoutRequests'));
   const path = `payoutRequests/${reqRef.id}`;
+  const safeStatus: 'pending' | 'processing' =
+    params.status === 'processing' ? 'processing' : 'pending';
+
+  const requestPayload: Record<string, unknown> = {
+    creatorId: params.creatorId,
+    creatorName: params.creatorName.trim().slice(0, 80) || 'Creator',
+    amountNgn: cleanAmount,
+    bankName: cleanBank,
+    accountNumber: cleanAccNum,
+    accountName: cleanAccName,
+    status: safeStatus,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (cleanBankCode) requestPayload.bankCode = cleanBankCode;
+  if (params.transferCode?.trim()) {
+    requestPayload.transferCode = params.transferCode.trim().slice(0, 80);
+  }
+  if (params.transferReference?.trim()) {
+    requestPayload.transferReference = params.transferReference.trim().slice(0, 128);
+  }
+  if (params.failureReason?.trim()) {
+    requestPayload.failureReason = params.failureReason.trim().slice(0, 280);
+  }
+
+  const earningsPatch: Record<string, unknown> = {
+    pendingPayoutNgn: increment(-cleanAmount),
+    totalRequestedNgn: increment(cleanAmount),
+    lastPayoutRequestId: reqRef.id,
+    bankCode: cleanBankCode,
+    bankName: cleanBank,
+    accountNumber: cleanAccNum,
+    accountName: cleanAccName,
+    updatedAt: serverTimestamp(),
+  };
+  if (cleanSubaccount) {
+    earningsPatch.paystackSubaccountCode = cleanSubaccount;
+  }
 
   try {
     const batch = writeBatch(db);
-    batch.set(reqRef, {
-      creatorId: params.creatorId,
-      creatorName: params.creatorName.trim().slice(0, 80) || 'Creator',
-      amountNgn: cleanAmount,
-      bankName: cleanBank,
-      accountNumber: cleanAccNum,
-      accountName: cleanAccName,
-      status: 'pending',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    batch.update(earningsRef, {
-      pendingPayoutNgn: increment(-cleanAmount),
-      totalRequestedNgn: increment(cleanAmount),
-      lastPayoutRequestId: reqRef.id,
-      bankName: cleanBank,
-      accountNumber: cleanAccNum,
-      accountName: cleanAccName,
-      updatedAt: serverTimestamp(),
-    });
+    batch.set(reqRef, requestPayload);
+    batch.update(earningsRef, earningsPatch);
     await batch.commit();
     return reqRef.id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function adminUpdatePayoutRequest(params: {
+  requestId: string;
+  status: 'pending' | 'processing' | 'paid' | 'rejected';
+  transferCode?: string;
+  transferReference?: string;
+  failureReason?: string;
+}): Promise<void> {
+  const reqRef = doc(db, 'payoutRequests', params.requestId);
+  const path = `payoutRequests/${params.requestId}`;
+  const patch: Record<string, unknown> = {
+    status: params.status,
+    updatedAt: serverTimestamp(),
+  };
+  if (typeof params.transferCode === 'string' && params.transferCode.trim()) {
+    patch.transferCode = params.transferCode.trim().slice(0, 80);
+  }
+  if (typeof params.transferReference === 'string' && params.transferReference.trim()) {
+    patch.transferReference = params.transferReference.trim().slice(0, 128);
+  }
+  if (typeof params.failureReason === 'string' && params.failureReason.trim()) {
+    patch.failureReason = params.failureReason.trim().slice(0, 280);
+  }
+  try {
+    await updateDoc(reqRef, patch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
@@ -990,9 +1175,11 @@ export async function createFirestoreChannel(params: {
   vipPriceLabel?: string;
   vipPaymentInfo?: string;
   priceNgn?: number;
+  bankCode?: string;
   bankName?: string;
   accountNumber?: string;
   accountName?: string;
+  paystackSubaccountCode?: string;
 }): Promise<string> {
   const cleanName = params.name.trim().slice(0, 80);
   if (!cleanName) {
@@ -1015,9 +1202,11 @@ export async function createFirestoreChannel(params: {
     throw new Error('Minimum paid channel price is ₦100 NGN.');
   }
 
+  const cleanBankCode = (params.bankCode ?? '').trim().slice(0, 20);
   const cleanBank = (params.bankName ?? '').trim().slice(0, 80);
   const cleanAccNum = (params.accountNumber ?? '').trim().slice(0, 20);
   const cleanAccName = (params.accountName ?? '').trim().slice(0, 100);
+  const cleanSubaccount = (params.paystackSubaccountCode ?? '').trim().slice(0, 64);
 
   const channelRef = doc(collection(db, 'channels'));
   const path = `channels/${channelRef.id}`;
@@ -1048,9 +1237,11 @@ export async function createFirestoreChannel(params: {
     if (typeof cleanPriceNgn === 'number' && cleanPriceNgn >= 100) {
       payload.priceNgn = cleanPriceNgn;
     }
+    if (cleanBankCode) payload.bankCode = cleanBankCode;
     if (cleanBank) payload.bankName = cleanBank;
     if (cleanAccNum) payload.accountNumber = cleanAccNum;
     if (cleanAccName) payload.accountName = cleanAccName;
+    if (cleanSubaccount) payload.paystackSubaccountCode = cleanSubaccount;
   }
 
   try {
@@ -1058,9 +1249,11 @@ export async function createFirestoreChannel(params: {
     if (isVip) {
       await ensureCreatorEarningsDoc({
         creatorId: params.creatorId,
+        bankCode: cleanBankCode,
         bankName: cleanBank,
         accountNumber: cleanAccNum,
         accountName: cleanAccName,
+        paystackSubaccountCode: cleanSubaccount,
       });
     }
     return channelRef.id;
@@ -1076,9 +1269,11 @@ export async function updateFirestoreChannelVipSettings(params: {
   vipPriceLabel: string;
   vipPaymentInfo: string;
   priceNgn?: number;
+  bankCode?: string;
   bankName?: string;
   accountNumber?: string;
   accountName?: string;
+  paystackSubaccountCode?: string;
 }): Promise<void> {
   const channelRef = doc(db, 'channels', params.channelId);
   const path = `channels/${params.channelId}`;
@@ -1097,9 +1292,11 @@ export async function updateFirestoreChannelVipSettings(params: {
     throw new Error('Minimum paid channel price is ₦100 NGN.');
   }
 
+  const cleanBankCode = (params.bankCode ?? '').trim().slice(0, 20);
   const cleanBank = (params.bankName ?? '').trim().slice(0, 80);
   const cleanAccNum = (params.accountNumber ?? '').trim().slice(0, 20);
   const cleanAccName = (params.accountName ?? '').trim().slice(0, 100);
+  const cleanSubaccount = (params.paystackSubaccountCode ?? '').trim().slice(0, 64);
   const computedLabel = formatNgnChannelPriceLabel(
     cleanPriceNgn,
     billingCycle,
@@ -1123,11 +1320,15 @@ export async function updateFirestoreChannelVipSettings(params: {
       vipPriceLabel: computedLabel.slice(0, 60),
       vipPaymentInfo: params.vipPaymentInfo.trim().slice(0, 500),
       vipMemberIds: nextVipIds,
+      bankCode: cleanBankCode,
       bankName: cleanBank,
       accountNumber: cleanAccNum,
       accountName: cleanAccName,
       updatedAt: serverTimestamp(),
     };
+    if (cleanSubaccount) {
+      updatePayload.paystackSubaccountCode = cleanSubaccount;
+    }
     if (typeof cleanPriceNgn === 'number' && cleanPriceNgn >= 100) {
       updatePayload.priceNgn = cleanPriceNgn;
     }
@@ -1135,12 +1336,49 @@ export async function updateFirestoreChannelVipSettings(params: {
     await updateDoc(channelRef, updatePayload);
     await ensureCreatorEarningsDoc({
       creatorId: params.creatorId,
+      bankCode: cleanBankCode,
       bankName: cleanBank,
       accountNumber: cleanAccNum,
       accountName: cleanAccName,
+      paystackSubaccountCode: cleanSubaccount,
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+async function syncScopedChannelMediaAllowedUids(params: {
+  channelId: string;
+  creatorId: string;
+  nextVipIds: string[];
+}): Promise<void> {
+  try {
+    const mediaSnap = await getDocs(
+      query(
+        collection(db, 'media'),
+        where('channelId', '==', params.channelId),
+        where('authorId', '==', params.creatorId),
+        where('visibility', '==', 'scoped'),
+      ),
+    );
+    if (mediaSnap.empty) return;
+    const expectedSet = new Set(params.nextVipIds);
+    const docsToUpdate = mediaSnap.docs.filter((mediaDoc) => {
+      const rawAllowed = mediaDoc.data().allowedUids;
+      const prev = Array.isArray(rawAllowed)
+        ? rawAllowed.filter((id): id is string => typeof id === 'string')
+        : [];
+      if (prev.length !== expectedSet.size) return true;
+      return prev.some((id) => !expectedSet.has(id));
+    });
+    if (docsToUpdate.length === 0) return;
+    const batch = writeBatch(db);
+    for (const mediaDoc of docsToUpdate) {
+      batch.update(mediaDoc.ref, { allowedUids: params.nextVipIds });
+    }
+    await batch.commit();
+  } catch {
+    // Best-effort sync for scoped VIP channel media chunks
   }
 }
 
@@ -1253,6 +1491,11 @@ export async function grantChannelVipAccess(params: {
       batch.update(postDoc.ref, { visibleTo: nextVipIds });
     }
     await batch.commit();
+    await syncScopedChannelMediaAllowedUids({
+      channelId: params.channelId,
+      creatorId: effectiveCreatorId,
+      nextVipIds,
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -1267,6 +1510,8 @@ export async function completePaystackChannelJoin(params: {
   creatorShareNgn: number;
   billingCycle: VipBillingCycle;
   durationDays: number;
+  subaccountCode?: string;
+  subaccountSettled?: boolean;
 }): Promise<void> {
   const cleanRef = params.reference.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
   if (cleanRef.length < 4) {
@@ -1281,6 +1526,8 @@ export async function completePaystackChannelJoin(params: {
   const memberRef = doc(db, 'channels', channelId, 'vipMembers', userId);
   const earningsRef = doc(db, 'creatorEarnings', creatorId);
   const path = `paystackTransactions/${cleanRef}`;
+  const isSubaccountSettled = Boolean(params.subaccountSettled);
+  const cleanSubaccount = (params.subaccountCode ?? '').trim().slice(0, 64);
 
   const runBatch = async (createEarningsDoc: boolean) => {
     const [channelSnap, memberSnap] = await Promise.all([
@@ -1325,8 +1572,7 @@ export async function completePaystackChannelJoin(params: {
       baseMs + safeDays * 24 * 60 * 60 * 1000,
     );
 
-    const batch = writeBatch(db);
-    batch.set(txRef, {
+    const txPayload: Record<string, unknown> = {
       reference: cleanRef,
       channelId,
       channelName: params.channel.name.trim().slice(0, 80) || 'Channel',
@@ -1340,8 +1586,15 @@ export async function completePaystackChannelJoin(params: {
       durationDays: safeDays,
       currency: 'NGN',
       status: 'success',
+      subaccountSettled: isSubaccountSettled,
       createdAt: serverTimestamp(),
-    });
+    };
+    if (cleanSubaccount) {
+      txPayload.subaccountCode = cleanSubaccount;
+    }
+
+    const batch = writeBatch(db);
+    batch.set(txRef, txPayload);
 
     if (memberSnap.exists()) {
       if (isOneTime) {
@@ -1388,31 +1641,48 @@ export async function completePaystackChannelJoin(params: {
       });
     }
 
+    const creatorShare = Math.round(params.creatorShareNgn);
+
     if (createEarningsDoc) {
-      batch.set(earningsRef, {
-        creatorId,
+      const createEarningsPayload: Record<string, unknown> = {
+        creatorId: effectiveCreatorId,
         totalGrossNgn: Math.round(params.grossAmountNgn),
         platformFeeNgn: Math.round(params.platformFeeNgn),
-        totalEarnedNgn: Math.round(params.creatorShareNgn),
-        pendingPayoutNgn: Math.round(params.creatorShareNgn),
+        totalEarnedNgn: creatorShare,
+        pendingPayoutNgn: isSubaccountSettled ? 0 : creatorShare,
+        autoSettledNgn: isSubaccountSettled ? creatorShare : 0,
         totalRequestedNgn: 0,
         paidMembersCount: 1,
+        bankCode: (params.channel.bankCode ?? '').trim().slice(0, 20),
         bankName: (params.channel.bankName ?? '').trim().slice(0, 80),
         accountNumber: (params.channel.accountNumber ?? '').trim().slice(0, 20),
         accountName: (params.channel.accountName ?? '').trim().slice(0, 100),
+        paystackSubaccountCode: (
+          cleanSubaccount ||
+          params.channel.paystackSubaccountCode ||
+          ''
+        )
+          .trim()
+          .slice(0, 64),
         lastTransactionId: cleanRef,
         updatedAt: serverTimestamp(),
-      });
+      };
+      batch.set(earningsRef, createEarningsPayload);
     } else {
-      batch.update(earningsRef, {
+      const updateEarningsPayload: Record<string, unknown> = {
         totalGrossNgn: increment(Math.round(params.grossAmountNgn)),
         platformFeeNgn: increment(Math.round(params.platformFeeNgn)),
-        totalEarnedNgn: increment(Math.round(params.creatorShareNgn)),
-        pendingPayoutNgn: increment(Math.round(params.creatorShareNgn)),
+        totalEarnedNgn: increment(creatorShare),
         paidMembersCount: increment(1),
         lastTransactionId: cleanRef,
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (isSubaccountSettled) {
+        updateEarningsPayload.autoSettledNgn = increment(creatorShare);
+      } else {
+        updateEarningsPayload.pendingPayoutNgn = increment(creatorShare);
+      }
+      batch.update(earningsRef, updateEarningsPayload);
     }
 
     await batch.commit();
@@ -1491,6 +1761,11 @@ export async function revokeChannelVipAccess(params: {
       batch.update(postDoc.ref, { visibleTo: nextVipIds });
     }
     await batch.commit();
+    await syncScopedChannelMediaAllowedUids({
+      channelId: params.channelId,
+      creatorId: effectiveCreatorId,
+      nextVipIds,
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -1562,6 +1837,11 @@ export async function pruneExpiredChannelVipMembers(params: {
       batch.update(postDoc.ref, { visibleTo: nextVipIds });
     }
     await batch.commit();
+    await syncScopedChannelMediaAllowedUids({
+      channelId: params.channelId,
+      creatorId: params.creatorId,
+      nextVipIds,
+    });
     return removedCount;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -1596,25 +1876,31 @@ export async function syncChannelVipPostVisibility(params: {
         where('authorId', '==', params.creatorId),
       ),
     );
-    if (postsSnap.empty) return;
+    if (!postsSnap.empty) {
+      const expectedSet = new Set(expectedVipIds);
+      const docsToUpdate = postsSnap.docs.filter((postDoc) => {
+        const rawVis = postDoc.data().visibleTo;
+        const prevVis = Array.isArray(rawVis)
+          ? rawVis.filter((id): id is string => typeof id === 'string')
+          : [];
+        if (prevVis.length !== expectedSet.size) return true;
+        return prevVis.some((id) => !expectedSet.has(id));
+      });
 
-    const expectedSet = new Set(expectedVipIds);
-    const docsToUpdate = postsSnap.docs.filter((postDoc) => {
-      const rawVis = postDoc.data().visibleTo;
-      const prevVis = Array.isArray(rawVis)
-        ? rawVis.filter((id): id is string => typeof id === 'string')
-        : [];
-      if (prevVis.length !== expectedSet.size) return true;
-      return prevVis.some((id) => !expectedSet.has(id));
-    });
-
-    if (docsToUpdate.length === 0) return;
-
-    const batch = writeBatch(db);
-    for (const postDoc of docsToUpdate) {
-      batch.update(postDoc.ref, { visibleTo: expectedVipIds });
+      if (docsToUpdate.length > 0) {
+        const batch = writeBatch(db);
+        for (const postDoc of docsToUpdate) {
+          batch.update(postDoc.ref, { visibleTo: expectedVipIds });
+        }
+        await batch.commit();
+      }
     }
-    await batch.commit();
+
+    await syncScopedChannelMediaAllowedUids({
+      channelId: params.channelId,
+      creatorId: params.creatorId,
+      nextVipIds: expectedVipIds,
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -1995,13 +2281,14 @@ export async function publishFirestoreChannelPost(params: {
   authorName: string;
   text: string;
   voice?: VoiceNotePayload;
+  media?: ChatMediaPayload;
 }): Promise<void> {
   const effectiveText = (
     params.voice ? params.voice.fallbackText : params.text
   )
     .trim()
     .slice(0, 2000);
-  if (!effectiveText) return;
+  if (!effectiveText && !params.media) return;
   if (
     params.voice &&
     (!params.voice.audioData.startsWith('data:audio/') ||
@@ -2009,6 +2296,12 @@ export async function publishFirestoreChannelPost(params: {
   ) {
     throw new Error('Voice message exceeds size limit.');
   }
+
+  const channelPreview = params.media
+    ? effectiveText
+      ? `${params.media.mediaType === 'video' ? '🎥' : '📷'} ${effectiveText}`
+      : params.media.fallbackText
+    : effectiveText;
 
   const channelRef = doc(db, 'channels', params.channelId);
   const postRef = doc(collection(db, 'channels', params.channelId, 'posts'));
@@ -2047,6 +2340,8 @@ export async function publishFirestoreChannelPost(params: {
         0,
         Math.min(120, Math.round(params.voice.duration)),
       );
+    } else if (params.media) {
+      applyChatMediaFields(postPayload, params.media, 1200);
     }
     const nextSeq = Math.max(0, Number(channelData.messageSeq ?? 0)) + 1;
     const readStateRef = doc(
@@ -2061,7 +2356,7 @@ export async function publishFirestoreChannelPost(params: {
     batch.update(channelRef, {
       lastMessage: isVip
         ? 'VIP Broadcast · Membobin VIP kaɗai'
-        : effectiveText.slice(0, 1000),
+        : channelPreview.slice(0, 1000),
       messageSeq: increment(1),
       updatedAt: serverTimestamp(),
     });

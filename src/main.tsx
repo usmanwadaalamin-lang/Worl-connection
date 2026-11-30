@@ -13,6 +13,11 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker
       .register('/sw.js', { scope: '/' })
+      .then((registration) => {
+        window.addEventListener('online', () => {
+          registration.update().catch(() => {});
+        });
+      })
       .catch(() => {
         // Ignore registration issues in unsupported or restricted environments
       });

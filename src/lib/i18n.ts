@@ -337,6 +337,21 @@ export interface Translations {
   payoutStatusRejected: string;
   vipAutoLockWeeklyBanner: string;
   vipExpiredWeeklyDesc: string;
+  selectBankLabel: string;
+  verifyAccountBtn: string;
+  verifyingAccountBtn: string;
+  accountVerifiedLabel: string;
+  autoSplitActiveBadge: string;
+  autoSplitPendingBadge: string;
+  autoSettledBalanceLabel: string;
+  adminPayoutsTitle: string;
+  adminPayoutsSub: string;
+  adminPayNowBtn: string;
+  adminMarkPaidBtn: string;
+  adminRejectPayoutBtn: string;
+  adminNoPendingPayouts: string;
+  payoutProcessingToast: string;
+  payoutInstantFailedFallbackToast: string;
   // Chat AI Features (Translate, Transcribe, Summarize)
   translateBtn: string;
   translatingLabel: string;
@@ -418,6 +433,16 @@ export interface Translations {
   toastPostDeleted: string;
   emptyFilteredMediaTitle: string;
   emptyFilteredMediaDesc: string;
+  attachMediaBtn: string;
+  chatPhotoLabel: string;
+  chatVideoLabel: string;
+  chatVideoBtn: string;
+  channelVideoBtn: string;
+  channelVideoLimitHint: string;
+  chatVideoTooLongErr: string;
+  channelVideoTooLongErr: string;
+  chatVideoTooLargeErr: string;
+  storageLargeVideoBlockedErr: string;
   // YouTube Watch & Auto-Embed
   communityPostsSubTab: string;
   youtubeVideosSubTab: string;
@@ -784,6 +809,22 @@ const HAUSA: Translations = {
   vipAutoLockWeeklyBanner: 'VIP na Mako 1 · Zai rufe bayan',
   vipExpiredWeeklyDesc:
     'Wa’adin mako 1 (kwanaki 7) ya ƙare. Biya kuɗin sabuntawa a ƙasa don sake buɗe channel.',
+  selectBankLabel: 'Zaɓi Banki (Nigeria)',
+  verifyAccountBtn: 'Tabbatar da Asusu',
+  verifyingAccountBtn: 'Ana dubawa...',
+  accountVerifiedLabel: 'An tabbatar da asusu',
+  autoSplitActiveBadge: 'Raba 90% Kai Tsaye Yana Aiki (Paystack Subaccount)',
+  autoSplitPendingBadge: 'Zaɓi banki kuma ajiye don Paystack ya riƙa tura 90% kai tsaye',
+  autoSettledBalanceLabel: 'An Tura Banki Kai Tsaye (90%)',
+  adminPayoutsTitle: 'Biyan Kuɗin Malaman Channel (Admin)',
+  adminPayoutsSub: 'Tura kuɗi ta Paystack ko alama an biya ga malaman da suka nema',
+  adminPayNowBtn: 'Biya ta Paystack',
+  adminMarkPaidBtn: 'Alama An Biya',
+  adminRejectPayoutBtn: 'Ƙi Buƙata',
+  adminNoPendingPayouts: 'Babu buƙatar ciren kuɗi da ke jiran biya.',
+  payoutProcessingToast: 'An tura buƙatar biyan kuɗi zuwa bankinka ta Paystack!',
+  payoutInstantFailedFallbackToast:
+    'An ajiye buƙatar ciren kuɗinka. Admin zai kammala turawa zuwa bankinka.',
   translateBtn: 'Fassara',
   translatingLabel: 'Ana fassara...',
   translatedToPrefix: 'Fassara zuwa',
@@ -862,6 +903,17 @@ const HAUSA: Translations = {
   toastPostDeleted: 'An goge rubutun!',
   emptyFilteredMediaTitle: 'Babu abin da aka ɗaura a nan tukuna',
   emptyFilteredMediaDesc: 'Fara ɗaura hoto ko gajeran bidiyo domin al’umma su gani.',
+  attachMediaBtn: 'Hoto / Bidiyo',
+  chatPhotoLabel: '📷 Hoto',
+  chatVideoLabel: '🎥 Bidiyo',
+  chatVideoBtn: 'Bidiyo (har minti 3)',
+  channelVideoBtn: 'Bidiyo (har minti 20)',
+  channelVideoLimitHint: 'Masu channel: bidiyo har minti 20 da hotuna (kyauta har 200MB)',
+  chatVideoTooLongErr: 'Bidiyon ya wuce minti 3. Zaɓi bidiyo ≤ minti 3.',
+  channelVideoTooLongErr: 'Bidiyon channel ya wuce minti 20. Zaɓi bidiyo ≤ minti 20.',
+  chatVideoTooLargeErr: 'Girman bidiyon ya wuce iyaka (max 200MB). Rage girmansa ka sake gwadawa.',
+  storageLargeVideoBlockedErr:
+    'Girman bidiyon ya wuce 200MB. Rage girmansa ƙasa da 200MB ka sake gwadawa.',
   communityPostsSubTab: 'Rubutun Al’umma',
   youtubeVideosSubTab: 'Bidiyon YouTube',
   ytTabTitle: 'Kalli Bidiyon YouTube',
@@ -1229,6 +1281,22 @@ const ENGLISH: Translations = {
   vipAutoLockWeeklyBanner: 'Weekly VIP · Auto-locks in',
   vipExpiredWeeklyDesc:
     'Your 7-day weekly pass has expired. Renew below with Paystack to restore channel access.',
+  selectBankLabel: 'Select Nigerian Bank',
+  verifyAccountBtn: 'Verify Account',
+  verifyingAccountBtn: 'Verifying...',
+  accountVerifiedLabel: 'Bank account verified',
+  autoSplitActiveBadge: '90% Auto-Payout Active (Paystack Subaccount)',
+  autoSplitPendingBadge: 'Select a bank and save to enable instant 90% Paystack payouts',
+  autoSettledBalanceLabel: 'Sent Direct to Bank (90%)',
+  adminPayoutsTitle: 'Creator Payout Requests (Admin)',
+  adminPayoutsSub: 'Send automated Paystack transfers or mark creator payouts as paid',
+  adminPayNowBtn: 'Pay via Paystack',
+  adminMarkPaidBtn: 'Mark Paid',
+  adminRejectPayoutBtn: 'Reject',
+  adminNoPendingPayouts: 'No pending creator payout requests.',
+  payoutProcessingToast: 'Paystack transfer initiated to your bank account!',
+  payoutInstantFailedFallbackToast:
+    'Payout request recorded! Platform admin will complete the transfer shortly.',
   translateBtn: 'Translate',
   translatingLabel: 'Translating...',
   translatedToPrefix: 'Translated to',
@@ -1307,6 +1375,17 @@ const ENGLISH: Translations = {
   toastPostDeleted: 'Post deleted!',
   emptyFilteredMediaTitle: 'Nothing posted here yet',
   emptyFilteredMediaDesc: 'Upload a photo or short video to share with the community.',
+  attachMediaBtn: 'Photo / Video',
+  chatPhotoLabel: '📷 Photo',
+  chatVideoLabel: '🎥 Video',
+  chatVideoBtn: 'Video (up to 3m)',
+  channelVideoBtn: 'Video (up to 20m)',
+  channelVideoLimitHint: 'Channel creators: photos & videos up to 20 min (free up to 200MB)',
+  chatVideoTooLongErr: 'Video exceeds 3 minutes. Choose a clip ≤ 3 minutes.',
+  channelVideoTooLongErr: 'Channel video exceeds 20 minutes. Choose a video ≤ 20 minutes.',
+  chatVideoTooLargeErr: 'Video file exceeds size limit (max 200MB). Please compress or trim it and try again.',
+  storageLargeVideoBlockedErr:
+    'Video exceeds the 200MB free upload limit. Please trim or compress it below 200MB.',
   communityPostsSubTab: 'Community Posts',
   youtubeVideosSubTab: 'YouTube Videos',
   ytTabTitle: 'Watch YouTube Videos',

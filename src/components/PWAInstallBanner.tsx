@@ -1,6 +1,7 @@
 import { Download, PlusSquare, Share, Smartphone, X } from 'lucide-react';
 import { Translations } from '../lib/i18n';
 import { PWAInstallState } from '../lib/usePWAInstall';
+import { useBackHandler } from '../lib/backNavigation';
 
 interface PWAInstallBannerProps {
   pwa: PWAInstallState;
@@ -13,6 +14,8 @@ export function PWAInstallBanner({
   t,
   compact = false,
 }: PWAInstallBannerProps) {
+  useBackHandler(pwa.showIosInstructions, () => pwa.closeIosInstructions());
+
   const handleInstallClick = () => {
     void pwa.promptInstall();
   };

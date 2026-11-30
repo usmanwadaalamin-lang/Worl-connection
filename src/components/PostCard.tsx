@@ -26,6 +26,7 @@ import { formatFirestoreTime } from '../lib/firestoreSocial';
 import { formatMediaDuration, loadPostMediaUrl } from '../lib/mediaPosts';
 import { Translations } from '../lib/i18n';
 import { extractYouTubeVideoIds } from '../lib/youtube';
+import { useBackHandler } from '../lib/backNavigation';
 import { YouTubeEmbed } from './YouTubeEmbed';
 
 interface PostCardProps {
@@ -68,6 +69,8 @@ export function PostCard({
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  useBackHandler(lightboxOpen, () => setLightboxOpen(false));
 
   // Automatically load full-resolution image for photo posts (or use poster immediately)
   useEffect(() => {

@@ -265,7 +265,17 @@
         },
         "visibility": {
           "type": "string",
-          "enum": ["public"]
+          "enum": ["public", "scoped"]
+        },
+        "allowedUids": {
+          "type": "array",
+          "description": "Bounded list of up to 50 member UIDs allowed to read scoped media."
+        },
+        "channelId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "createdAt": {
           "type": "string",
@@ -308,7 +318,15 @@
         "data": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 660000
+          "maxLength": 900000
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public", "scoped"]
+        },
+        "allowedUids": {
+          "type": "array",
+          "description": "Bounded list of up to 50 member UIDs allowed to read scoped media chunks."
         },
         "createdAt": {
           "type": "string",
@@ -435,12 +453,12 @@
         },
         "text": {
           "type": "string",
-          "minLength": 1,
+          "minLength": 0,
           "maxLength": 2000
         },
         "messageType": {
           "type": "string",
-          "enum": ["text", "voice"]
+          "enum": ["text", "voice", "image", "video"]
         },
         "audioData": {
           "type": "string",
@@ -448,6 +466,42 @@
           "maxLength": 350000
         },
         "audioDuration": {
+          "type": "integer"
+        },
+        "mediaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mediaUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "pattern": "^https://(firebasestorage\\.googleapis\\.com|storage\\.googleapis\\.com)/.*$"
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["image", "video"]
+        },
+        "mediaMimeType": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80,
+          "pattern": "^(image/(jpeg|jpg|png|webp)|video/(mp4|webm|quicktime))$"
+        },
+        "mediaPoster": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120000
+        },
+        "mediaDuration": {
+          "type": "integer"
+        },
+        "mediaWidth": {
+          "type": "integer"
+        },
+        "mediaHeight": {
           "type": "integer"
         },
         "read": {
@@ -579,12 +633,12 @@
         },
         "text": {
           "type": "string",
-          "minLength": 1,
+          "minLength": 0,
           "maxLength": 2000
         },
         "messageType": {
           "type": "string",
-          "enum": ["text", "voice"]
+          "enum": ["text", "voice", "image", "video"]
         },
         "audioData": {
           "type": "string",
@@ -592,6 +646,42 @@
           "maxLength": 350000
         },
         "audioDuration": {
+          "type": "integer"
+        },
+        "mediaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mediaUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "pattern": "^https://(firebasestorage\\.googleapis\\.com|storage\\.googleapis\\.com)/.*$"
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["image", "video"]
+        },
+        "mediaMimeType": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80,
+          "pattern": "^(image/(jpeg|jpg|png|webp)|video/(mp4|webm|quicktime))$"
+        },
+        "mediaPoster": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120000
+        },
+        "mediaDuration": {
+          "type": "integer"
+        },
+        "mediaWidth": {
+          "type": "integer"
+        },
+        "mediaHeight": {
           "type": "integer"
         },
         "seq": {
@@ -712,6 +802,16 @@
           "type": "string",
           "minLength": 0,
           "maxLength": 100
+        },
+        "bankCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20
+        },
+        "paystackSubaccountCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
         },
         "createdAt": {
           "type": "string",
@@ -911,12 +1011,12 @@
         },
         "text": {
           "type": "string",
-          "minLength": 1,
+          "minLength": 0,
           "maxLength": 2000
         },
         "messageType": {
           "type": "string",
-          "enum": ["text", "voice"]
+          "enum": ["text", "voice", "image", "video"]
         },
         "audioData": {
           "type": "string",
@@ -924,6 +1024,42 @@
           "maxLength": 350000
         },
         "audioDuration": {
+          "type": "integer"
+        },
+        "mediaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mediaUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "pattern": "^https://(firebasestorage\\.googleapis\\.com|storage\\.googleapis\\.com)/.*$"
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["image", "video"]
+        },
+        "mediaMimeType": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80,
+          "pattern": "^(image/(jpeg|jpg|png|webp)|video/(mp4|webm|quicktime))$"
+        },
+        "mediaPoster": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120000
+        },
+        "mediaDuration": {
+          "type": "integer"
+        },
+        "mediaWidth": {
+          "type": "integer"
+        },
+        "mediaHeight": {
           "type": "integer"
         },
         "visibility": {
@@ -1159,6 +1295,14 @@
           "type": "string",
           "enum": ["success"]
         },
+        "subaccountCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "subaccountSettled": {
+          "type": "boolean"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -1204,11 +1348,19 @@
         "pendingPayoutNgn": {
           "type": "integer"
         },
+        "autoSettledNgn": {
+          "type": "integer"
+        },
         "totalRequestedNgn": {
           "type": "integer"
         },
         "paidMembersCount": {
           "type": "integer"
+        },
+        "bankCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20
         },
         "bankName": {
           "type": "string",
@@ -1224,6 +1376,11 @@
           "type": "string",
           "minLength": 0,
           "maxLength": 100
+        },
+        "paystackSubaccountCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
         },
         "lastTransactionId": {
           "type": "string",
@@ -1272,6 +1429,11 @@
         "amountNgn": {
           "type": "integer"
         },
+        "bankCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20
+        },
         "bankName": {
           "type": "string",
           "minLength": 2,
@@ -1290,6 +1452,21 @@
         "status": {
           "type": "string",
           "enum": ["pending", "processing", "paid", "rejected"]
+        },
+        "transferCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "transferReference": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "failureReason": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 280
         },
         "createdAt": {
           "type": "string",

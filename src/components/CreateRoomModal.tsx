@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Check,
+  CheckCircle2,
   Copy,
   Crown,
   Link2,
@@ -9,10 +10,16 @@ import {
   Megaphone,
   Search,
   Share2,
+  ShieldCheck,
   Users,
   X,
 } from 'lucide-react';
-import { GroupRoom, UserProfile, VipBillingCycle } from '../types/social';
+import {
+  GroupRoom,
+  PaystackBankOption,
+  UserProfile,
+  VipBillingCycle,
+} from '../types/social';
 import { Translations } from '../lib/i18n';
 import {
   buildRoomInviteLink,
@@ -24,6 +31,13 @@ import {
 } from '../lib/inviteLinks';
 import { Avatar } from './Avatar';
 import { formatNgnChannelPriceLabel } from '../lib/firestoreSocial';
+import {
+  createPaystackSubaccount,
+  fetchNigerianBanks,
+  matchBankCodeByName,
+  NIGERIAN_BANKS_FALLBACK,
+  resolveNigerianBankAccount,
+} from '../lib/paystack';
 
 export type RoomModalMode = 'group' | 'channel' | 'private' | 'group_members';
 
@@ -31,11 +45,14 @@ interface CreateRoomModalProps {
   mode: RoomModalMode | null;
   users: UserProfile[];
   currentUserId: string;
+  currentUserName?: string;
   existingGroup?: GroupRoom | null;
   defaultBankDetails?: {
+    bankCode?: string;
     bankName?: string;
     accountNumber?: string;
     accountName?: string;
+    paystackSubaccountCode?: string;
   };
   t: Translations;
   onClose: () => void;
@@ -56,9 +73,11 @@ interface CreateRoomModalProps {
     vipPriceLabel?: string;
     vipPaymentInfo?: string;
     priceNgn?: number;
+    bankCode?: string;
     bankName?: string;
     accountNumber?: string;
     accountName?: string;
+    paystackSubaccountCode?: string;
   }) => Promise<string | void>;
   onStartPrivateChat: (userId: string) => void;
   onOpenCreatedRoom?: (kind: RoomInviteKind, roomId: string) => void;
@@ -68,6 +87,7 @@ export function CreateRoomModal({
   mode,
   users,
   currentUserId,
+  currentUserName,
   existingGroup,
   defaultBankDetails,
   t,
@@ -84,9 +104,13 @@ export function CreateRoomModal({
   const [vipBillingCycle, setVipBillingCycle] =
     useState<VipBillingCycle>('monthly');
   const [priceNgnInput, setPriceNgnInput] = useState('1000');
+  const [banks, setBanks] = useState<PaystackBankOption[]>(NIGERIAN_BANKS_FALLBACK);
+  const [bankCode, setBankCode] = useState('');
   const [bankName, setBankName] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
   const [accountName, setAccountName] = useState('');
+  const [resolvingAccount, setResolvingAccount] = useState(false);
+  const [accountVerified, setAccountVerified] = useState(false);
   const [vipPaymentInfo, setVipPaymentInfo] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [memberSearch, setMemberSearch] = useState('');
@@ -102,6 +126,26 @@ export function CreateRoomModal({
   const [inviteCopied, setInviteCopied] = useState(false);
 
   useEffect(() => {
+    if (mode !== 'channel') return;
+    let active = true;
+    void fetchNigerianBanks().then((list) => {
+      if (!active || list.length === 0) return;
+      setBanks(list);
+      setBankCode((prevCode) => {
+        if (prevCode && list.some((b) => b.code === prevCode)) return prevCode;
+        return matchBankCodeByName(
+          list,
+          defaultBankDetails?.bankName,
+          defaultBankDetails?.bankCode,
+        );
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [mode, defaultBankDetails?.bankName, defaultBankDetails?.bankCode]);
+
+  useEffect(() => {
     if (!mode) {
       setCreatedInvite(null);
       setShorteningInvite(false);
@@ -113,9 +157,17 @@ export function CreateRoomModal({
     setIsVipChannel(false);
     setVipBillingCycle('monthly');
     setPriceNgnInput('1000');
-    setBankName(defaultBankDetails?.bankName ?? '');
+    const matchedCode = matchBankCodeByName(
+      banks,
+      defaultBankDetails?.bankName,
+      defaultBankDetails?.bankCode,
+    );
+    const matchedBank = banks.find((b) => b.code === matchedCode);
+    setBankCode(matchedCode);
+    setBankName(matchedBank?.name ?? defaultBankDetails?.bankName ?? '');
     setAccountNumber(defaultBankDetails?.accountNumber ?? '');
     setAccountName(defaultBankDetails?.accountName ?? '');
+    setAccountVerified(false);
     setVipPaymentInfo('');
     setMemberSearch('');
     setError(null);
@@ -133,9 +185,11 @@ export function CreateRoomModal({
     mode,
     existingGroup,
     currentUserId,
+    defaultBankDetails?.bankCode,
     defaultBankDetails?.bankName,
     defaultBankDetails?.accountNumber,
     defaultBankDetails?.accountName,
+    banks,
   ]);
 
   const createdKind = createdInvite?.kind ?? null;
@@ -189,6 +243,33 @@ export function CreateRoomModal({
     );
   };
 
+  const handleVerifyBankAccount = async () => {
+    if (resolvingAccount) return;
+    setError(null);
+    const digits = accountNumber.replace(/\D/g, '');
+    if (!bankCode || digits.length < 10) {
+      setError(t.errBankDetailsRequired);
+      return;
+    }
+    setResolvingAccount(true);
+    try {
+      const resolved = await resolveNigerianBankAccount({
+        bankCode,
+        accountNumber: digits,
+      });
+      setAccountNumber(resolved.accountNumber);
+      setAccountName(resolved.accountName);
+      setAccountVerified(true);
+    } catch (err) {
+      setAccountVerified(false);
+      setError(
+        err instanceof Error ? err.message : 'Unable to verify bank account.',
+      );
+    } finally {
+      setResolvingAccount(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
@@ -228,7 +309,7 @@ export function CreateRoomModal({
       }
       if (
         bankName.trim().length < 2 ||
-        accountNumber.trim().length < 6 ||
+        accountNumber.replace(/\D/g, '').length < 10 ||
         accountName.trim().length < 2
       ) {
         setError(t.errBankDetailsRequired);
@@ -256,6 +337,32 @@ export function CreateRoomModal({
         }
       } else if (mode === 'channel') {
         const cleanName = name.trim();
+        const cleanAccDigits = accountNumber.replace(/\D/g, '');
+        let subaccountCode =
+          defaultBankDetails?.paystackSubaccountCode?.trim() || undefined;
+
+        if (isVipChannel && bankCode && cleanAccDigits.length >= 10) {
+          try {
+            const subRes = await createPaystackSubaccount({
+              businessName: currentUserName || cleanName,
+              bankCode,
+              accountNumber: cleanAccDigits,
+              existingSubaccountCode: subaccountCode,
+            });
+            subaccountCode = subRes.subaccountCode;
+          } catch (subErr) {
+            const msg = subErr instanceof Error ? subErr.message : '';
+            if (
+              msg &&
+              !/PAYSTACK_SECRET_KEY|not configured/i.test(msg)
+            ) {
+              setError(msg);
+              setSubmitting(false);
+              return;
+            }
+          }
+        }
+
         const priceLabel =
           isVipChannel && typeof parsedPriceNgn === 'number'
             ? formatNgnChannelPriceLabel(parsedPriceNgn, vipBillingCycle)
@@ -268,9 +375,11 @@ export function CreateRoomModal({
           vipPriceLabel: priceLabel,
           vipPaymentInfo: isVipChannel ? vipPaymentInfo.trim() : undefined,
           priceNgn: isVipChannel ? parsedPriceNgn : undefined,
+          bankCode: isVipChannel && bankCode ? bankCode : undefined,
           bankName: isVipChannel ? bankName.trim() : undefined,
-          accountNumber: isVipChannel ? accountNumber.trim() : undefined,
+          accountNumber: isVipChannel ? cleanAccDigits : undefined,
           accountName: isVipChannel ? accountName.trim() : undefined,
+          paystackSubaccountCode: isVipChannel ? subaccountCode : undefined,
         });
         if (typeof createdId === 'string' && createdId) {
           setCreatedInvite({
@@ -692,53 +801,102 @@ export function CreateRoomModal({
                         </div>
 
                         <div className="rounded-xl bg-white/80 dark:bg-slate-900/70 border border-amber-200/70 dark:border-amber-800/50 p-3 space-y-2.5">
-                          <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                            {t.creatorBankSectionTitle}
-                          </p>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            <div>
-                              <label
-                                htmlFor="vip-bank-name"
-                                className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
-                              >
-                                {t.bankNameLabel}
-                              </label>
-                              <input
-                                id="vip-bank-name"
-                                type="text"
-                                maxLength={80}
-                                value={bankName}
-                                onChange={(e) => setBankName(e.target.value)}
-                                placeholder="OPay / Access / GTBank"
-                                className="w-full min-h-[40px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
-                              />
-                            </div>
-                            <div>
-                              <label
-                                htmlFor="vip-acc-num"
-                                className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
-                              >
-                                {t.accountNumberLabel}
-                              </label>
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                              {t.creatorBankSectionTitle}
+                            </p>
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-md">
+                              <ShieldCheck className="w-3 h-3" />
+                              <span>90% Auto-Split</span>
+                            </span>
+                          </div>
+
+                          <div>
+                            <label
+                              htmlFor="vip-bank-select"
+                              className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
+                            >
+                              {t.selectBankLabel}
+                            </label>
+                            <select
+                              id="vip-bank-select"
+                              value={bankCode}
+                              onChange={(e) => {
+                                const nextCode = e.target.value;
+                                setBankCode(nextCode);
+                                const found = banks.find((b) => b.code === nextCode);
+                                setBankName(found ? found.name : '');
+                                setAccountVerified(false);
+                              }}
+                              className="w-full min-h-[40px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                            >
+                              <option value="">-- {t.selectBankLabel} --</option>
+                              {banks.map((b) => (
+                                <option key={b.code} value={b.code}>
+                                  {b.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label
+                              htmlFor="vip-acc-num"
+                              className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
+                            >
+                              {t.accountNumberLabel}
+                            </label>
+                            <div className="flex gap-2">
                               <input
                                 id="vip-acc-num"
                                 type="text"
                                 inputMode="numeric"
-                                maxLength={20}
+                                maxLength={10}
                                 value={accountNumber}
-                                onChange={(e) => setAccountNumber(e.target.value)}
+                                onChange={(e) => {
+                                  setAccountNumber(e.target.value.replace(/\D/g, '').slice(0, 10));
+                                  setAccountVerified(false);
+                                }}
                                 placeholder="0123456789"
-                                className="w-full min-h-[40px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                                className="flex-1 min-h-[40px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
                               />
+                              <button
+                                type="button"
+                                disabled={
+                                  resolvingAccount ||
+                                  !bankCode ||
+                                  accountNumber.replace(/\D/g, '').length < 10
+                                }
+                                onClick={() => void handleVerifyBankAccount()}
+                                className="min-h-[40px] px-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 inline-flex items-center gap-1.5 shrink-0"
+                              >
+                                {resolvingAccount ? (
+                                  <>
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    <span>{t.verifyingAccountBtn}</span>
+                                  </>
+                                ) : (
+                                  <span>{t.verifyAccountBtn}</span>
+                                )}
+                              </button>
                             </div>
                           </div>
+
                           <div>
-                            <label
-                              htmlFor="vip-acc-name"
-                              className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
-                            >
-                              {t.accountNameLabel}
-                            </label>
+                            <div className="flex items-center justify-between gap-2 mb-1">
+                              <label
+                                htmlFor="vip-acc-name"
+                                className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400"
+                              >
+                                {t.accountNameLabel}
+                              </label>
+                              {accountVerified && (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  <span>{t.accountVerifiedLabel}</span>
+                                </span>
+                              )}
+                            </div>
                             <input
                               id="vip-acc-name"
                               type="text"

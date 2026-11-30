@@ -1652,6 +1652,472 @@ export async function handleYouTube(
 
 const PAYSTACK_REF_RE = /^[a-zA-Z0-9_-]{4,128}$/;
 
+interface PaystackBankItem {
+  name: string;
+  code: string;
+}
+
+const NIGERIAN_BANKS_FALLBACK: PaystackBankItem[] = [
+  { name: 'OPay Digital Services Limited (OPay)', code: '999992' },
+  { name: 'PalmPay', code: '999991' },
+  { name: 'Moniepoint MFB', code: '50515' },
+  { name: 'Kuda Bank', code: '50211' },
+  { name: 'Access Bank', code: '044' },
+  { name: 'Guaranty Trust Bank (GTBank)', code: '058' },
+  { name: 'United Bank For Africa (UBA)', code: '033' },
+  { name: 'Zenith Bank', code: '057' },
+  { name: 'First Bank of Nigeria', code: '011' },
+  { name: 'Fidelity Bank', code: '070' },
+  { name: 'First City Monument Bank (FCMB)', code: '214' },
+  { name: 'Union Bank of Nigeria', code: '032' },
+  { name: 'Sterling Bank', code: '232' },
+  { name: 'Stanbic IBTC Bank', code: '221' },
+  { name: 'Wema Bank', code: '035' },
+  { name: 'Ecobank Nigeria', code: '050' },
+  { name: 'Polaris Bank', code: '076' },
+  { name: 'Keystone Bank', code: '082' },
+  { name: 'Jaiz Bank', code: '301' },
+  { name: 'TAJ Bank', code: '302' },
+  { name: 'Lotus Bank', code: '303' },
+  { name: 'Providus Bank', code: '101' },
+];
+
+let cachedNigerianBanks: { banks: PaystackBankItem[]; fetchedAt: number } | null = null;
+
+function resolvePaystackSecretKey(): { secretKey: string; error?: string } {
+  let secretKey = (process.env.PAYSTACK_SECRET_KEY || '')
+    .trim()
+    .replace(/^['"]+|['"]+$/g, '')
+    .trim();
+  if (secretKey.startsWith('PAYSTACK_SECRET_KEY=')) {
+    secretKey = secretKey
+      .slice('PAYSTACK_SECRET_KEY='.length)
+      .trim()
+      .replace(/^['"]+|['"]+$/g, '')
+      .trim();
+  }
+  if (!secretKey) {
+    return {
+      secretKey: '',
+      error:
+        'Paystack secret key (PAYSTACK_SECRET_KEY) is not configured on the server yet.',
+    };
+  }
+  if (secretKey.startsWith('pk_')) {
+    return {
+      secretKey: '',
+      error:
+        'PAYSTACK_SECRET_KEY contains a Public Key (pk_...). Replace it with your Paystack Live Secret Key (sk_live_...).',
+    };
+  }
+  return { secretKey };
+}
+
+export async function handlePaystackSubaccount(
+  req: ApiRequestLike | IncomingMessage,
+  res: ApiResponseLike | ServerResponse,
+): Promise<void> {
+  const method = (req.method || 'GET').toUpperCase();
+  if (method === 'OPTIONS') {
+    const anyRes = res as ApiResponseLike;
+    anyRes.statusCode = 204;
+    if (typeof anyRes.status === 'function') anyRes.status(204);
+    if (typeof anyRes.end === 'function') anyRes.end();
+    return;
+  }
+
+  let body: Record<string, unknown> = {};
+  if (method === 'POST') {
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      const info = getUpstreamErrorInfo(err);
+      sendJson(res, info.status, { error: info.rawMessage });
+      return;
+    }
+  } else if (method !== 'GET') {
+    sendJson(res, 405, { error: 'Method not allowed. Use GET or POST.' });
+    return;
+  }
+
+  const parsedUrl = new URL(req.url || '/api/paystack-subaccount', 'http://localhost');
+  const action =
+    typeof body.action === 'string' && body.action.trim()
+      ? body.action.trim()
+      : parsedUrl.searchParams.get('action') || (method === 'GET' ? 'banks' : '');
+
+  const { secretKey, error: keyError } = resolvePaystackSecretKey();
+
+  if (action === 'banks') {
+    if (
+      cachedNigerianBanks &&
+      Date.now() - cachedNigerianBanks.fetchedAt < 60 * 60 * 1000
+    ) {
+      sendJson(res, 200, { banks: cachedNigerianBanks.banks, source: 'cache' });
+      return;
+    }
+
+    if (!secretKey) {
+      sendJson(res, 200, { banks: NIGERIAN_BANKS_FALLBACK, source: 'fallback' });
+      return;
+    }
+
+    try {
+      const banksRes = await fetch(
+        'https://api.paystack.co/bank?country=nigeria&perPage=100',
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${secretKey}`,
+            'Content-Type': 'application/json',
+          },
+          signal: AbortSignal.timeout(10000),
+        },
+      );
+      const banksPayload = (await banksRes.json().catch(() => ({}))) as {
+        status?: boolean;
+        data?: Array<{ name?: unknown; code?: unknown; active?: unknown }>;
+      };
+      if (banksRes.ok && banksPayload.status && Array.isArray(banksPayload.data)) {
+        const seenCodes = new Set<string>();
+        const banks: PaystackBankItem[] = [];
+        for (const item of banksPayload.data) {
+          if (item.active === false) continue;
+          const name = typeof item.name === 'string' ? item.name.trim() : '';
+          const code = typeof item.code === 'string' ? item.code.trim() : '';
+          if (!name || !code || seenCodes.has(code)) continue;
+          seenCodes.add(code);
+          banks.push({ name, code });
+        }
+        if (banks.length > 0) {
+          banks.sort((a, b) => a.name.localeCompare(b.name));
+          cachedNigerianBanks = { banks, fetchedAt: Date.now() };
+          sendJson(res, 200, { banks, source: 'paystack' });
+          return;
+        }
+      }
+    } catch {
+      // Fall back cleanly to built-in Nigerian banks list
+    }
+
+    sendJson(res, 200, { banks: NIGERIAN_BANKS_FALLBACK, source: 'fallback' });
+    return;
+  }
+
+  if (!secretKey) {
+    sendJson(res, 500, { error: keyError || 'Missing PAYSTACK_SECRET_KEY.' });
+    return;
+  }
+
+  if (action === 'resolve') {
+    const accountNumber =
+      typeof body.accountNumber === 'string'
+        ? body.accountNumber.replace(/\D/g, '').slice(0, 20)
+        : '';
+    const bankCode =
+      typeof body.bankCode === 'string' ? body.bankCode.trim().slice(0, 20) : '';
+
+    if (accountNumber.length < 10 || !bankCode) {
+      sendJson(res, 400, {
+        error: 'Enter a 10-digit account number and select a bank first.',
+      });
+      return;
+    }
+
+    try {
+      const resolveRes = await fetch(
+        `https://api.paystack.co/bank/resolve?account_number=${encodeURIComponent(accountNumber)}&bank_code=${encodeURIComponent(bankCode)}`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${secretKey}`,
+            'Content-Type': 'application/json',
+          },
+          signal: AbortSignal.timeout(10000),
+        },
+      );
+      const payload = (await resolveRes.json().catch(() => ({}))) as {
+        status?: boolean;
+        message?: string;
+        data?: {
+          account_number?: string;
+          account_name?: string;
+        };
+      };
+      if (!resolveRes.ok || !payload.status || !payload.data?.account_name) {
+        sendJson(res, 400, {
+          error:
+            typeof payload.message === 'string' && payload.message.trim()
+              ? payload.message.trim()
+              : 'Could not verify bank account name with Paystack.',
+        });
+        return;
+      }
+
+      sendJson(res, 200, {
+        resolved: true,
+        accountNumber: payload.data.account_number || accountNumber,
+        accountName: payload.data.account_name,
+        bankCode,
+      });
+      return;
+    } catch (err) {
+      sendJson(res, 500, {
+        error:
+          err instanceof Error && err.message.trim()
+            ? err.message.trim()
+            : 'Unable to reach Paystack bank verification.',
+      });
+      return;
+    }
+  }
+
+  if (action === 'create_subaccount') {
+    const businessName =
+      typeof body.businessName === 'string'
+        ? body.businessName.trim().slice(0, 80)
+        : '';
+    const bankCode =
+      typeof body.bankCode === 'string' ? body.bankCode.trim().slice(0, 20) : '';
+    const accountNumber =
+      typeof body.accountNumber === 'string'
+        ? body.accountNumber.replace(/\D/g, '').slice(0, 20)
+        : '';
+    const existingSubaccountCode =
+      typeof body.existingSubaccountCode === 'string'
+        ? body.existingSubaccountCode.trim().slice(0, 64)
+        : '';
+
+    if (!businessName || !bankCode || accountNumber.length < 10) {
+      sendJson(res, 400, {
+        error:
+          'Creator name, bank selection, and a 10-digit account number are required to enable 90% automatic Paystack payouts.',
+      });
+      return;
+    }
+
+    try {
+      const canUpdateExisting = /^ACCT_[a-zA-Z0-9]+$/.test(existingSubaccountCode);
+      const endpoint = canUpdateExisting
+        ? `https://api.paystack.co/subaccount/${encodeURIComponent(existingSubaccountCode)}`
+        : 'https://api.paystack.co/subaccount';
+      const subRes = await fetch(endpoint, {
+        method: canUpdateExisting ? 'PUT' : 'POST',
+        headers: {
+          Authorization: `Bearer ${secretKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          business_name: businessName,
+          settlement_bank: bankCode,
+          account_number: accountNumber,
+          percentage_charge: 10,
+        }),
+        signal: AbortSignal.timeout(12000),
+      });
+      const subPayload = (await subRes.json().catch(() => ({}))) as {
+        status?: boolean;
+        message?: string;
+        data?: {
+          subaccount_code?: string;
+          account_name?: string;
+          settlement_bank?: string;
+          percentage_charge?: number;
+        };
+      };
+
+      if (!subRes.ok || !subPayload.status || !subPayload.data?.subaccount_code) {
+        sendJson(res, 400, {
+          error:
+            typeof subPayload.message === 'string' && subPayload.message.trim()
+              ? subPayload.message.trim()
+              : 'Paystack could not create creator split subaccount.',
+        });
+        return;
+      }
+
+      sendJson(res, 200, {
+        ok: true,
+        subaccountCode: subPayload.data.subaccount_code,
+        accountName:
+          typeof subPayload.data.account_name === 'string'
+            ? subPayload.data.account_name
+            : '',
+        settlementBank:
+          typeof subPayload.data.settlement_bank === 'string'
+            ? subPayload.data.settlement_bank
+            : bankCode,
+        percentageCharge: 10,
+      });
+      return;
+    } catch (err) {
+      sendJson(res, 500, {
+        error:
+          err instanceof Error && err.message.trim()
+            ? err.message.trim()
+            : 'Unable to reach Paystack subaccount service.',
+      });
+      return;
+    }
+  }
+
+  sendJson(res, 400, {
+    error: 'Unsupported action. Use banks, resolve, or create_subaccount.',
+  });
+}
+
+export async function handlePaystackPayout(
+  req: ApiRequestLike | IncomingMessage,
+  res: ApiResponseLike | ServerResponse,
+): Promise<void> {
+  if (!ensurePostMethod(req, res)) return;
+
+  const { secretKey, error: keyError } = resolvePaystackSecretKey();
+  if (!secretKey) {
+    sendJson(res, 500, { error: keyError || 'Missing PAYSTACK_SECRET_KEY.' });
+    return;
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    const info = getUpstreamErrorInfo(err);
+    sendJson(res, info.status, { error: info.rawMessage });
+    return;
+  }
+
+  const amountNgn = Math.round(Number(body.amountNgn ?? 0));
+  const bankCode =
+    typeof body.bankCode === 'string' ? body.bankCode.trim().slice(0, 20) : '';
+  const accountNumber =
+    typeof body.accountNumber === 'string'
+      ? body.accountNumber.replace(/\D/g, '').slice(0, 20)
+      : '';
+  const accountName =
+    typeof body.accountName === 'string'
+      ? body.accountName.trim().slice(0, 100)
+      : '';
+  const creatorName =
+    typeof body.creatorName === 'string'
+      ? body.creatorName.trim().slice(0, 80)
+      : accountName;
+  const rawReference =
+    typeof body.reference === 'string' && PAYSTACK_REF_RE.test(body.reference.trim())
+      ? body.reference.trim()
+      : `WC_PAYOUT_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+  if (!Number.isFinite(amountNgn) || amountNgn < 100) {
+    sendJson(res, 400, { error: 'Minimum payout transfer is ₦100 NGN.' });
+    return;
+  }
+  if (!bankCode || accountNumber.length < 10 || !accountName) {
+    sendJson(res, 200, {
+      transferred: false,
+      status: 'pending',
+      error:
+        'Bank code or 10-digit account number is missing; saved for manual review.',
+    });
+    return;
+  }
+
+  try {
+    const recRes = await fetch('https://api.paystack.co/transferrecipient', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        type: 'nuban',
+        name: accountName,
+        account_number: accountNumber,
+        bank_code: bankCode,
+        currency: 'NGN',
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    const recPayload = (await recRes.json().catch(() => ({}))) as {
+      status?: boolean;
+      message?: string;
+      data?: { recipient_code?: string };
+    };
+
+    if (!recRes.ok || !recPayload.status || !recPayload.data?.recipient_code) {
+      sendJson(res, 200, {
+        transferred: false,
+        status: 'pending',
+        error:
+          typeof recPayload.message === 'string' && recPayload.message.trim()
+            ? recPayload.message.trim()
+            : 'Unable to register Paystack transfer recipient.',
+      });
+      return;
+    }
+
+    const trRes = await fetch('https://api.paystack.co/transfer', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        source: 'balance',
+        amount: amountNgn * 100,
+        recipient: recPayload.data.recipient_code,
+        reference: rawReference,
+        reason: `World Connection creator payout for ${creatorName}`.slice(0, 100),
+      }),
+      signal: AbortSignal.timeout(12000),
+    });
+    const trPayload = (await trRes.json().catch(() => ({}))) as {
+      status?: boolean;
+      message?: string;
+      data?: {
+        transfer_code?: string;
+        reference?: string;
+        status?: string;
+      };
+    };
+
+    if (!trRes.ok || !trPayload.status || !trPayload.data?.transfer_code) {
+      sendJson(res, 200, {
+        transferred: false,
+        status: 'pending',
+        error:
+          typeof trPayload.message === 'string' && trPayload.message.trim()
+            ? trPayload.message.trim()
+            : 'Paystack transfer could not be initiated automatically.',
+      });
+      return;
+    }
+
+    const paystackTransferStatus = String(trPayload.data.status || '').toLowerCase();
+    const mappedStatus =
+      paystackTransferStatus === 'success' ? 'paid' : 'processing';
+
+    sendJson(res, 200, {
+      transferred: true,
+      status: mappedStatus,
+      transferCode: trPayload.data.transfer_code,
+      reference: trPayload.data.reference || rawReference,
+      message:
+        typeof trPayload.message === 'string'
+          ? trPayload.message
+          : 'Transfer initiated.',
+    });
+  } catch (err) {
+    sendJson(res, 200, {
+      transferred: false,
+      status: 'pending',
+      error:
+        err instanceof Error && err.message.trim()
+          ? err.message.trim()
+          : 'Unable to reach Paystack Transfers API.',
+    });
+  }
+}
+
 export async function handleVerifyPaystack(
   req: ApiRequestLike,
   res: ApiResponseLike,
@@ -1661,10 +2127,11 @@ export async function handleVerifyPaystack(
     return;
   }
 
-  const secretKey = process.env.PAYSTACK_SECRET_KEY?.trim() || '';
+  const { secretKey, error: keyError } = resolvePaystackSecretKey();
   if (!secretKey) {
     sendJson(res, 500, {
       error:
+        keyError ||
         'Paystack secret key (PAYSTACK_SECRET_KEY) is not configured on the server yet.',
     });
     return;
@@ -1675,6 +2142,10 @@ export async function handleVerifyPaystack(
     typeof body.reference === 'string' ? body.reference.trim() : '';
   const channelId =
     typeof body.channelId === 'string' ? body.channelId.trim() : '';
+  const expectedSubaccountCode =
+    typeof body.expectedSubaccountCode === 'string'
+      ? body.expectedSubaccountCode.trim()
+      : '';
   const billingCycle =
     body.billingCycle === 'weekly' ||
     body.billingCycle === 'monthly' ||
@@ -1721,6 +2192,9 @@ export async function handleVerifyPaystack(
         currency?: string;
         paid_at?: string;
         channel?: string;
+        subaccount?: {
+          subaccount_code?: string;
+        } | null;
         customer?: {
           email?: string;
         };
@@ -1769,6 +2243,14 @@ export async function handleVerifyPaystack(
     const creatorShareNgn = grossAmountNgn - platformFeeNgn;
     const durationDays =
       billingCycle === 'once' ? 0 : billingCycle === 'weekly' ? 7 : 30;
+    const txSubaccountCode =
+      typeof tx.subaccount?.subaccount_code === 'string'
+        ? tx.subaccount.subaccount_code.trim()
+        : '';
+    const subaccountSettled = Boolean(
+      txSubaccountCode &&
+        (!expectedSubaccountCode || txSubaccountCode === expectedSubaccountCode),
+    );
 
     sendJson(res, 200, {
       verified: true,
@@ -1780,6 +2262,8 @@ export async function handleVerifyPaystack(
       grossAmountNgn,
       platformFeeNgn,
       creatorShareNgn,
+      subaccountCode: txSubaccountCode,
+      subaccountSettled,
       paidAt: typeof tx.paid_at === 'string' ? tx.paid_at : '',
       customerEmail:
         typeof tx.customer?.email === 'string' ? tx.customer.email : '',

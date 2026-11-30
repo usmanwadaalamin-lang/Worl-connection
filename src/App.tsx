@@ -71,6 +71,7 @@ import {
 import { getTranslations, Language } from './lib/i18n';
 import { usePWAInstall } from './lib/usePWAInstall';
 import { useWebNotifications } from './lib/useWebNotifications';
+import { useBackHandler } from './lib/backNavigation';
 import { Avatar } from './components/Avatar';
 import { AuthPage } from './components/AuthPage';
 import { CreatePostModal } from './components/CreatePostModal';
@@ -164,6 +165,7 @@ export default function App() {
   const [creatorEarnings, setCreatorEarnings] =
     useState<CreatorEarningsSummary | null>(null);
   const [payoutRequests, setPayoutRequests] = useState<PayoutRequestItem[]>([]);
+  const [adminPayoutRequests, setAdminPayoutRequests] = useState<PayoutRequestItem[]>([]);
   const [followedChannelIds, setFollowedChannelIds] = useState<Set<string>>(
     new Set(),
   );
@@ -211,6 +213,11 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const pwa = usePWAInstall();
   const webNotif = useWebNotifications();
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? !window.matchMedia('(min-width: 768px)').matches
+      : true,
+  );
 
   const [dmSyncTick, setDmSyncTick] = useState(0);
   const [groupsSyncTick, setGroupsSyncTick] = useState(0);
@@ -699,6 +706,8 @@ export default function App() {
               typeof data.priceNgn === 'number' && Number.isFinite(data.priceNgn)
                 ? data.priceNgn
                 : undefined,
+            bankCode:
+              typeof data.bankCode === 'string' ? data.bankCode : undefined,
             bankName:
               typeof data.bankName === 'string' ? data.bankName : undefined,
             accountNumber:
@@ -708,6 +717,10 @@ export default function App() {
             accountName:
               typeof data.accountName === 'string'
                 ? data.accountName
+                : undefined,
+            paystackSubaccountCode:
+              typeof data.paystackSubaccountCode === 'string'
+                ? data.paystackSubaccountCode
                 : undefined,
             vipMemberIds: rawVipIds,
             updatedAt: label,
@@ -792,13 +805,19 @@ export default function App() {
           platformFeeNgn: Number(data.platformFeeNgn ?? 0),
           totalEarnedNgn: Number(data.totalEarnedNgn ?? 0),
           pendingPayoutNgn: Number(data.pendingPayoutNgn ?? 0),
+          autoSettledNgn: Number(data.autoSettledNgn ?? 0),
           totalRequestedNgn: Number(data.totalRequestedNgn ?? 0),
           paidMembersCount: Number(data.paidMembersCount ?? 0),
+          bankCode: typeof data.bankCode === 'string' ? data.bankCode : '',
           bankName: typeof data.bankName === 'string' ? data.bankName : '',
           accountNumber:
             typeof data.accountNumber === 'string' ? data.accountNumber : '',
           accountName:
             typeof data.accountName === 'string' ? data.accountName : '',
+          paystackSubaccountCode:
+            typeof data.paystackSubaccountCode === 'string'
+              ? data.paystackSubaccountCode
+              : '',
           updatedAt: label,
           updatedAtMs: ms,
         });
@@ -808,31 +827,48 @@ export default function App() {
       },
     );
 
+    const mapPayoutDoc = (
+      id: string,
+      data: Record<string, unknown>,
+      fallbackUid: string,
+    ): PayoutRequestItem => {
+      const { label, ms } = formatFirestoreTime(data.createdAt);
+      const status =
+        data.status === 'paid' ||
+        data.status === 'processing' ||
+        data.status === 'rejected'
+          ? data.status
+          : 'pending';
+      return {
+        id,
+        creatorId: String(data.creatorId ?? fallbackUid),
+        creatorName: String(data.creatorName ?? ''),
+        amountNgn: Number(data.amountNgn ?? 0),
+        bankCode:
+          typeof data.bankCode === 'string' ? data.bankCode : undefined,
+        bankName: String(data.bankName ?? ''),
+        accountNumber: String(data.accountNumber ?? ''),
+        accountName: String(data.accountName ?? ''),
+        status,
+        transferCode:
+          typeof data.transferCode === 'string' ? data.transferCode : undefined,
+        transferReference:
+          typeof data.transferReference === 'string'
+            ? data.transferReference
+            : undefined,
+        failureReason:
+          typeof data.failureReason === 'string' ? data.failureReason : undefined,
+        createdAt: label,
+        createdAtMs: ms,
+      };
+    };
+
     const unsubPayoutRequests = onSnapshot(
       query(collection(db, 'payoutRequests'), where('creatorId', '==', uid)),
       (snap) => {
-        const list: PayoutRequestItem[] = snap.docs.map((d) => {
-          const data = d.data();
-          const { label, ms } = formatFirestoreTime(data.createdAt);
-          const status =
-            data.status === 'paid' ||
-            data.status === 'processing' ||
-            data.status === 'rejected'
-              ? data.status
-              : 'pending';
-          return {
-            id: d.id,
-            creatorId: String(data.creatorId ?? uid),
-            creatorName: String(data.creatorName ?? ''),
-            amountNgn: Number(data.amountNgn ?? 0),
-            bankName: String(data.bankName ?? ''),
-            accountNumber: String(data.accountNumber ?? ''),
-            accountName: String(data.accountName ?? ''),
-            status,
-            createdAt: label,
-            createdAtMs: ms,
-          };
-        });
+        const list: PayoutRequestItem[] = snap.docs.map((d) =>
+          mapPayoutDoc(d.id, d.data(), uid),
+        );
         list.sort((a, b) => b.createdAtMs - a.createdAtMs);
         setPayoutRequests(list);
       },
@@ -840,6 +876,25 @@ export default function App() {
         handleFirestoreError(error, OperationType.LIST, 'payoutRequests');
       },
     );
+
+    let unsubAdminPayouts: (() => void) | null = null;
+    if (isOwnerAdmin) {
+      unsubAdminPayouts = onSnapshot(
+        collection(db, 'payoutRequests'),
+        (snap) => {
+          const list: PayoutRequestItem[] = snap.docs.map((d) =>
+            mapPayoutDoc(d.id, d.data(), ''),
+          );
+          list.sort((a, b) => b.createdAtMs - a.createdAtMs);
+          setAdminPayoutRequests(list);
+        },
+        (error) => {
+          handleFirestoreError(error, OperationType.LIST, 'payoutRequests');
+        },
+      );
+    } else {
+      setAdminPayoutRequests([]);
+    }
 
     return () => {
       unsubUsers();
@@ -855,6 +910,7 @@ export default function App() {
       unsubSponsored();
       unsubCreatorEarnings();
       unsubPayoutRequests();
+      if (unsubAdminPayouts) unsubAdminPayouts();
     };
   }, [authUser, isEmailVerified, isOwnerAdmin]);
 
@@ -1319,12 +1375,58 @@ export default function App() {
   };
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 768px)');
+    const onChange = () => setIsMobileViewport(!mq.matches);
+    onChange();
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  useEffect(() => {
     const onPopState = () => {
       setLegalPage(getLegalKindFromPath(window.location.pathname));
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
+
+  const isAuthedShell = Boolean(
+    authReady && authUser && isEmailVerified && !legalPage,
+  );
+
+  useBackHandler(isAuthedShell && tab !== 'chat', () => {
+    setMobileThreadOpen(false);
+    setTab('chat');
+  });
+
+  useBackHandler(
+    isAuthedShell && tab === 'updates' && updatesSubTab === 'youtube',
+    () => setUpdatesSubTab('community'),
+  );
+
+  useBackHandler(
+    isAuthedShell && tab === 'chat' && mobileThreadOpen && isMobileViewport,
+    () => setMobileThreadOpen(false),
+  );
+
+  useBackHandler(isAuthedShell && composerOpen, () => {
+    setComposerOpen(false);
+    setComposerMediaPick(null);
+  });
+
+  useBackHandler(isAuthedShell && roomModalMode !== null, () => {
+    setRoomModalMode(null);
+    setEditingGroup(null);
+  });
+
+  useBackHandler(isAuthedShell && vipManagingChannelId !== null, () => {
+    setVipManagingChannelId(null);
+  });
+
+  useBackHandler(isAuthedShell && isOwnerAdmin && sponsoredModalOpen, () => {
+    setSponsoredModalOpen(false);
+  });
 
   const openLegalPage = (kind: LegalDocKind) => {
     const nextPath = kind === 'privacy' ? '/privacy' : '/terms';
@@ -1835,6 +1937,7 @@ export default function App() {
               isAdmin={isOwnerAdmin}
               creatorEarnings={creatorEarnings}
               payoutRequests={payoutRequests}
+              adminPayoutRequests={adminPayoutRequests}
               paidChannelsCount={paidChannelsCount}
               onOpenSponsoredModal={() => setSponsoredModalOpen(true)}
               settings={settings}
@@ -1941,13 +2044,16 @@ export default function App() {
         mode={roomModalMode}
         users={users}
         currentUserId={currentUser.id}
+        currentUserName={currentUser.name}
         existingGroup={editingGroup}
         defaultBankDetails={
           creatorEarnings
             ? {
+                bankCode: creatorEarnings.bankCode,
                 bankName: creatorEarnings.bankName,
                 accountNumber: creatorEarnings.accountNumber,
                 accountName: creatorEarnings.accountName,
+                paystackSubaccountCode: creatorEarnings.paystackSubaccountCode,
               }
             : undefined
         }
@@ -1985,9 +2091,11 @@ export default function App() {
           vipPriceLabel,
           vipPaymentInfo,
           priceNgn,
+          bankCode,
           bankName,
           accountNumber,
           accountName,
+          paystackSubaccountCode,
         }) => {
           const channelId = await createFirestoreChannel({
             creatorId: currentUser.id,
@@ -1999,9 +2107,11 @@ export default function App() {
             vipPriceLabel,
             vipPaymentInfo,
             priceNgn,
+            bankCode,
             bankName,
             accountNumber,
             accountName,
+            paystackSubaccountCode,
           });
           setActiveConversation({ kind: 'channel', channelId });
           setMobileThreadOpen(true);
@@ -2065,9 +2175,11 @@ export default function App() {
           vipPriceLabel,
           vipPaymentInfo,
           priceNgn,
+          bankCode,
           bankName,
           accountNumber,
           accountName,
+          paystackSubaccountCode,
         }) => {
           await updateFirestoreChannelVipSettings({
             channelId,
@@ -2076,9 +2188,11 @@ export default function App() {
             vipPriceLabel,
             vipPaymentInfo,
             priceNgn,
+            bankCode,
             bankName,
             accountNumber,
             accountName,
+            paystackSubaccountCode,
           });
           setToast(t.vipSettingsSaved);
         }}

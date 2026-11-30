@@ -72,9 +72,17 @@ export interface ChatMessage {
   id: string;
   sender: 'me' | 'them';
   text: string;
-  messageType?: 'text' | 'voice';
+  messageType?: 'text' | 'voice' | 'image' | 'video';
   audioData?: string;
   audioDuration?: number;
+  mediaId?: string;
+  mediaUrl?: string;
+  mediaType?: 'image' | 'video';
+  mediaMimeType?: string;
+  mediaPoster?: string;
+  mediaDuration?: number;
+  mediaWidth?: number;
+  mediaHeight?: number;
   timestamp: string;
   read?: boolean;
   error?: string;
@@ -109,15 +117,28 @@ export interface GroupMessageItem {
   senderId: string;
   senderName: string;
   text: string;
-  messageType?: 'text' | 'voice';
+  messageType?: 'text' | 'voice' | 'image' | 'video';
   audioData?: string;
   audioDuration?: number;
+  mediaId?: string;
+  mediaUrl?: string;
+  mediaType?: 'image' | 'video';
+  mediaMimeType?: string;
+  mediaPoster?: string;
+  mediaDuration?: number;
+  mediaWidth?: number;
+  mediaHeight?: number;
   seq?: number;
   timestamp: string;
   ms: number;
 }
 
 export type VipBillingCycle = 'weekly' | 'monthly' | 'once';
+
+export interface PaystackBankOption {
+  name: string;
+  code: string;
+}
 
 export interface ChannelRoom {
   id: string;
@@ -134,9 +155,11 @@ export interface ChannelRoom {
   vipPaymentInfo?: string;
   vipMemberIds?: string[];
   priceNgn?: number;
+  bankCode?: string;
   bankName?: string;
   accountNumber?: string;
   accountName?: string;
+  paystackSubaccountCode?: string;
   updatedAt: string;
   updatedAtMs: number;
 }
@@ -147,9 +170,17 @@ export interface ChannelPostItem {
   authorId: string;
   authorName: string;
   text: string;
-  messageType?: 'text' | 'voice';
+  messageType?: 'text' | 'voice' | 'image' | 'video';
   audioData?: string;
   audioDuration?: number;
+  mediaId?: string;
+  mediaUrl?: string;
+  mediaType?: 'image' | 'video';
+  mediaMimeType?: string;
+  mediaPoster?: string;
+  mediaDuration?: number;
+  mediaWidth?: number;
+  mediaHeight?: number;
   visibility?: 'public' | 'vip';
   timestamp: string;
   ms: number;
@@ -203,6 +234,8 @@ export interface PaystackTransactionItem {
   durationDays: number;
   currency: 'NGN';
   status: 'success';
+  subaccountCode?: string;
+  subaccountSettled?: boolean;
   createdAt: string;
   createdAtMs: number;
 }
@@ -213,11 +246,14 @@ export interface CreatorEarningsSummary {
   platformFeeNgn: number;
   totalEarnedNgn: number;
   pendingPayoutNgn: number;
+  autoSettledNgn: number;
   totalRequestedNgn: number;
   paidMembersCount: number;
+  bankCode: string;
   bankName: string;
   accountNumber: string;
   accountName: string;
+  paystackSubaccountCode: string;
   updatedAt: string;
   updatedAtMs: number;
 }
@@ -227,10 +263,14 @@ export interface PayoutRequestItem {
   creatorId: string;
   creatorName: string;
   amountNgn: number;
+  bankCode?: string;
   bankName: string;
   accountNumber: string;
   accountName: string;
   status: 'pending' | 'processing' | 'paid' | 'rejected';
+  transferCode?: string;
+  transferReference?: string;
+  failureReason?: string;
   createdAt: string;
   createdAtMs: number;
 }

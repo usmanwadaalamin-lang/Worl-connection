@@ -20,6 +20,7 @@ import {
   CreditCard,
   Crown,
   ExternalLink,
+  Film,
   ImagePlus,
   Languages,
   Link2,
@@ -57,6 +58,7 @@ import {
   VipBillingCycle,
 } from '../types/social';
 import { Avatar } from './Avatar';
+import { ChatMediaBubble } from './ChatMediaBubble';
 import { VoiceNotePlayer } from './VoiceNotePlayer';
 import {
   buildRoomInviteLink,
@@ -78,6 +80,7 @@ import { extractYouTubeVideoIds } from '../lib/youtube';
 import { YouTubeEmbed } from './YouTubeEmbed';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
+  ChatMediaPayload,
   completePaystackChannelJoin,
   compressReceiptImage,
   formatFirestoreTime,
@@ -94,12 +97,23 @@ import {
   VoiceNotePayload,
 } from '../lib/firestoreSocial';
 import {
+  formatMediaDuration,
+  MAX_CHANNEL_STORAGE_BYTES,
+  MAX_CHANNEL_VIDEO_SECONDS,
+  MAX_CHAT_VIDEO_SECONDS,
+  processImageForPost,
+  ProcessedPostMedia,
+  processVideoForUpload,
+  uploadChatOrChannelMedia,
+} from '../lib/mediaPosts';
+import {
   formatNaira,
   getPaystackPublicKey,
   openPaystackCheckout,
   verifyPaystackPaymentOnServer,
 } from '../lib/paystack';
 import { Language, Translations } from '../lib/i18n';
+import { useBackHandler } from '../lib/backNavigation';
 import { RoomModalMode } from './CreateRoomModal';
 
 interface ChatViewProps {
@@ -171,6 +185,24 @@ export function ChatView({
   const [input, setInput] = useState('');
   const [thinking, setThinking] = useState(false);
   const [sending, setSending] = useState(false);
+
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const [pendingMedia, setPendingMedia] = useState<ProcessedPostMedia | null>(
+    null,
+  );
+  const [pendingMediaPreviewUrl, setPendingMediaPreviewUrl] = useState<
+    string | null
+  >(null);
+  const [processingMedia, setProcessingMedia] = useState(false);
+  const [mediaCompressProgress, setMediaCompressProgress] = useState<
+    number | null
+  >(null);
+  const [mediaUploadProgress, setMediaUploadProgress] = useState<number | null>(
+    null,
+  );
+  const [mediaError, setMediaError] = useState<string | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
 
   const [recording, setRecording] = useState(false);
   const [recordSec, setRecordSec] = useState(0);
@@ -280,6 +312,10 @@ export function ChatView({
 
   const isThreadVisible = mobileThreadOpen || isDesktopViewport;
 
+  useBackHandler(fabMenuOpen, () => setFabMenuOpen(false));
+  useBackHandler(attachMenuOpen, () => setAttachMenuOpen(false));
+  useBackHandler(summaryOpenRoomKey !== null, () => setSummaryOpenRoomKey(null));
+
   const peers = useMemo(
     () => users.filter((u) => u.id !== currentUserId),
     [users, currentUserId],
@@ -346,18 +382,45 @@ export function ChatView({
     ): FirestoreThreadMsg => {
       const ts = data.createdAt;
       const date = ts instanceof Timestamp ? ts.toDate() : new Date();
+      const rawMsgType = data.messageType;
+      const messageType: ChatMessage['messageType'] =
+        rawMsgType === 'voice' ||
+        rawMsgType === 'image' ||
+        rawMsgType === 'video'
+          ? rawMsgType
+          : 'text';
       return {
         id,
         sender: data.senderId === currentUserId ? 'me' : 'them',
         text: String(data.text ?? ''),
         read: Boolean(data.read),
-        messageType: data.messageType === 'voice' ? 'voice' : 'text',
+        messageType,
         audioData:
           typeof data.audioData === 'string' ? data.audioData : undefined,
         audioDuration:
           typeof data.audioDuration === 'number'
             ? data.audioDuration
             : undefined,
+        mediaId: typeof data.mediaId === 'string' ? data.mediaId : undefined,
+        mediaUrl: typeof data.mediaUrl === 'string' ? data.mediaUrl : undefined,
+        mediaType:
+          data.mediaType === 'image' || data.mediaType === 'video'
+            ? data.mediaType
+            : undefined,
+        mediaMimeType:
+          typeof data.mediaMimeType === 'string'
+            ? data.mediaMimeType
+            : undefined,
+        mediaPoster:
+          typeof data.mediaPoster === 'string' ? data.mediaPoster : undefined,
+        mediaDuration:
+          typeof data.mediaDuration === 'number'
+            ? data.mediaDuration
+            : undefined,
+        mediaWidth:
+          typeof data.mediaWidth === 'number' ? data.mediaWidth : undefined,
+        mediaHeight:
+          typeof data.mediaHeight === 'number' ? data.mediaHeight : undefined,
         timestamp: date.toLocaleTimeString('en-US', {
           hour: '2-digit',
           minute: '2-digit',
@@ -429,18 +492,51 @@ export function ChatView({
           const data = d.data();
           const ts = data.createdAt;
           const date = ts instanceof Timestamp ? ts.toDate() : new Date();
+          const rawMsgType = data.messageType;
+          const messageType: GroupMessageItem['messageType'] =
+            rawMsgType === 'voice' ||
+            rawMsgType === 'image' ||
+            rawMsgType === 'video'
+              ? rawMsgType
+              : 'text';
           return {
             id: d.id,
             groupId,
             senderId: String(data.senderId ?? ''),
             senderName: String(data.senderName ?? 'Member'),
             text: String(data.text ?? ''),
-            messageType: data.messageType === 'voice' ? 'voice' : 'text',
+            messageType,
             audioData:
               typeof data.audioData === 'string' ? data.audioData : undefined,
             audioDuration:
               typeof data.audioDuration === 'number'
                 ? data.audioDuration
+                : undefined,
+            mediaId:
+              typeof data.mediaId === 'string' ? data.mediaId : undefined,
+            mediaUrl:
+              typeof data.mediaUrl === 'string' ? data.mediaUrl : undefined,
+            mediaType:
+              data.mediaType === 'image' || data.mediaType === 'video'
+                ? data.mediaType
+                : undefined,
+            mediaMimeType:
+              typeof data.mediaMimeType === 'string'
+                ? data.mediaMimeType
+                : undefined,
+            mediaPoster:
+              typeof data.mediaPoster === 'string'
+                ? data.mediaPoster
+                : undefined,
+            mediaDuration:
+              typeof data.mediaDuration === 'number'
+                ? data.mediaDuration
+                : undefined,
+            mediaWidth:
+              typeof data.mediaWidth === 'number' ? data.mediaWidth : undefined,
+            mediaHeight:
+              typeof data.mediaHeight === 'number'
+                ? data.mediaHeight
                 : undefined,
             timestamp: date.toLocaleTimeString('en-US', {
               hour: '2-digit',
@@ -912,7 +1008,12 @@ export function ChatView({
             senderName: m.senderName,
             text: m.audioData
               ? transcriptsByMsgId[m.id] || m.text
-              : m.text,
+              : m.text ||
+                (m.mediaType === 'video'
+                  ? t.chatVideoLabel
+                  : m.mediaType === 'image'
+                    ? t.chatPhotoLabel
+                    : ''),
             timestamp: m.timestamp,
           }))
         : activeConversation.kind === 'channel' && activeChannel
@@ -920,7 +1021,12 @@ export function ChatView({
               senderName: p.authorName,
               text: p.audioData
                 ? transcriptsByMsgId[p.id] || p.text
-                : p.text,
+                : p.text ||
+                  (p.mediaType === 'video'
+                    ? t.chatVideoLabel
+                    : p.mediaType === 'image'
+                      ? t.chatPhotoLabel
+                      : ''),
               timestamp: p.timestamp,
             }))
           : [];
@@ -1151,18 +1257,51 @@ export function ChatView({
           const data = d.data();
           const ts = data.createdAt;
           const date = ts instanceof Timestamp ? ts.toDate() : new Date();
+          const rawMsgType = data.messageType;
+          const messageType: ChannelPostItem['messageType'] =
+            rawMsgType === 'voice' ||
+            rawMsgType === 'image' ||
+            rawMsgType === 'video'
+              ? rawMsgType
+              : 'text';
           return {
             id: d.id,
             channelId,
             authorId: String(data.authorId ?? ''),
             authorName: String(data.authorName ?? 'Creator'),
             text: String(data.text ?? ''),
-            messageType: data.messageType === 'voice' ? 'voice' : 'text',
+            messageType,
             audioData:
               typeof data.audioData === 'string' ? data.audioData : undefined,
             audioDuration:
               typeof data.audioDuration === 'number'
                 ? data.audioDuration
+                : undefined,
+            mediaId:
+              typeof data.mediaId === 'string' ? data.mediaId : undefined,
+            mediaUrl:
+              typeof data.mediaUrl === 'string' ? data.mediaUrl : undefined,
+            mediaType:
+              data.mediaType === 'image' || data.mediaType === 'video'
+                ? data.mediaType
+                : undefined,
+            mediaMimeType:
+              typeof data.mediaMimeType === 'string'
+                ? data.mediaMimeType
+                : undefined,
+            mediaPoster:
+              typeof data.mediaPoster === 'string'
+                ? data.mediaPoster
+                : undefined,
+            mediaDuration:
+              typeof data.mediaDuration === 'number'
+                ? data.mediaDuration
+                : undefined,
+            mediaWidth:
+              typeof data.mediaWidth === 'number' ? data.mediaWidth : undefined,
+            mediaHeight:
+              typeof data.mediaHeight === 'number'
+                ? data.mediaHeight
                 : undefined,
             visibility: data.visibility === 'vip' ? 'vip' : 'public',
             timestamp: date.toLocaleTimeString('en-US', {
@@ -1388,6 +1527,15 @@ export function ChatView({
   };
 
   useEffect(() => {
+    setAttachMenuOpen(false);
+    setMediaError(null);
+    setMediaCompressProgress(null);
+    setMediaUploadProgress(null);
+    setPendingMedia(null);
+    setPendingMediaPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
     return () => {
       if (
         mediaRecorderRef.current &&
@@ -1399,6 +1547,14 @@ export function ChatView({
       stopRecordingHardware();
     };
   }, [activeConversation]);
+
+  useEffect(() => {
+    return () => {
+      if (pendingMediaPreviewUrl) {
+        URL.revokeObjectURL(pendingMediaPreviewUrl);
+      }
+    };
+  }, [pendingMediaPreviewUrl]);
 
   const sendVoicePayload = async (voice: VoiceNotePayload) => {
     setSending(true);
@@ -1543,65 +1699,205 @@ export function ChatView({
     }
   };
 
+  const clearPendingMedia = () => {
+    if (pendingMediaPreviewUrl) {
+      URL.revokeObjectURL(pendingMediaPreviewUrl);
+    }
+    setPendingMediaPreviewUrl(null);
+    setPendingMedia(null);
+    setMediaError(null);
+    setMediaCompressProgress(null);
+  };
+
+  const handlePickChatPhoto = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    setAttachMenuOpen(false);
+    if (!file || processingMedia || sending) return;
+    setMediaError(null);
+    setProcessingMedia(true);
+    setMediaCompressProgress(null);
+    try {
+      const processed = await processImageForPost(file);
+      if (pendingMediaPreviewUrl) URL.revokeObjectURL(pendingMediaPreviewUrl);
+      setPendingMedia(processed);
+      setPendingMediaPreviewUrl(URL.createObjectURL(processed.blob));
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      if (code === 'VIDEO_TOO_LARGE') {
+        setMediaError(t.chatVideoTooLargeErr);
+      } else {
+        setMediaError(t.invalidMediaErr);
+      }
+    } finally {
+      setProcessingMedia(false);
+    }
+  };
+
+  const handlePickChatVideo = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    setAttachMenuOpen(false);
+    if (!file || processingMedia || sending) return;
+    const isChannelMode = activeConversation.kind === 'channel';
+    const maxDurationSec = isChannelMode
+      ? MAX_CHANNEL_VIDEO_SECONDS
+      : MAX_CHAT_VIDEO_SECONDS;
+    const maxBytes = MAX_CHANNEL_STORAGE_BYTES;
+
+    setMediaError(null);
+    setProcessingMedia(true);
+    setMediaCompressProgress(null);
+    try {
+      const processed = await processVideoForUpload(file, {
+        maxDurationSec,
+        maxBytes,
+        allowRealtimeCompression: true,
+        onCompressProgress: (pct) => setMediaCompressProgress(pct),
+      });
+      if (pendingMediaPreviewUrl) URL.revokeObjectURL(pendingMediaPreviewUrl);
+      setPendingMedia(processed);
+      setPendingMediaPreviewUrl(URL.createObjectURL(processed.blob));
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      if (code === 'VIDEO_TOO_LONG') {
+        setMediaError(
+          isChannelMode ? t.channelVideoTooLongErr : t.chatVideoTooLongErr,
+        );
+      } else if (code === 'VIDEO_TOO_LARGE') {
+        setMediaError(t.chatVideoTooLargeErr);
+      } else {
+        setMediaError(t.invalidMediaErr);
+      }
+    } finally {
+      setProcessingMedia(false);
+      setMediaCompressProgress(null);
+    }
+  };
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = input.trim();
-    if (!trimmed || thinking || sending) return;
+    if ((!trimmed && !pendingMedia) || thinking || sending || processingMedia) {
+      return;
+    }
 
     if (activeConversation.kind === 'deep_think') {
+      if (!trimmed) return;
       setInput('');
       await sendDeepThinkPrompt(trimmed);
       return;
     }
 
-    if (activeConversation.kind === 'dm' && activePeer) {
-      setSending(true);
-      try {
+    const canPostChannel =
+      activeConversation.kind === 'channel' &&
+      activeChannel &&
+      activeChannel.creatorId === currentUserId;
+    const canPostRoom =
+      (activeConversation.kind === 'dm' && activePeer) ||
+      (activeConversation.kind === 'group' && activeGroup) ||
+      canPostChannel;
+    if (!canPostRoom) return;
+
+    setSending(true);
+    setMediaError(null);
+    try {
+      let mediaPayload: ChatMediaPayload | undefined;
+      if (pendingMedia) {
+        setMediaUploadProgress(1);
+        const scope: 'dm' | 'group' | 'channel' =
+          activeConversation.kind === 'dm'
+            ? 'dm'
+            : activeConversation.kind === 'group'
+              ? 'group'
+              : 'channel';
+        const isPublicChannel =
+          scope === 'channel' && activeChannel && !activeChannel.isVip;
+        const allowedUids =
+          scope === 'dm' && activePeer
+            ? [currentUserId, activePeer.id]
+            : scope === 'group' && activeGroup
+              ? Array.from(new Set([currentUserId, ...activeGroup.memberIds]))
+              : scope === 'channel' && activeChannel && activeChannel.isVip
+                ? Array.from(
+                    new Set([
+                      currentUserId,
+                      ...(activeChannel.vipMemberIds ?? []),
+                    ]),
+                  )
+                : undefined;
+
+        const uploaded = await uploadChatOrChannelMedia({
+          authorId: currentUserId,
+          media: pendingMedia,
+          scope,
+          visibility: isPublicChannel ? 'public' : 'scoped',
+          allowedUids,
+          channelId: scope === 'channel' ? activeChannel?.id : undefined,
+          onProgress: (pct) => setMediaUploadProgress(pct),
+        });
+
+        mediaPayload = {
+          mediaId: uploaded.mediaId,
+          mediaUrl: uploaded.mediaUrl,
+          mediaType: pendingMedia.mediaType,
+          mediaMimeType: pendingMedia.mimeType,
+          mediaPoster: pendingMedia.posterDataUrl,
+          mediaDuration: pendingMedia.durationSec,
+          mediaWidth: pendingMedia.width,
+          mediaHeight: pendingMedia.height,
+          fallbackText:
+            pendingMedia.mediaType === 'video'
+              ? `${t.chatVideoLabel}${pendingMedia.durationSec > 0 ? ` (${formatMediaDuration(pendingMedia.durationSec)})` : ''}`
+              : t.chatPhotoLabel,
+        };
+      }
+
+      if (activeConversation.kind === 'dm' && activePeer) {
         await sendFirestoreDirectMessage({
           senderId: currentUserId,
           recipientId: activePeer.id,
           text: trimmed,
+          media: mediaPayload,
         });
-        setInput('');
-      } finally {
-        setSending(false);
-      }
-      return;
-    }
-
-    if (activeConversation.kind === 'group' && activeGroup) {
-      setSending(true);
-      try {
+      } else if (activeConversation.kind === 'group' && activeGroup) {
         await sendFirestoreGroupMessage({
           groupId: activeGroup.id,
           senderId: currentUserId,
           senderName: currentUserName,
           text: trimmed,
+          media: mediaPayload,
         });
-        setInput('');
-      } finally {
-        setSending(false);
-      }
-      return;
-    }
-
-    if (
-      activeConversation.kind === 'channel' &&
-      activeChannel &&
-      activeChannel.creatorId === currentUserId
-    ) {
-      setSending(true);
-      try {
+      } else if (canPostChannel && activeChannel) {
         await publishFirestoreChannelPost({
           channelId: activeChannel.id,
           authorId: currentUserId,
           authorName: currentUserName,
           text: trimmed,
+          media: mediaPayload,
         });
-        setInput('');
-      } finally {
-        setSending(false);
       }
+
+      setInput('');
+      clearPendingMedia();
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      if (code === 'STORAGE_LARGE_VIDEO_BLOCKED') {
+        setMediaError(t.storageLargeVideoBlockedErr);
+      } else if (code === 'VIDEO_TOO_LARGE') {
+        setMediaError(t.chatVideoTooLargeErr);
+      } else {
+        setMediaError(
+          extractReadableError(err, t.invalidMediaErr),
+        );
+      }
+    } finally {
+      setSending(false);
+      setMediaUploadProgress(null);
     }
   };
 
@@ -2170,8 +2466,8 @@ export function ChatView({
         }`}
       >
         {/* Thread Header */}
-        <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="px-3 sm:px-4 py-2.5 sm:py-3 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
+          <div className="flex-1 flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={onCloseMobileThread}
@@ -2229,7 +2525,7 @@ export function ChatView({
             ) : activeConversation.kind === 'channel' && activeChannel ? (
               <>
                 <div
-                  className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                  className={`hidden sm:flex w-9 h-9 rounded-full items-center justify-center shrink-0 ${
                     activeChannel.isVip
                       ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-400'
                       : 'bg-teal-100 dark:bg-teal-950/70 text-teal-700 dark:text-teal-400'
@@ -2318,8 +2614,9 @@ export function ChatView({
                   )
                 }
                 aria-expanded={inviteBannerRoomKey === activeInviteRoom.roomKey}
+                aria-label={t.inviteLinkTitle}
                 title={t.inviteLinkTitle}
-                className={`min-h-[38px] px-2.5 sm:px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
+                className={`min-h-[38px] min-w-[38px] sm:min-w-0 px-2 sm:px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
                   inviteBannerRoomKey === activeInviteRoom.roomKey
                     ? 'bg-emerald-600 text-white border-emerald-600'
                     : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
@@ -2335,8 +2632,9 @@ export function ChatView({
                 type="button"
                 onClick={() => void handleSummarizeRoom()}
                 disabled={summarizingRoomKey === activeSummaryRoomKey}
+                aria-label={t.summarizeChatBtn}
                 title={t.summarizeChatBtn}
-                className="min-h-[38px] px-2.5 sm:px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/70 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 disabled:opacity-60 inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors"
+                className="min-h-[38px] min-w-[38px] sm:min-w-0 px-2 sm:px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/70 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 disabled:opacity-60 inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap transition-colors"
               >
                 {summarizingRoomKey === activeSummaryRoomKey ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
@@ -2348,11 +2646,6 @@ export function ChatView({
                     ? t.summarizingLabel
                     : t.summarizeChatBtn}
                 </span>
-                <span className="sm:hidden">
-                  {summarizingRoomKey === activeSummaryRoomKey
-                    ? t.summarizingLabel
-                    : t.summarizeShortBtn}
-                </span>
               </button>
             )}
 
@@ -2360,7 +2653,9 @@ export function ChatView({
               <button
                 type="button"
                 onClick={() => onOpenRoomModal('group_members', activeGroup)}
-                className="min-h-[38px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+                aria-label={t.manageMembersBtn}
+                title={t.manageMembersBtn}
+                className="min-h-[38px] min-w-[38px] sm:min-w-0 px-2 sm:px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap"
               >
                 <UserPlus className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">{t.manageMembersBtn}</span>
@@ -2371,10 +2666,13 @@ export function ChatView({
               <button
                 type="button"
                 onClick={() => onOpenVipManager(activeChannel)}
-                className="min-h-[38px] px-3 rounded-xl bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+                aria-label={t.manageVipBtn}
+                title={t.manageVipBtn}
+                className="min-h-[38px] px-2.5 sm:px-3 rounded-xl bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap"
               >
-                <Crown className="w-3.5 h-3.5" />
-                <span>{t.manageVipBtn}</span>
+                <Crown className="w-3.5 h-3.5 shrink-0" />
+                <span className="sm:hidden">{t.vipBadge}</span>
+                <span className="hidden sm:inline">{t.manageVipBtn}</span>
                 {creatorPendingReceiptsCount > 0 && (
                   <span className="px-1.5 py-0.5 rounded-md bg-white text-amber-700 text-[10px] font-bold tabular-nums">
                     {creatorPendingReceiptsCount}
@@ -2642,7 +2940,9 @@ export function ChatView({
                       }`}
                     >
                       <div
-                        className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words ${
+                        className={`max-w-[85%] rounded-2xl ${
+                          msg.mediaType ? 'p-2 space-y-2' : 'px-4 py-2.5'
+                        } text-sm leading-relaxed whitespace-pre-wrap break-words ${
                           isMe
                             ? 'bg-emerald-600 text-white'
                             : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700'
@@ -2655,6 +2955,23 @@ export function ChatView({
                             isMe={isMe}
                             label={t.voiceMessageLabel}
                           />
+                        ) : msg.mediaType ? (
+                          <>
+                            <ChatMediaBubble
+                              mediaType={msg.mediaType}
+                              mediaId={msg.mediaId}
+                              mediaUrl={msg.mediaUrl}
+                              mediaMimeType={msg.mediaMimeType}
+                              mediaPoster={msg.mediaPoster}
+                              mediaDuration={msg.mediaDuration}
+                              caption={msg.text}
+                              isMe={isMe}
+                              t={t}
+                            />
+                            {msg.text.trim() && (
+                              <p className="px-2 pb-1">{msg.text}</p>
+                            )}
+                          </>
                         ) : (
                           msg.text
                         )}
@@ -2767,7 +3084,9 @@ export function ChatView({
                         </span>
                       )}
                       <div
-                        className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words ${
+                        className={`max-w-[85%] rounded-2xl ${
+                          msg.mediaType ? 'p-2 space-y-2' : 'px-4 py-2.5'
+                        } text-sm leading-relaxed whitespace-pre-wrap break-words ${
                           isMe
                             ? 'bg-emerald-600 text-white'
                             : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700'
@@ -2780,6 +3099,23 @@ export function ChatView({
                             isMe={isMe}
                             label={t.voiceMessageLabel}
                           />
+                        ) : msg.mediaType ? (
+                          <>
+                            <ChatMediaBubble
+                              mediaType={msg.mediaType}
+                              mediaId={msg.mediaId}
+                              mediaUrl={msg.mediaUrl}
+                              mediaMimeType={msg.mediaMimeType}
+                              mediaPoster={msg.mediaPoster}
+                              mediaDuration={msg.mediaDuration}
+                              caption={msg.text}
+                              isMe={isMe}
+                              t={t}
+                            />
+                            {msg.text.trim() && (
+                              <p className="px-2 pb-1">{msg.text}</p>
+                            )}
+                          </>
                         ) : (
                           msg.text
                         )}
@@ -2911,6 +3247,7 @@ export function ChatView({
                         channelName: activeChannel.name,
                         billingCycle: channelCycle,
                         userId: currentUserId,
+                        subaccountCode: activeChannel.paystackSubaccountCode,
                       });
                       setPaystackStage('verifying');
                       const verified = await verifyPaystackPaymentOnServer({
@@ -2918,6 +3255,7 @@ export function ChatView({
                         channelId: activeChannel.id,
                         expectedAmountNgn: effectivePriceNgn,
                         billingCycle: channelCycle,
+                        expectedSubaccountCode: activeChannel.paystackSubaccountCode,
                       });
                       await completePaystackChannelJoin({
                         reference: verified.reference,
@@ -2928,6 +3266,8 @@ export function ChatView({
                         creatorShareNgn: verified.creatorShareNgn,
                         billingCycle: verified.billingCycle,
                         durationDays: verified.durationDays,
+                        subaccountCode: verified.subaccountCode,
+                        subaccountSettled: verified.subaccountSettled,
                       });
                       onShowToast?.(t.paystackSuccessToast);
                     } catch (err) {
@@ -3476,7 +3816,7 @@ export function ChatView({
                     channelPosts.map((item) => (
                       <div
                         key={item.id}
-                        className="rounded-2xl p-4 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-1.5"
+                        className="rounded-2xl p-4 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-2"
                       >
                         {item.audioData ? (
                           <VoiceNotePlayer
@@ -3486,9 +3826,23 @@ export function ChatView({
                           />
                         ) : (
                           <>
-                            <p className="text-sm text-slate-800 dark:text-slate-100 leading-relaxed whitespace-pre-wrap break-words">
-                              {item.text}
-                            </p>
+                            {item.mediaType && (
+                              <ChatMediaBubble
+                                mediaType={item.mediaType}
+                                mediaId={item.mediaId}
+                                mediaUrl={item.mediaUrl}
+                                mediaMimeType={item.mediaMimeType}
+                                mediaPoster={item.mediaPoster}
+                                mediaDuration={item.mediaDuration}
+                                caption={item.text}
+                                t={t}
+                              />
+                            )}
+                            {item.text.trim() && (
+                              <p className="text-sm text-slate-800 dark:text-slate-100 leading-relaxed whitespace-pre-wrap break-words">
+                                {item.text}
+                              </p>
+                            )}
                             {item.text &&
                               extractYouTubeVideoIds(item.text).map((vid) => (
                                 <YouTubeEmbed key={vid} videoId={vid} />
@@ -3583,13 +3937,32 @@ export function ChatView({
 
         </div>
 
-        {/* Voice Recorder Error Notice */}
-        {voiceError && (
-          <div className="px-4 py-2 bg-rose-50 dark:bg-rose-950/50 border-t border-rose-200 dark:border-rose-800 flex items-center justify-between gap-2 text-xs text-rose-700 dark:text-rose-300">
-            <span>{voiceError}</span>
+        {/* Hidden Media File Inputs for Private Chat, Groups & Channels */}
+        <input
+          ref={imageInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/*"
+          onChange={(e) => void handlePickChatPhoto(e)}
+          className="hidden"
+        />
+        <input
+          ref={videoInputRef}
+          type="file"
+          accept="video/mp4,video/webm,video/quicktime,video/*"
+          onChange={(e) => void handlePickChatVideo(e)}
+          className="hidden"
+        />
+
+        {/* Voice or Media Error Notice */}
+        {(voiceError || mediaError) && (
+          <div className="px-4 py-2 bg-rose-50 dark:bg-rose-950/50 border-t border-rose-200 dark:border-rose-800 flex items-center justify-between gap-2 text-xs text-rose-700 dark:text-rose-300 shrink-0">
+            <span>{mediaError || voiceError}</span>
             <button
               type="button"
-              onClick={() => setVoiceError(null)}
+              onClick={() => {
+                setVoiceError(null);
+                setMediaError(null);
+              }}
               aria-label={t.cancel}
               className="p-1 rounded-lg hover:bg-rose-100 dark:hover:bg-rose-900/60"
             >
@@ -3597,6 +3970,140 @@ export function ChatView({
             </button>
           </div>
         )}
+
+        {/* Media Processing / Uploading Progress Strip */}
+        {(processingMedia || mediaUploadProgress !== null) && (
+          <div className="px-4 py-2 bg-emerald-50/90 dark:bg-emerald-950/40 border-t border-emerald-200/80 dark:border-emerald-800/60 space-y-1 shrink-0">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+              <span className="inline-flex items-center gap-1.5">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>
+                  {processingMedia
+                    ? t.compressingVideoLabel
+                    : t.uploadingMediaLabel}
+                </span>
+              </span>
+              <span className="tabular-nums">
+                {processingMedia
+                  ? mediaCompressProgress !== null
+                    ? `${mediaCompressProgress}%`
+                    : ''
+                  : `${mediaUploadProgress ?? 0}%`}
+              </span>
+            </div>
+            {(mediaCompressProgress !== null ||
+              mediaUploadProgress !== null) && (
+              <div className="w-full h-1.5 rounded-full bg-emerald-200/70 dark:bg-emerald-900/60 overflow-hidden">
+                <div
+                  className="h-full bg-emerald-600 transition-all duration-150"
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.max(
+                        4,
+                        processingMedia
+                          ? mediaCompressProgress ?? 10
+                          : mediaUploadProgress ?? 10,
+                      ),
+                    )}%`,
+                  }}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Pending Media Attachment Preview Card */}
+        {pendingMedia && pendingMediaPreviewUrl && !recording && (
+          <div className="px-3 py-2 border-t border-slate-100 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/95 flex items-center gap-3 shrink-0">
+            <div className="relative w-14 h-14 rounded-xl overflow-hidden bg-slate-900 border border-slate-200 dark:border-slate-700 shrink-0">
+              {pendingMedia.mediaType === 'image' ? (
+                <img
+                  src={pendingMediaPreviewUrl}
+                  alt={t.chatPhotoLabel}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <>
+                  {pendingMedia.posterDataUrl ? (
+                    <img
+                      src={pendingMedia.posterDataUrl}
+                      alt={t.chatVideoLabel}
+                      className="w-full h-full object-cover opacity-90"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-white">
+                      <Film className="w-5 h-5" />
+                    </div>
+                  )}
+                  <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-slate-950/80 text-white text-[9px] font-bold tabular-nums">
+                    {formatMediaDuration(pendingMedia.durationSec)}
+                  </span>
+                </>
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                {pendingMedia.mediaType === 'image'
+                  ? t.photoBtn
+                  : t.chatVideoLabel}
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                {(pendingMedia.blob.size / (1024 * 1024)).toFixed(1)} MB
+                {pendingMedia.mediaType === 'video' &&
+                pendingMedia.durationSec > 0
+                  ? ` · ${formatMediaDuration(pendingMedia.durationSec)}`
+                  : ''}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={clearPendingMedia}
+              disabled={sending}
+              aria-label={t.removeMediaBtn}
+              className="min-h-[36px] min-w-[36px] rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center transition-colors disabled:opacity-40 shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Photo / Video Attachment Picker Tray */}
+        {attachMenuOpen &&
+          activeConversation.kind !== 'deep_think' &&
+          !recording && (
+            <div className="px-3 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/95 dark:bg-slate-900/95 space-y-1.5 shrink-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => imageInputRef.current?.click()}
+                  disabled={processingMedia || sending}
+                  className="flex-1 min-w-[120px] min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-emerald-400 text-xs font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40"
+                >
+                  <ImagePlus className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>{t.photoBtn}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => videoInputRef.current?.click()}
+                  disabled={processingMedia || sending}
+                  className="flex-1 min-w-[150px] min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-emerald-400 text-xs font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40"
+                >
+                  <Film className="w-4 h-4 text-teal-600 shrink-0" />
+                  <span>
+                    {activeConversation.kind === 'channel'
+                      ? t.channelVideoBtn
+                      : t.chatVideoBtn}
+                  </span>
+                </button>
+              </div>
+              {activeConversation.kind === 'channel' && (
+                <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium px-0.5">
+                  {t.channelVideoLimitHint}
+                </p>
+              )}
+            </div>
+          )}
 
         {/* Composer or Channel Read-Only Footer */}
         {activeConversation.kind === 'channel' && !isChannelOwner ? (
@@ -3642,13 +4149,34 @@ export function ChatView({
         ) : (
           <form
             onSubmit={handleSend}
-            className="p-3 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-2 shrink-0"
+            className="p-3 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-1.5 sm:gap-2 shrink-0"
           >
             {activeConversation.kind === 'deep_think' && (
               <BrainCircuit
                 className="w-5 h-5 text-emerald-600 shrink-0 hidden sm:block ml-1"
                 aria-hidden="true"
               />
+            )}
+            {activeConversation.kind !== 'deep_think' && (
+              <button
+                type="button"
+                onClick={() => setAttachMenuOpen((prev) => !prev)}
+                disabled={sending || processingMedia}
+                aria-label={t.attachMediaBtn}
+                title={
+                  activeConversation.kind === 'channel'
+                    ? t.channelVideoLimitHint
+                    : t.attachMediaBtn
+                }
+                aria-expanded={attachMenuOpen}
+                className={`min-h-[44px] min-w-[44px] rounded-full transition-colors inline-flex items-center justify-center shrink-0 disabled:opacity-40 ${
+                  attachMenuOpen || pendingMedia
+                    ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-slate-100 dark:bg-slate-800 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/60'
+                }`}
+              >
+                <ImagePlus className="w-5 h-5" />
+              </button>
             )}
             <input
               type="text"
@@ -3662,13 +4190,13 @@ export function ChatView({
                     : t.writeMessagePlaceholder
               }
               aria-label={t.writeMessagePlaceholder}
-              className="flex-1 min-w-0 min-h-[44px] px-4 rounded-full bg-slate-100 dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="flex-1 min-w-0 min-h-[44px] px-3.5 sm:px-4 rounded-full bg-slate-100 dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
-            {activeConversation.kind !== 'deep_think' && (
+            {activeConversation.kind !== 'deep_think' && !pendingMedia && (
               <button
                 type="button"
                 onClick={() => void startVoiceRecording()}
-                disabled={sending}
+                disabled={sending || processingMedia}
                 aria-label={t.voiceMicLabel}
                 title={t.voiceMicLabel}
                 className="min-h-[44px] min-w-[44px] rounded-full bg-slate-100 dark:bg-slate-800 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 disabled:opacity-40 transition-colors inline-flex items-center justify-center shrink-0"
@@ -3678,11 +4206,20 @@ export function ChatView({
             )}
             <button
               type="submit"
-              disabled={!input.trim() || thinking || sending}
+              disabled={
+                (!input.trim() && !pendingMedia) ||
+                thinking ||
+                sending ||
+                processingMedia
+              }
               aria-label={t.send}
-              className="min-h-[44px] min-w-[44px] px-4 rounded-full bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40 disabled:pointer-events-none transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+              className="min-h-[44px] min-w-[44px] px-3.5 sm:px-4 rounded-full bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40 disabled:pointer-events-none transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
             >
-              <Send className="w-4 h-4" />
+              {sending ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Send className="w-4 h-4" />
+              )}
               <span className="hidden sm:inline text-sm font-medium">
                 {t.send}
               </span>

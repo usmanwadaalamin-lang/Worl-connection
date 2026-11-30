@@ -4,6 +4,8 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
+  handlePaystackPayout,
+  handlePaystackSubaccount,
   handleShortenLink,
   handleSummarizeChat,
   handleThink,
@@ -28,6 +30,9 @@ async function startServer() {
   app.post('/api/think', handleThink);
   app.post('/api/verify-receipt', handleVerifyReceipt);
   app.post('/api/verify-paystack', handleVerifyPaystack);
+  app.get('/api/paystack-subaccount', handlePaystackSubaccount);
+  app.post('/api/paystack-subaccount', handlePaystackSubaccount);
+  app.post('/api/paystack-payout', handlePaystackPayout);
   app.post('/api/translate', handleTranslate);
   app.post('/api/transcribe', handleTranscribe);
   app.post('/api/summarize-chat', handleSummarizeChat);
