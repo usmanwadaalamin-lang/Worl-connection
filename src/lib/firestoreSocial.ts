@@ -2718,15 +2718,26 @@ export async function recordDataWalletTopup(params: {
 }): Promise<string> {
   const safeAmount = Math.max(100, Math.round(params.amountNgn));
   const cleanPaystackRef = params.paystackReference.trim().slice(0, 128);
-  const txId = `WC_TOPUP_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`.replace(
-    /[^a-zA-Z0-9_-]/g,
-    '',
-  );
+  const safeRefId = cleanPaystackRef.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 118);
+  const txId =
+    safeRefId.length >= 4
+      ? `TOPUP_${safeRefId}`
+      : `WC_TOPUP_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`.replace(
+          /[^a-zA-Z0-9_-]/g,
+          '',
+        );
   const txRef = doc(db, 'dataTransactions', txId);
   const walletRef = doc(db, 'dataWallets', params.userId);
   const path = `dataWallets/${params.userId}`;
 
   try {
+    const existingTx = await retryOnOffline(() => getDoc(txRef));
+    if (existingTx.exists()) {
+      throw new Error(
+        'This Paystack payment reference has already been credited to your Data Wallet.',
+      );
+    }
+
     const existingWallet = await retryOnOffline(() => getDoc(walletRef));
     const batch = writeBatch(db);
 

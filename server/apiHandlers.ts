@@ -2126,7 +2126,15 @@ export async function handleVerifyPaystack(
   req: ApiRequestLike,
   res: ApiResponseLike,
 ): Promise<void> {
-  if (req.method !== 'POST') {
+  const method = (req.method || 'GET').toUpperCase();
+  if (method === 'OPTIONS') {
+    const anyRes = res as ApiResponseLike;
+    anyRes.statusCode = 204;
+    if (typeof anyRes.status === 'function') anyRes.status(204);
+    if (typeof anyRes.end === 'function') anyRes.end();
+    return;
+  }
+  if (method !== 'POST' && method !== 'GET') {
     sendJson(res, 405, { error: 'Method not allowed. Use POST.' });
     return;
   }
@@ -2141,22 +2149,56 @@ export async function handleVerifyPaystack(
     return;
   }
 
-  const body = await readJsonBody(req);
-  const reference =
-    typeof body.reference === 'string' ? body.reference.trim() : '';
-  const channelId =
-    typeof body.channelId === 'string' ? body.channelId.trim() : '';
-  const expectedSubaccountCode =
-    typeof body.expectedSubaccountCode === 'string'
-      ? body.expectedSubaccountCode.trim()
-      : '';
-  const billingCycle =
-    body.billingCycle === 'weekly' ||
-    body.billingCycle === 'monthly' ||
-    body.billingCycle === 'once'
+  let body: Record<string, unknown> = {};
+  if (method === 'POST') {
+    body = await readJsonBody(req);
+  }
+
+  let queryParams: URLSearchParams | null = null;
+  try {
+    queryParams = new URL(req.url || '/api/verify-paystack', 'http://localhost')
+      .searchParams;
+  } catch {
+    queryParams = null;
+  }
+
+  const reference = (
+    typeof body.reference === 'string' && body.reference.trim()
+      ? body.reference
+      : queryParams?.get('reference') || ''
+  ).trim();
+  const channelId = (
+    typeof body.channelId === 'string' && body.channelId.trim()
+      ? body.channelId
+      : queryParams?.get('channelId') || ''
+  ).trim();
+  const expectedSubaccountCode = (
+    typeof body.expectedSubaccountCode === 'string' &&
+    body.expectedSubaccountCode.trim()
+      ? body.expectedSubaccountCode
+      : queryParams?.get('expectedSubaccountCode') || ''
+  ).trim();
+  const rawCycle =
+    typeof body.billingCycle === 'string'
       ? body.billingCycle
+      : queryParams?.get('billingCycle') || '';
+  const billingCycle =
+    rawCycle === 'weekly' || rawCycle === 'monthly' || rawCycle === 'once'
+      ? rawCycle
       : 'monthly';
-  const expectedAmountNgn = Math.round(Number(body.expectedAmountNgn ?? 0));
+  const expectedAmountNgn = Math.round(
+    Number(
+      body.expectedAmountNgn ?? queryParams?.get('expectedAmountNgn') ?? 0,
+    ),
+  );
+
+  if (method === 'GET' && !reference) {
+    sendJson(res, 400, {
+      error:
+        'Verification request lost its payload during a browser redirect. Please refresh the page and verify your Paystack reference.',
+    });
+    return;
+  }
 
   if (!PAYSTACK_REF_RE.test(reference)) {
     sendJson(res, 400, { error: 'Invalid Paystack transaction reference.' });

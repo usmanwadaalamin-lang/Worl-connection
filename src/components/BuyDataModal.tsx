@@ -116,6 +116,12 @@ export function BuyDataModal({
   const [showFundPanel, setShowFundPanel] = useState(false);
   const [topupAmountText, setTopupAmountText] = useState('1000');
   const [paystackEmailInput, setPaystackEmailInput] = useState('');
+  const [showManualVerify, setShowManualVerify] = useState(false);
+  const [manualPaystackRef, setManualPaystackRef] = useState('');
+  const [pendingTopup, setPendingTopup] = useState<{
+    reference: string;
+    amountNgn: number;
+  } | null>(null);
   const [fundingWallet, setFundingWallet] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
@@ -125,6 +131,34 @@ export function BuyDataModal({
 
   const walletBalance = wallet?.balanceNgn ?? 0;
   const effectivePaystackEmail = (userEmail.trim() || paystackEmailInput.trim());
+  const pendingTopupStorageKey = `wc_pending_data_topup_${userId}`;
+
+  useEffect(() => {
+    if (!isOpen || !userId) return;
+    try {
+      const raw = window.localStorage.getItem(pendingTopupStorageKey);
+      if (!raw) {
+        setPendingTopup(null);
+        return;
+      }
+      const parsed = JSON.parse(raw) as { reference?: string; amountNgn?: number };
+      if (
+        typeof parsed?.reference === 'string' &&
+        parsed.reference.trim().length >= 4 &&
+        typeof parsed?.amountNgn === 'number' &&
+        parsed.amountNgn >= 100
+      ) {
+        setPendingTopup({
+          reference: parsed.reference.trim(),
+          amountNgn: Math.round(parsed.amountNgn),
+        });
+      } else {
+        setPendingTopup(null);
+      }
+    } catch {
+      setPendingTopup(null);
+    }
+  }, [isOpen, userId, pendingTopupStorageKey]);
 
   const loadCatalog = useCallback(async (forceRefresh = false) => {
     setLoadingCatalog(true);
@@ -225,6 +259,68 @@ export function BuyDataModal({
     }
   };
 
+  const completeTopupVerification = async (
+    reference: string,
+    expectedAmountNgn: number,
+  ) => {
+    const verified = await verifyPaystackPaymentOnServer({
+      reference,
+      channelId: 'data_wallet_topup',
+      expectedAmountNgn,
+      billingCycle: 'once',
+    });
+
+    await recordDataWalletTopup({
+      userId,
+      amountNgn: verified.grossAmountNgn,
+      paystackReference: verified.reference,
+    });
+
+    try {
+      window.localStorage.removeItem(pendingTopupStorageKey);
+    } catch {
+      // Ignore storage errors
+    }
+    setPendingTopup(null);
+    setManualPaystackRef('');
+    setShowManualVerify(false);
+    setShowFundPanel(false);
+    onToast(t.walletFundedSuccess);
+  };
+
+  const handleVerifySavedOrManualTopup = async (
+    reference: string,
+    expectedAmountNgn: number,
+  ) => {
+    const cleanRef = reference.trim();
+    const safeAmount = Math.max(100, Math.round(expectedAmountNgn));
+    if (!cleanRef || cleanRef.length < 4) {
+      setErrorMsg('Enter a valid Paystack transaction reference.');
+      return;
+    }
+    setErrorMsg('');
+    setFundingWallet(true);
+    try {
+      await completeTopupVerification(cleanRef, safeAmount);
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message.trim()
+          ? err.message.trim()
+          : 'Unable to verify Paystack reference right now.';
+      if (/already been credited/i.test(msg)) {
+        try {
+          window.localStorage.removeItem(pendingTopupStorageKey);
+        } catch {
+          // Ignore storage errors
+        }
+        setPendingTopup(null);
+      }
+      setErrorMsg(msg);
+    } finally {
+      setFundingWallet(false);
+    }
+  };
+
   const handleFundWallet = async () => {
     const amountNgn = Math.round(Number(topupAmountText.replace(/[^\d]/g, '')));
     if (!Number.isFinite(amountNgn) || amountNgn < 100) {
@@ -248,21 +344,18 @@ export function BuyDataModal({
         userId,
       });
 
-      const verified = await verifyPaystackPaymentOnServer({
-        reference: ref,
-        channelId: 'data_wallet_topup',
-        expectedAmountNgn: amountNgn,
-        billingCycle: 'once',
-      });
+      const pendingItem = { reference: ref, amountNgn };
+      setPendingTopup(pendingItem);
+      try {
+        window.localStorage.setItem(
+          pendingTopupStorageKey,
+          JSON.stringify(pendingItem),
+        );
+      } catch {
+        // Ignore storage errors
+      }
 
-      await recordDataWalletTopup({
-        userId,
-        amountNgn: verified.grossAmountNgn,
-        paystackReference: verified.reference,
-      });
-
-      setShowFundPanel(false);
-      onToast(t.walletFundedSuccess);
+      await completeTopupVerification(ref, amountNgn);
     } catch (err) {
       if (err instanceof Error && err.message === 'PAYSTACK_CANCELLED') {
         return;
@@ -513,6 +606,68 @@ export function BuyDataModal({
                 <p className="text-[11px] text-emerald-200/85 leading-snug">
                   {t.fundWalletExactHint}
                 </p>
+
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowManualVerify((v) => !v)}
+                    className="text-[11px] font-semibold text-emerald-300 hover:text-white underline underline-offset-2"
+                  >
+                    {showManualVerify
+                      ? 'Hide reference check'
+                      : 'Already paid? Verify Paystack reference'}
+                  </button>
+                  {showManualVerify && (
+                    <div className="mt-2 flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={manualPaystackRef}
+                        onChange={(e) => setManualPaystackRef(e.target.value)}
+                        placeholder="Paystack ref (e.g. WC_data_wallet_...)"
+                        className="flex-1 min-w-0 h-9 px-3 rounded-xl bg-white/10 border border-white/25 text-white placeholder:text-white/50 text-xs focus:outline-none focus:border-emerald-300"
+                      />
+                      <button
+                        type="button"
+                        disabled={fundingWallet || !manualPaystackRef.trim()}
+                        onClick={() =>
+                          void handleVerifySavedOrManualTopup(
+                            manualPaystackRef,
+                            Number(topupAmountText.replace(/[^\d]/g, '')) || 100,
+                          )
+                        }
+                        className="h-9 px-3 rounded-xl bg-white text-emerald-900 text-xs font-bold hover:bg-emerald-50 disabled:opacity-50 shrink-0"
+                      >
+                        Verify
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {pendingTopup && (
+              <div className="mt-3 pt-3 border-t border-white/15 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold text-amber-200">
+                    Uncredited Paystack deposit ({formatNaira(pendingTopup.amountNgn)})
+                  </p>
+                  <p className="text-[10px] font-mono text-emerald-200/80 truncate">
+                    {pendingTopup.reference}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={fundingWallet}
+                  onClick={() =>
+                    void handleVerifySavedOrManualTopup(
+                      pendingTopup.reference,
+                      pendingTopup.amountNgn,
+                    )
+                  }
+                  className="h-8 px-3 rounded-lg bg-amber-300 text-slate-950 text-[11px] font-bold hover:bg-amber-200 disabled:opacity-50 shrink-0"
+                >
+                  {fundingWallet ? 'Verifying...' : 'Verify & Credit'}
+                </button>
               </div>
             )}
           </div>

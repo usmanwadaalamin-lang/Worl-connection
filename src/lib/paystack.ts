@@ -451,7 +451,17 @@ export async function verifyPaystackPaymentOnServer(params: {
   billingCycle: VipBillingCycle;
   expectedSubaccountCode?: string;
 }): Promise<VerifiedPaystackResult> {
-  const res = await fetch('/api/verify-paystack', {
+  const qs = new URLSearchParams({
+    reference: params.reference.trim(),
+    channelId: params.channelId.trim(),
+    expectedAmountNgn: String(Math.round(params.expectedAmountNgn)),
+    billingCycle: params.billingCycle,
+  });
+  if (params.expectedSubaccountCode?.trim()) {
+    qs.set('expectedSubaccountCode', params.expectedSubaccountCode.trim());
+  }
+
+  const res = await fetch(`/api/verify-paystack?${qs.toString()}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
