@@ -1488,6 +1488,137 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "DataWalletDoc": {
+      "title": "DataWalletDoc",
+      "description": "Per-user NGN data wallet balance and cumulative funding/spend counters.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "balanceNgn": {
+          "type": "integer"
+        },
+        "totalFundedNgn": {
+          "type": "integer"
+        },
+        "totalSpentNgn": {
+          "type": "integer"
+        },
+        "lastTransactionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "balanceNgn",
+        "totalFundedNgn",
+        "totalSpentNgn",
+        "updatedAt"
+      ]
+    },
+    "DataTransactionDoc": {
+      "title": "DataTransactionDoc",
+      "description": "Data bundle purchase receipt or wallet top-up log for a user.",
+      "type": "object",
+      "properties": {
+        "reference": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["purchase", "topup"]
+        },
+        "networkId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20
+        },
+        "networkName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "planName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "validity": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20
+        },
+        "amountNgn": {
+          "type": "integer"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["wallet", "paystack", "smeplug_direct"]
+        },
+        "paystackReference": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "providerReference": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "status": {
+          "type": "string",
+          "enum": ["success", "processing", "failed"]
+        },
+        "note": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "reference",
+        "userId",
+        "type",
+        "amountNgn",
+        "paymentMethod",
+        "status",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -1598,6 +1729,14 @@
     "/payoutRequests/{requestId}": {
       "schema": { "$ref": "#/entities/PayoutRequestDoc" },
       "description": "Creator payout withdrawal requests."
+    },
+    "/dataWallets/{userId}": {
+      "schema": { "$ref": "#/entities/DataWalletDoc" },
+      "description": "Per-user NGN data purchase wallet balance."
+    },
+    "/dataTransactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/DataTransactionDoc" },
+      "description": "Verified data bundle purchase receipts and wallet top-up logs."
     }
   }
 }

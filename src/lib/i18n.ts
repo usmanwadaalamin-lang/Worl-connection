@@ -461,6 +461,48 @@ export interface Translations {
   ytApiNotEnabledNotice: string;
   ytApiQuotaNotice: string;
   ytRssModeNotice: string;
+  // Buy Data (SMEPlug)
+  buyDataNavBtn: string;
+  buyDataTitle: string;
+  buyDataSubtitle: string;
+  buyDataTabBuy: string;
+  buyDataTabHistory: string;
+  walletBalanceLabel: string;
+  fundWalletBtn: string;
+  fundWalletTitle: string;
+  fundWalletAmountLabel: string;
+  fundWalletConfirmBtn: string;
+  fundWalletExactHint: string;
+  fundingWalletLabel: string;
+  walletFundedSuccess: string;
+  selectNetworkLabel: string;
+  selectPlanLabel: string;
+  dataPhoneLabel: string;
+  phoneNumberPlaceholder: string;
+  phoneInvalidErr: string;
+  buyDataSubmitBtn: string;
+  buyingDataLabel: string;
+  buyWithPaystackBtn: string;
+  adminDirectSmePlugToggle: string;
+  insufficientWalletHint: string;
+  paystackMinAmountHint: string;
+  refreshPlansBtn: string;
+  plansLoadingLabel: string;
+  noPlansForNetwork: string;
+  smePlugNotConfiguredNotice: string;
+  receiptTitle: string;
+  receiptRefLabel: string;
+  receiptProviderRefLabel: string;
+  receiptNetworkLabel: string;
+  receiptPlanLabel: string;
+  receiptPhoneLabel: string;
+  receiptAmountLabel: string;
+  receiptStatusLabel: string;
+  buyAnotherDataBtn: string;
+  txHistoryEmptyTitle: string;
+  txHistoryEmptyDesc: string;
+  txTypeTopup: string;
+  txTypePurchase: string;
 }
 
 const HAUSA: Translations = {
@@ -934,6 +976,47 @@ const HAUSA: Translations = {
     'Iyakar neman YouTube API ta cika na dan lokaci — ana amfani da tashoshin RSS kyauta.',
   ytRssModeNotice:
     'Ana nuna sabbin bidiyoyi daga tashoshin RSS kyauta. Hakanan za ka iya liƙa kowane link na YouTube ko Channel ID (UC...).',
+  buyDataNavBtn: 'Sayi Data',
+  buyDataTitle: 'Sayi Data (Nigeria)',
+  buyDataSubtitle: 'MTN, Airtel, Glo da 9mobile cikin sauri ta SMEPlug',
+  buyDataTabBuy: 'Sayi Data',
+  buyDataTabHistory: 'Tarihin Ciniki',
+  walletBalanceLabel: 'Kuɗin Wallet ɗinka',
+  fundWalletBtn: 'Saka Kuɗi',
+  fundWalletTitle: 'Saka Kuɗi a Wallet (Paystack)',
+  fundWalletAmountLabel: 'Adadin Kuɗi (₦)',
+  fundWalletConfirmBtn: 'Biya ta Paystack',
+  fundWalletExactHint: 'Idan za ka tura kuɗi (Transfer) ta banki/OPay, tura daidai adadin da ke rubuce a kan allon Paystack.',
+  fundingWalletLabel: 'Ana tabbatarwa...',
+  walletFundedSuccess: 'An ƙara kuɗi cikin wallet ɗinka lafiya!',
+  selectNetworkLabel: 'Zaɓi Layi (Network)',
+  selectPlanLabel: 'Zaɓi Tsarin Data',
+  dataPhoneLabel: 'Lambar Waya (Lambobi 11)',
+  phoneNumberPlaceholder: 'Misali: 08012345678',
+  phoneInvalidErr: 'Shigar da ingantacciyar lambar wayar Najeriya mai lambobi 11 (kamar 08012345678).',
+  buyDataSubmitBtn: 'Sayi Data Yanzu',
+  buyingDataLabel: 'Ana tura data...',
+  buyWithPaystackBtn: 'Biya Kai-Tsaye ta Paystack',
+  adminDirectSmePlugToggle: 'Yi amfani da asusun SMEPlug kai-tsaye (Admin)',
+  insufficientWalletHint: 'Kuɗin wallet bai isa wannan tsari ba. Saka kuɗi a wallet ko biya kai-tsaye ta Paystack.',
+  paystackMinAmountHint: 'Biyan Paystack kai-tsaye yana farawa daga ₦100. Saka ₦100+ a wallet don sayen ƙananan tsare-tsare.',
+  refreshPlansBtn: 'Sabunta Tsare-tsare',
+  plansLoadingLabel: 'Ana loda tsare-tsaren data...',
+  noPlansForNetwork: 'Babu tsare-tsaren data a kan wannan layin a yanzu.',
+  smePlugNotConfiguredNotice: 'Ba a sa SMEPLUG_API_KEY a server ba tukuna. Ana nuna tsare-tsaren samfuri; sa maɓallin SMEPlug a server don sayen data na gaske.',
+  receiptTitle: 'An Tura Data Cikin Nasara!',
+  receiptRefLabel: 'Lambar Shaida (Ref)',
+  receiptProviderRefLabel: 'Lambar SMEPlug',
+  receiptNetworkLabel: 'Layi',
+  receiptPlanLabel: 'Tsarin Data',
+  receiptPhoneLabel: 'Lambar Waya',
+  receiptAmountLabel: 'Kuɗi',
+  receiptStatusLabel: 'Hali',
+  buyAnotherDataBtn: 'Sake Sayen Data',
+  txHistoryEmptyTitle: 'Babu tarihin sayen data tukuna',
+  txHistoryEmptyDesc: 'Duk kuɗin da ka saka a wallet da datar da ka saya za su bayyana a nan.',
+  txTypeTopup: 'Saka Kuɗi a Wallet',
+  txTypePurchase: 'Sayen Data',
 };
 
 const ENGLISH: Translations = {
@@ -1406,6 +1489,47 @@ const ENGLISH: Translations = {
     'YouTube API daily quota is temporarily reached — showing free, zero-quota RSS channel feeds.',
   ytRssModeNotice:
     'Showing fresh videos from free zero-quota YouTube channel feeds. You can also paste any YouTube link or Channel ID (UC...).',
+  buyDataNavBtn: 'Buy Data',
+  buyDataTitle: 'Buy Mobile Data',
+  buyDataSubtitle: 'Instant MTN, Airtel, Glo & 9mobile bundles via SMEPlug',
+  buyDataTabBuy: 'Buy Data',
+  buyDataTabHistory: 'Transactions',
+  walletBalanceLabel: 'Data Wallet Balance',
+  fundWalletBtn: 'Fund Wallet',
+  fundWalletTitle: 'Fund Data Wallet via Paystack',
+  fundWalletAmountLabel: 'Amount (₦)',
+  fundWalletConfirmBtn: 'Pay with Paystack',
+  fundWalletExactHint: 'When paying via Bank Transfer/OPay, transfer the exact NGN amount shown on Paystack.',
+  fundingWalletLabel: 'Verifying...',
+  walletFundedSuccess: 'Wallet funded successfully!',
+  selectNetworkLabel: 'Select Network',
+  selectPlanLabel: 'Choose Data Plan',
+  dataPhoneLabel: 'Recipient Phone Number (11 digits)',
+  phoneNumberPlaceholder: 'e.g. 08012345678',
+  phoneInvalidErr: 'Enter a valid 11-digit Nigerian phone number (e.g., 08012345678).',
+  buyDataSubmitBtn: 'Buy Data',
+  buyingDataLabel: 'Sending data...',
+  buyWithPaystackBtn: 'Pay Directly via Paystack',
+  adminDirectSmePlugToggle: 'Use SMEPlug merchant balance directly (Admin)',
+  insufficientWalletHint: 'Your wallet balance is lower than this plan price. Fund your wallet above or pay directly via Paystack.',
+  paystackMinAmountHint: 'Direct Paystack checkout requires ₦100 minimum. Fund your wallet with ₦100+ to buy smaller bundles anytime.',
+  refreshPlansBtn: 'Refresh Plans',
+  plansLoadingLabel: 'Loading live data plans...',
+  noPlansForNetwork: 'No data plans available for this network right now.',
+  smePlugNotConfiguredNotice: 'SMEPLUG_API_KEY is not configured on the server yet. Showing sample plans; add SMEPLUG_API_KEY on the server to enable live delivery.',
+  receiptTitle: 'Data Purchase Receipt',
+  receiptRefLabel: 'Reference',
+  receiptProviderRefLabel: 'Provider Ref',
+  receiptNetworkLabel: 'Network',
+  receiptPlanLabel: 'Data Plan',
+  receiptPhoneLabel: 'Phone Number',
+  receiptAmountLabel: 'Amount',
+  receiptStatusLabel: 'Status',
+  buyAnotherDataBtn: 'Buy Another Bundle',
+  txHistoryEmptyTitle: 'No data transactions yet',
+  txHistoryEmptyDesc: 'Your wallet deposits and mobile data purchases will appear here.',
+  txTypeTopup: 'Wallet Top-up',
+  txTypePurchase: 'Data Purchase',
 };
 
 export function getTranslations(lang: Language): Translations {

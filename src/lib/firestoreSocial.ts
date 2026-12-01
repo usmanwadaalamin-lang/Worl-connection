@@ -7,6 +7,7 @@ import {
   getDoc,
   getDocs,
   increment,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
@@ -20,6 +21,8 @@ import { deletePostMediaBestEffort } from './mediaPosts';
 import {
   CallType,
   ChannelRoom,
+  DataTransactionItem,
+  DataWalletSummary,
   ReceiptAiVerdict,
   UserProfile,
   VipBillingCycle,
@@ -2607,5 +2610,257 @@ export async function resolveChannelInvite(params: {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
+
+export function subscribeUserDataWallet(
+  userId: string,
+  onUpdate: (wallet: DataWalletSummary | null) => void,
+): () => void {
+  const walletRef = doc(db, 'dataWallets', userId);
+  return onSnapshot(
+    walletRef,
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate(null);
+        return;
+      }
+      const data = snap.data();
+      const { label, ms } = formatFirestoreTime(data.updatedAt);
+      onUpdate({
+        userId,
+        balanceNgn: Math.max(0, Math.round(Number(data.balanceNgn ?? 0))),
+        totalFundedNgn: Math.max(0, Math.round(Number(data.totalFundedNgn ?? 0))),
+        totalSpentNgn: Math.max(0, Math.round(Number(data.totalSpentNgn ?? 0))),
+        lastTransactionId:
+          typeof data.lastTransactionId === 'string'
+            ? data.lastTransactionId
+            : undefined,
+        updatedAt: label,
+        updatedAtMs: ms,
+      });
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.GET, `dataWallets/${userId}`);
+    },
+  );
+}
+
+export function subscribeUserDataTransactions(
+  userId: string,
+  onUpdate: (items: DataTransactionItem[]) => void,
+): () => void {
+  const txQuery = query(
+    collection(db, 'dataTransactions'),
+    where('userId', '==', userId),
+  );
+  return onSnapshot(
+    txQuery,
+    (snap) => {
+      const list: DataTransactionItem[] = snap.docs.map((d) => {
+        const data = d.data();
+        const { label, ms } = formatFirestoreTime(data.createdAt);
+        const type = data.type === 'topup' ? 'topup' : 'purchase';
+        const paymentMethod =
+          data.paymentMethod === 'paystack'
+            ? 'paystack'
+            : data.paymentMethod === 'smeplug_direct'
+              ? 'smeplug_direct'
+              : 'wallet';
+        const status =
+          data.status === 'processing'
+            ? 'processing'
+            : data.status === 'failed'
+              ? 'failed'
+              : 'success';
+        return {
+          id: d.id,
+          reference: String(data.reference ?? d.id),
+          userId: String(data.userId ?? userId),
+          type,
+          networkId:
+            typeof data.networkId === 'string' ? data.networkId : undefined,
+          networkName:
+            typeof data.networkName === 'string' ? data.networkName : undefined,
+          planId: typeof data.planId === 'string' ? data.planId : undefined,
+          planName:
+            typeof data.planName === 'string' ? data.planName : undefined,
+          validity:
+            typeof data.validity === 'string' ? data.validity : undefined,
+          phone: typeof data.phone === 'string' ? data.phone : undefined,
+          amountNgn: Math.max(1, Math.round(Number(data.amountNgn ?? 1))),
+          paymentMethod,
+          paystackReference:
+            typeof data.paystackReference === 'string'
+              ? data.paystackReference
+              : undefined,
+          providerReference:
+            typeof data.providerReference === 'string'
+              ? data.providerReference
+              : undefined,
+          status,
+          note: typeof data.note === 'string' ? data.note : undefined,
+          createdAt: label,
+          createdAtMs: ms,
+        };
+      });
+      list.sort((a, b) => b.createdAtMs - a.createdAtMs);
+      onUpdate(list.slice(0, 60));
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'dataTransactions');
+    },
+  );
+}
+
+export async function recordDataWalletTopup(params: {
+  userId: string;
+  amountNgn: number;
+  paystackReference: string;
+}): Promise<string> {
+  const safeAmount = Math.max(100, Math.round(params.amountNgn));
+  const cleanPaystackRef = params.paystackReference.trim().slice(0, 128);
+  const txId = `WC_TOPUP_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`.replace(
+    /[^a-zA-Z0-9_-]/g,
+    '',
+  );
+  const txRef = doc(db, 'dataTransactions', txId);
+  const walletRef = doc(db, 'dataWallets', params.userId);
+  const path = `dataWallets/${params.userId}`;
+
+  try {
+    const existingWallet = await retryOnOffline(() => getDoc(walletRef));
+    const batch = writeBatch(db);
+
+    batch.set(txRef, {
+      reference: txId,
+      userId: params.userId,
+      type: 'topup',
+      amountNgn: safeAmount,
+      paymentMethod: 'paystack',
+      paystackReference: cleanPaystackRef,
+      status: 'success',
+      note: 'Wallet top-up via Paystack',
+      createdAt: serverTimestamp(),
+    });
+
+    if (existingWallet.exists()) {
+      const prev = existingWallet.data();
+      const prevBalance = Math.max(0, Math.round(Number(prev.balanceNgn ?? 0)));
+      const prevFunded = Math.max(0, Math.round(Number(prev.totalFundedNgn ?? 0)));
+      const prevSpent = Math.max(0, Math.round(Number(prev.totalSpentNgn ?? 0)));
+      batch.update(walletRef, {
+        balanceNgn: prevBalance + safeAmount,
+        totalFundedNgn: prevFunded + safeAmount,
+        totalSpentNgn: prevSpent,
+        lastTransactionId: txId,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(walletRef, {
+        userId: params.userId,
+        balanceNgn: safeAmount,
+        totalFundedNgn: safeAmount,
+        totalSpentNgn: 0,
+        lastTransactionId: txId,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+    return txId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function recordDataPurchaseTransaction(params: {
+  userId: string;
+  reference: string;
+  providerReference?: string;
+  networkId: string;
+  networkName: string;
+  planId: string;
+  planName: string;
+  validity: string;
+  phone: string;
+  amountNgn: number;
+  paymentMethod: 'wallet' | 'paystack' | 'smeplug_direct';
+  paystackReference?: string;
+  status: 'success' | 'processing' | 'failed';
+  note?: string;
+}): Promise<void> {
+  const safeAmount = Math.max(1, Math.round(params.amountNgn));
+  const cleanRef = params.reference
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 128);
+  const txId =
+    cleanRef.length >= 4
+      ? cleanRef
+      : `WC_DATA_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+  const txRef = doc(db, 'dataTransactions', txId);
+  const walletRef = doc(db, 'dataWallets', params.userId);
+  const path = `dataTransactions/${txId}`;
+
+  try {
+    const batch = writeBatch(db);
+    const txDoc: Record<string, unknown> = {
+      reference: txId,
+      userId: params.userId,
+      type: 'purchase',
+      networkId: params.networkId.slice(0, 20),
+      networkName: params.networkName.slice(0, 40),
+      planId: params.planId.slice(0, 64),
+      planName: params.planName.slice(0, 100),
+      validity: params.validity.slice(0, 60),
+      phone: params.phone.slice(0, 20),
+      amountNgn: safeAmount,
+      paymentMethod: params.paymentMethod,
+      status: params.status,
+      createdAt: serverTimestamp(),
+    };
+
+    if (params.providerReference?.trim()) {
+      txDoc.providerReference = params.providerReference.trim().slice(0, 128);
+    }
+    if (params.paystackReference?.trim()) {
+      txDoc.paystackReference = params.paystackReference.trim().slice(0, 128);
+    }
+    if (params.note?.trim()) {
+      txDoc.note = params.note.trim().slice(0, 240);
+    }
+
+    batch.set(txRef, txDoc);
+
+    if (
+      params.paymentMethod === 'wallet' &&
+      (params.status === 'success' || params.status === 'processing')
+    ) {
+      const existingWallet = await retryOnOffline(() => getDoc(walletRef));
+      if (!existingWallet.exists()) {
+        throw new Error('Data wallet does not have sufficient balance.');
+      }
+      const prev = existingWallet.data();
+      const prevBalance = Math.max(0, Math.round(Number(prev.balanceNgn ?? 0)));
+      const prevFunded = Math.max(0, Math.round(Number(prev.totalFundedNgn ?? 0)));
+      const prevSpent = Math.max(0, Math.round(Number(prev.totalSpentNgn ?? 0)));
+      if (prevBalance < safeAmount) {
+        throw new Error('Insufficient data wallet balance.');
+      }
+      batch.update(walletRef, {
+        balanceNgn: prevBalance - safeAmount,
+        totalFundedNgn: prevFunded,
+        totalSpentNgn: prevSpent + safeAmount,
+        lastTransactionId: txId,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
 
 

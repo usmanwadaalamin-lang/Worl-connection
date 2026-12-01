@@ -1,0 +1,99 @@
+import { auth } from './firebase';
+import {
+  BuyDataReceiptResponse,
+  SmePlugCatalogResponse,
+} from '../types/social';
+
+export const NIGERIAN_PHONE_REGEX = /^0[789]\d{9}$/;
+
+export function normalizeNigerianPhone(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.startsWith('234') && digits.length === 13) {
+    return `0${digits.slice(3)}`;
+  }
+  return digits.slice(0, 11);
+}
+
+export function isValidNigerianPhone(raw: string): boolean {
+  return NIGERIAN_PHONE_REGEX.test(normalizeNigerianPhone(raw));
+}
+
+export async function fetchSmePlugCatalog(
+  forceRefresh = false,
+): Promise<SmePlugCatalogResponse> {
+  const endpoint = forceRefresh
+    ? '/api/data-plans?refresh=1'
+    : '/api/data-plans';
+  const res = await fetch(endpoint, {
+    method: 'GET',
+    headers: { 'Content-Type': 'application/json' },
+  });
+  const payload = (await res.json().catch(() => ({}))) as Partial<
+    SmePlugCatalogResponse & { error?: string }
+  >;
+
+  if (!res.ok) {
+    throw new Error(
+      typeof payload.error === 'string' && payload.error.trim()
+        ? payload.error.trim()
+        : 'Unable to fetch mobile data plans right now.',
+    );
+  }
+
+  return {
+    configured: Boolean(payload.configured),
+    source: payload.source === 'smeplug' ? 'smeplug' : 'fallback',
+    warning: typeof payload.warning === 'string' ? payload.warning : undefined,
+    networks: Array.isArray(payload.networks) ? payload.networks : [],
+    plans: Array.isArray(payload.plans) ? payload.plans : [],
+  };
+}
+
+export async function purchaseSmePlugData(params: {
+  networkId: string;
+  planId: string;
+  phone: string;
+  customerReference?: string;
+  paystackReference?: string;
+}): Promise<BuyDataReceiptResponse> {
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('Please sign in to buy mobile data.');
+  }
+  const idToken = await currentUser.getIdToken();
+  const cleanPhone = normalizeNigerianPhone(params.phone);
+  if (!NIGERIAN_PHONE_REGEX.test(cleanPhone)) {
+    throw new Error(
+      'Enter a valid 11-digit Nigerian phone number (e.g., 08012345678).',
+    );
+  }
+
+  const res = await fetch('/api/buy-data', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({
+      networkId: params.networkId,
+      planId: params.planId,
+      phone: cleanPhone,
+      customerReference: params.customerReference,
+      paystackReference: params.paystackReference,
+    }),
+  });
+
+  const payload = (await res.json().catch(() => ({}))) as Partial<
+    BuyDataReceiptResponse & { error?: string }
+  >;
+
+  if (!res.ok || !payload.ok) {
+    throw new Error(
+      typeof payload.error === 'string' && payload.error.trim()
+        ? payload.error.trim()
+        : 'Data purchase could not be completed. Please try again.',
+    );
+  }
+
+  return payload as BuyDataReceiptResponse;
+}

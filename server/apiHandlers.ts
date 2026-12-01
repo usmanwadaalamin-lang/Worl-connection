@@ -1,4 +1,6 @@
 import dns from 'dns/promises';
+import fs from 'fs';
+import path from 'path';
 import type { IncomingMessage, ServerResponse } from 'http';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
@@ -2277,4 +2279,837 @@ export async function handleVerifyPaystack(
     });
   }
 }
+
+export interface SmePlugNetworkItem {
+  id: string;
+  name: string;
+}
+
+export interface SmePlugDataPlanItem {
+  planId: string;
+  networkId: string;
+  networkName: string;
+  planType: string;
+  dataSize: string;
+  name: string;
+  priceNgn: number;
+  wholesalePriceNgn?: number;
+  profitNgn?: number;
+  validity: string;
+}
+
+const DATA_PROFIT_PER_GB_NGN = 150;
+
+function computeDataProfitNgn(planLabel: string): number {
+  const match = planLabel.match(/(\d+(?:\.\d+)?)\s*(TB|GB|MB)\b/i);
+  if (!match) {
+    return 50;
+  }
+  const qty = Number(match[1]);
+  const unit = match[2].toUpperCase();
+  if (!Number.isFinite(qty) || qty <= 0) return 50;
+
+  let gbEquivalent = 0;
+  if (unit === 'TB') {
+    gbEquivalent = qty * 1000;
+  } else if (unit === 'GB') {
+    gbEquivalent = qty;
+  } else {
+    gbEquivalent = qty / 1000;
+  }
+
+  return Math.max(15, Math.round(gbEquivalent * DATA_PROFIT_PER_GB_NGN));
+}
+
+function applyRetailMarkup(
+  plan: Omit<SmePlugDataPlanItem, 'priceNgn'> & { priceNgn: number },
+): SmePlugDataPlanItem {
+  const wholesalePriceNgn = Math.ceil(plan.priceNgn);
+  const profitNgn = computeDataProfitNgn(`${plan.dataSize} ${plan.name}`);
+  return {
+    ...plan,
+    wholesalePriceNgn,
+    profitNgn,
+    priceNgn: wholesalePriceNgn + profitNgn,
+  };
+}
+
+const DEFAULT_SMEPLUG_NETWORKS: SmePlugNetworkItem[] = [
+  { id: '1', name: 'MTN' },
+  { id: '2', name: 'Airtel' },
+  { id: '4', name: 'Glo' },
+  { id: '3', name: '9mobile' },
+];
+
+const DEFAULT_SMEPLUG_PLANS: SmePlugDataPlanItem[] = [
+  { planId: 'mtn-500mb', networkId: '1', networkName: 'MTN', planType: 'SME', dataSize: '500MB', name: 'MTN 500MB SME', priceNgn: 150, validity: '30 days' },
+  { planId: 'mtn-1gb', networkId: '1', networkName: 'MTN', planType: 'SME', dataSize: '1GB', name: 'MTN 1GB SME', priceNgn: 280, validity: '30 days' },
+  { planId: 'mtn-2gb', networkId: '1', networkName: 'MTN', planType: 'SME', dataSize: '2GB', name: 'MTN 2GB SME', priceNgn: 560, validity: '30 days' },
+  { planId: 'mtn-5gb', networkId: '1', networkName: 'MTN', planType: 'SME', dataSize: '5GB', name: 'MTN 5GB SME', priceNgn: 1380, validity: '30 days' },
+  { planId: 'mtn-10gb', networkId: '1', networkName: 'MTN', planType: 'CG', dataSize: '10GB', name: 'MTN 10GB Corporate', priceNgn: 2750, validity: '30 days' },
+  { planId: 'airtel-500mb', networkId: '2', networkName: 'Airtel', planType: 'CG', dataSize: '500MB', name: 'Airtel 500MB CG', priceNgn: 150, validity: '30 days' },
+  { planId: 'airtel-1gb', networkId: '2', networkName: 'Airtel', planType: 'CG', dataSize: '1GB', name: 'Airtel 1GB CG', priceNgn: 290, validity: '30 days' },
+  { planId: 'airtel-2gb', networkId: '2', networkName: 'Airtel', planType: 'CG', dataSize: '2GB', name: 'Airtel 2GB CG', priceNgn: 580, validity: '30 days' },
+  { planId: 'airtel-5gb', networkId: '2', networkName: 'Airtel', planType: 'CG', dataSize: '5GB', name: 'Airtel 5GB CG', priceNgn: 1450, validity: '30 days' },
+  { planId: 'glo-1gb', networkId: '4', networkName: 'Glo', planType: 'CG', dataSize: '1GB', name: 'Glo 1GB CG', priceNgn: 270, validity: '30 days' },
+  { planId: 'glo-2gb', networkId: '4', networkName: 'Glo', planType: 'CG', dataSize: '2GB', name: 'Glo 2GB CG', priceNgn: 540, validity: '30 days' },
+  { planId: 'glo-5gb', networkId: '4', networkName: 'Glo', planType: 'CG', dataSize: '5GB', name: 'Glo 5GB CG', priceNgn: 1350, validity: '30 days' },
+  { planId: '9mobile-1gb', networkId: '3', networkName: '9mobile', planType: 'CG', dataSize: '1GB', name: '9mobile 1GB CG', priceNgn: 220, validity: '30 days' },
+  { planId: '9mobile-2gb', networkId: '3', networkName: '9mobile', planType: 'CG', dataSize: '2GB', name: '9mobile 2GB CG', priceNgn: 440, validity: '30 days' },
+  { planId: '9mobile-5gb', networkId: '3', networkName: '9mobile', planType: 'CG', dataSize: '5GB', name: '9mobile 5GB CG', priceNgn: 1100, validity: '30 days' },
+].map(applyRetailMarkup);
+
+const DATA_PLAN_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const NIGERIAN_PHONE_RE = /^0[789]\d{9}$/;
+
+let cachedFirebaseApiKey: string | null = null;
+let cachedSmePlugCatalog: {
+  networks: SmePlugNetworkItem[];
+  plans: SmePlugDataPlanItem[];
+  fetchedAt: number;
+} | null = null;
+
+function getFirebaseWebApiKey(): string {
+  if (cachedFirebaseApiKey !== null) return cachedFirebaseApiKey;
+  const candidatePaths = [
+    path.resolve(process.cwd(), 'firebase-applet-config.json'),
+    path.resolve(process.cwd(), '..', 'firebase-applet-config.json'),
+  ];
+  for (const cfgPath of candidatePaths) {
+    try {
+      if (!fs.existsSync(cfgPath)) continue;
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
+        apiKey?: unknown;
+      };
+      if (typeof parsed.apiKey === 'string' && parsed.apiKey.trim()) {
+        cachedFirebaseApiKey = parsed.apiKey.trim();
+        return cachedFirebaseApiKey;
+      }
+    } catch {
+      // Try next candidate path
+    }
+  }
+  cachedFirebaseApiKey = '';
+  return '';
+}
+
+async function verifyFirebaseBearerUser(
+  req: ApiRequestLike | IncomingMessage,
+): Promise<{ uid: string; email: string }> {
+  const rawAuth = req.headers.authorization || req.headers.Authorization;
+  const headerVal = Array.isArray(rawAuth) ? rawAuth[0] : rawAuth;
+  const idToken =
+    typeof headerVal === 'string' && headerVal.startsWith('Bearer ')
+      ? headerVal.slice('Bearer '.length).trim()
+      : '';
+  if (!idToken) {
+    throw Object.assign(
+      new Error('Authentication required. Please sign in to buy mobile data.'),
+      { status: 401 },
+    );
+  }
+
+  const firebaseApiKey = getFirebaseWebApiKey();
+  if (!firebaseApiKey) {
+    throw Object.assign(
+      new Error('Firebase configuration missing on server.'),
+      { status: 500 },
+    );
+  }
+
+  const lookupRes = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseApiKey)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken }),
+      signal: AbortSignal.timeout(8000),
+    },
+  );
+  const lookupData = (await lookupRes.json().catch(() => ({}))) as {
+    users?: Array<{ localId?: string; email?: string }>;
+  };
+  const account = lookupData.users?.[0];
+  if (!lookupRes.ok || !account?.localId) {
+    throw Object.assign(
+      new Error('Invalid or expired session. Please sign in again.'),
+      { status: 401 },
+    );
+  }
+
+  return {
+    uid: account.localId,
+    email: typeof account.email === 'string' ? account.email : '',
+  };
+}
+
+function resolveSmePlugApiKey(): { apiKey: string; error?: string } {
+  let apiKey = (process.env.SMEPLUG_API_KEY || '')
+    .trim()
+    .replace(/^['"]+|['"]+$/g, '')
+    .trim();
+  if (apiKey.startsWith('SMEPLUG_API_KEY=')) {
+    apiKey = apiKey
+      .slice('SMEPLUG_API_KEY='.length)
+      .trim()
+      .replace(/^['"]+|['"]+$/g, '')
+      .trim();
+  }
+  if (!apiKey) {
+    return {
+      apiKey: '',
+      error:
+        'SMEPLUG_API_KEY is not configured on the server yet. Add SMEPLUG_API_KEY to your server environment variables.',
+    };
+  }
+  return { apiKey };
+}
+
+function canonicalNetworkName(raw: string): string {
+  const lower = raw.trim().toLowerCase();
+  if (lower.includes('mtn')) return 'MTN';
+  if (lower.includes('airtel')) return 'Airtel';
+  if (lower.includes('glo')) return 'Glo';
+  if (lower === 't2' || lower.includes('9mobile') || lower.includes('etisalat')) {
+    return '9mobile';
+  }
+  return raw.trim() || 'Network';
+}
+
+function extractPlanTypeFromName(name: string): string {
+  const lower = name.toLowerCase();
+  if (lower.includes('corporate') || lower.includes('[cg]')) return 'Corporate';
+  if (lower.includes('awoof')) return 'Awoof';
+  if (lower.includes('gifting')) return 'Gifting';
+  if (lower.includes('sme')) return 'SME';
+  if (lower.includes('social')) return 'Social';
+  if (lower.includes('night')) return 'Night';
+  return 'Data';
+}
+
+function extractValidityFromName(name: string): string {
+  const dayMatch = name.match(/\b(\d+\s*Days?|\d+\s*Months?|\d+\s*hrs?)\b/i);
+  if (dayMatch) return dayMatch[1];
+  const lower = name.toLowerCase();
+  if (lower.includes('daily')) return '1 Day';
+  if (lower.includes('weekly')) return '7 Days';
+  if (lower.includes('monthly')) return '30 Days';
+  if (lower.includes('night')) return 'Night';
+  return '30 Days';
+}
+
+function normalizeSmePlugNetworks(rawData: unknown): SmePlugNetworkItem[] {
+  const items: SmePlugNetworkItem[] = [];
+  const seen = new Set<string>();
+
+  if (Array.isArray(rawData)) {
+    for (const row of rawData) {
+      if (!row || typeof row !== 'object') continue;
+      const obj = row as Record<string, unknown>;
+      const id = String(obj.id ?? obj.network_id ?? obj.telco_id ?? '').trim();
+      const name = canonicalNetworkName(
+        String(obj.name ?? obj.network ?? obj.title ?? ''),
+      );
+      if (!id || !name || seen.has(id)) continue;
+      seen.add(id);
+      items.push({ id, name });
+    }
+  } else if (rawData && typeof rawData === 'object') {
+    for (const [key, val] of Object.entries(rawData as Record<string, unknown>)) {
+      if (key === 'status' || key === 'message' || key === 'msg') continue;
+      const id = key.trim();
+      const name =
+        typeof val === 'string'
+          ? canonicalNetworkName(val)
+          : val && typeof val === 'object'
+            ? canonicalNetworkName(
+                String(
+                  (val as Record<string, unknown>).name ??
+                    (val as Record<string, unknown>).network ??
+                    (val as Record<string, unknown>).title ??
+                    '',
+                ),
+              )
+            : '';
+      if (!id || !name || seen.has(id)) continue;
+      seen.add(id);
+      items.push({ id, name });
+    }
+  }
+
+  const order: Record<string, number> = {
+    MTN: 1,
+    Airtel: 2,
+    Glo: 3,
+    '9mobile': 4,
+  };
+  items.sort((a, b) => (order[a.name] ?? 99) - (order[b.name] ?? 99));
+  return items;
+}
+
+function resolveNetworkIdFromHint(
+  hint: string,
+  networkMap: Map<string, string>,
+): string {
+  const cleanHint = hint.trim();
+  if (!cleanHint) return '';
+  if (networkMap.has(cleanHint)) return cleanHint;
+  const canonicalHint = canonicalNetworkName(cleanHint).toLowerCase();
+  for (const [id, name] of networkMap.entries()) {
+    if (name.toLowerCase() === canonicalHint) {
+      return id;
+    }
+  }
+  return cleanHint;
+}
+
+function normalizeSmePlugPlans(
+  rawData: unknown,
+  networkMap: Map<string, string>,
+): SmePlugDataPlanItem[] {
+  const rows: Array<{
+    obj: Record<string, unknown>;
+    hintNetworkKey?: string;
+    hintPlanType?: string;
+  }> = [];
+
+  const collect = (
+    node: unknown,
+    hintNetworkKey?: string,
+    hintPlanType?: string,
+    depth = 0,
+  ) => {
+    if (!node || depth > 4) return;
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        if (item && typeof item === 'object' && !Array.isArray(item)) {
+          rows.push({
+            obj: item as Record<string, unknown>,
+            hintNetworkKey,
+            hintPlanType,
+          });
+        }
+      }
+      return;
+    }
+    if (typeof node === 'object') {
+      const record = node as Record<string, unknown>;
+      if (Array.isArray(record.plans)) {
+        collect(record.plans, hintNetworkKey, hintPlanType, depth + 1);
+        return;
+      }
+      if (Array.isArray(record.data)) {
+        collect(record.data, hintNetworkKey, hintPlanType, depth + 1);
+        return;
+      }
+      for (const [key, val] of Object.entries(record)) {
+        if (key === 'status' || key === 'message' || key === 'msg') continue;
+        if (Array.isArray(val) || (val && typeof val === 'object')) {
+          const isNetworkKey =
+            networkMap.has(key) ||
+            /mtn|airtel|glo|9mobile|etisalat|\bt2\b|^[1-9]\d?$/i.test(key.trim());
+          collect(
+            val,
+            hintNetworkKey || (isNetworkKey ? key.trim() : undefined),
+            hintNetworkKey && !isNetworkKey
+              ? key.trim()
+              : hintPlanType,
+            depth + 1,
+          );
+        }
+      }
+    }
+  };
+
+  collect(rawData);
+
+  const plans: SmePlugDataPlanItem[] = [];
+  const seen = new Set<string>();
+
+  for (const { obj, hintNetworkKey, hintPlanType } of rows) {
+    const planId = String(obj.plan_id ?? obj.planId ?? obj.id ?? '').trim();
+    const rawNetworkField = String(
+      obj.network_id ??
+        obj.networkId ??
+        obj.telco_id ??
+        hintNetworkKey ??
+        obj.network ??
+        '',
+    ).trim();
+    const networkId = resolveNetworkIdFromHint(rawNetworkField, networkMap);
+    if (!planId || !networkId) continue;
+
+    const rawPriceStr = String(
+      obj.amount ??
+        obj.price ??
+        obj.selling_price ??
+        obj.user_price ??
+        obj.cost ??
+        0,
+    ).replace(/[^0-9.]/g, '');
+    const rawPrice = Number(rawPriceStr);
+    const priceNgn = Math.ceil(rawPrice);
+    if (!Number.isFinite(priceNgn) || priceNgn <= 0) continue;
+
+    const rawNetName =
+      typeof obj.network === 'string' && obj.network.trim()
+        ? obj.network
+        : networkMap.get(networkId) ||
+          (hintNetworkKey ? canonicalNetworkName(hintNetworkKey) : `Network ${networkId}`);
+    const networkName = canonicalNetworkName(rawNetName);
+    const rawName = String(
+      obj.name ??
+        obj.plan_name ??
+        obj.data_size ??
+        obj.plan_size ??
+        obj.size ??
+        planId,
+    ).trim();
+    if (
+      /whatsapp|facebook|tiktok|ayoba|ig\/tt\/yt|instagram|opera|\bsocial\b/i.test(
+        rawName,
+      )
+    ) {
+      continue;
+    }
+    const explicitType = String(
+      obj.plan_type ?? obj.planType ?? obj.type ?? hintPlanType ?? '',
+    ).trim();
+    const planType = explicitType || extractPlanTypeFromName(rawName);
+    const dataSize = String(
+      obj.data_size ??
+        obj.plan_size ??
+        obj.size ??
+        obj.plan ??
+        rawName,
+    ).trim();
+    const explicitValidity = String(
+      obj.duration ?? obj.validity ?? obj.month_validate ?? obj.days ?? '',
+    ).trim();
+    const validity = explicitValidity || extractValidityFromName(rawName);
+    const name = rawName || `${networkName} ${dataSize} ${planType}`;
+
+    const dedupeKey = `${networkId}:${planId}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+
+    plans.push(
+      applyRetailMarkup({
+        planId,
+        networkId,
+        networkName,
+        planType,
+        dataSize,
+        name,
+        priceNgn,
+        validity,
+      }),
+    );
+  }
+
+  plans.sort((a, b) => a.priceNgn - b.priceNgn);
+  return plans;
+}
+
+async function fetchLiveSmePlugCatalog(
+  apiKey: string,
+  forceRefresh = false,
+): Promise<{
+  networks: SmePlugNetworkItem[];
+  plans: SmePlugDataPlanItem[];
+}> {
+  if (
+    !forceRefresh &&
+    cachedSmePlugCatalog &&
+    Date.now() - cachedSmePlugCatalog.fetchedAt < 5 * 60 * 1000
+  ) {
+    return {
+      networks: cachedSmePlugCatalog.networks,
+      plans: cachedSmePlugCatalog.plans,
+    };
+  }
+
+  const headers = {
+    Authorization: `Bearer ${apiKey}`,
+    'Content-Type': 'application/json',
+  };
+
+  const [networksRes, plansRes] = await Promise.all([
+    fetch('https://smeplug.ng/api/v1/networks', {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(12000),
+    }),
+    fetch('https://smeplug.ng/api/v1/data/plans', {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(12000),
+    }),
+  ]);
+
+  const networksPayload = (await networksRes.json().catch(() => ({}))) as {
+    status?: boolean;
+    message?: string;
+    msg?: string;
+    data?: unknown;
+    networks?: unknown;
+  };
+  const plansPayload = (await plansRes.json().catch(() => ({}))) as {
+    status?: boolean;
+    message?: string;
+    msg?: string;
+    data?: unknown;
+    plans?: unknown;
+  };
+
+  if (!plansRes.ok || plansPayload.status === false) {
+    const errDetail =
+      (typeof plansPayload.message === 'string' && plansPayload.message.trim()) ||
+      (typeof plansPayload.msg === 'string' && plansPayload.msg.trim()) ||
+      `SMEPlug returned HTTP ${plansRes.status} while loading data plans.`;
+    throw new Error(errDetail);
+  }
+
+  let networks =
+    networksRes.ok && networksPayload.status !== false
+      ? normalizeSmePlugNetworks(
+          networksPayload.data ?? networksPayload.networks ?? networksPayload,
+        )
+      : [];
+  if (networks.length === 0) {
+    networks = [...DEFAULT_SMEPLUG_NETWORKS];
+  }
+  const networkMap = new Map(networks.map((n) => [n.id, n.name]));
+  const plans = normalizeSmePlugPlans(
+    plansPayload.data ?? plansPayload.plans ?? plansPayload,
+    networkMap,
+  );
+
+  if (plans.length === 0) {
+    const shapeHint =
+      plansPayload.data && typeof plansPayload.data === 'object'
+        ? Object.keys(plansPayload.data as Record<string, unknown>)
+            .slice(0, 6)
+            .join(', ')
+        : Object.keys(plansPayload).slice(0, 6).join(', ');
+    throw new Error(
+      shapeHint
+        ? `No active data plans were returned by SMEPlug (keys: ${shapeHint}).`
+        : 'No active data plans were returned by SMEPlug.',
+    );
+  }
+
+  // Ensure every network referenced by plans is present in networks list
+  for (const plan of plans) {
+    if (!networkMap.has(plan.networkId)) {
+      networkMap.set(plan.networkId, plan.networkName);
+      networks.push({ id: plan.networkId, name: plan.networkName });
+    }
+  }
+
+  cachedSmePlugCatalog = {
+    networks,
+    plans,
+    fetchedAt: Date.now(),
+  };
+
+  return { networks, plans };
+}
+
+export async function handleDataPlans(
+  req: ApiRequestLike | IncomingMessage,
+  res: ApiResponseLike | ServerResponse,
+): Promise<void> {
+  const method = (req.method || 'GET').toUpperCase();
+  if (method === 'OPTIONS') {
+    const anyRes = res as ApiResponseLike;
+    anyRes.statusCode = 204;
+    if (typeof anyRes.status === 'function') anyRes.status(204);
+    if (typeof anyRes.end === 'function') anyRes.end();
+    return;
+  }
+  if (method !== 'GET') {
+    sendJson(res, 405, { error: 'Method not allowed. Use GET.' });
+    return;
+  }
+
+  let forceRefresh = false;
+  try {
+    const parsedUrl = new URL(req.url || '/api/data-plans', 'http://localhost');
+    forceRefresh = parsedUrl.searchParams.get('refresh') === '1';
+  } catch {
+    forceRefresh = false;
+  }
+
+  const { apiKey, error: keyError } = resolveSmePlugApiKey();
+  if (!apiKey) {
+    sendJson(res, 200, {
+      configured: false,
+      source: 'fallback',
+      warning: keyError,
+      networks: DEFAULT_SMEPLUG_NETWORKS,
+      plans: DEFAULT_SMEPLUG_PLANS,
+    });
+    return;
+  }
+
+  try {
+    const { networks, plans } = await fetchLiveSmePlugCatalog(
+      apiKey,
+      forceRefresh,
+    );
+    sendJson(res, 200, {
+      configured: true,
+      source: 'smeplug',
+      networks,
+      plans,
+    });
+  } catch (err) {
+    sendJson(res, 200, {
+      configured: true,
+      source: 'fallback',
+      warning:
+        err instanceof Error && err.message.trim()
+          ? `Could not fetch live SMEPlug catalog: ${err.message.trim()}`
+          : 'Could not reach SMEPlug plans endpoint; showing standard plans.',
+      networks: DEFAULT_SMEPLUG_NETWORKS,
+      plans: DEFAULT_SMEPLUG_PLANS,
+    });
+  }
+}
+
+export async function handleBuyData(
+  req: ApiRequestLike | IncomingMessage,
+  res: ApiResponseLike | ServerResponse,
+): Promise<void> {
+  if (!ensurePostMethod(req, res)) return;
+
+  try {
+    await verifyFirebaseBearerUser(req);
+  } catch (err) {
+    const info = getUpstreamErrorInfo(err);
+    sendJson(res, info.status, { error: info.rawMessage });
+    return;
+  }
+
+  const { apiKey, error: keyError } = resolveSmePlugApiKey();
+  if (!apiKey) {
+    sendJson(res, 503, {
+      error:
+        keyError ||
+        'SMEPLUG_API_KEY is not configured on the server yet.',
+    });
+    return;
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    const info = getUpstreamErrorInfo(err);
+    sendJson(res, info.status, { error: info.rawMessage });
+    return;
+  }
+
+  const networkId =
+    typeof body.networkId === 'string' || typeof body.networkId === 'number'
+      ? String(body.networkId).trim()
+      : '';
+  const planId =
+    typeof body.planId === 'string' || typeof body.planId === 'number'
+      ? String(body.planId).trim()
+      : '';
+  const phone =
+    typeof body.phone === 'string'
+      ? body.phone.replace(/\D/g, '').trim()
+      : '';
+  const paystackReference =
+    typeof body.paystackReference === 'string'
+      ? body.paystackReference.trim()
+      : '';
+  const rawCustomerRef =
+    typeof body.customerReference === 'string' &&
+    PAYSTACK_REF_RE.test(body.customerReference.trim())
+      ? body.customerReference.trim()
+      : `WC_DATA_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+  if (!networkId || !DATA_PLAN_ID_RE.test(networkId)) {
+    sendJson(res, 400, { error: 'Please select a valid mobile network.' });
+    return;
+  }
+  if (!planId || !DATA_PLAN_ID_RE.test(planId)) {
+    sendJson(res, 400, { error: 'Please select a valid data plan.' });
+    return;
+  }
+  if (!NIGERIAN_PHONE_RE.test(phone)) {
+    sendJson(res, 400, {
+      error:
+        'Enter a valid 11-digit Nigerian phone number (e.g., 08012345678).',
+    });
+    return;
+  }
+
+  let selectedPlan: SmePlugDataPlanItem | undefined;
+  try {
+    const catalog = await fetchLiveSmePlugCatalog(apiKey, false);
+    selectedPlan = catalog.plans.find(
+      (p) => p.planId === planId && p.networkId === networkId,
+    );
+  } catch {
+    selectedPlan = DEFAULT_SMEPLUG_PLANS.find(
+      (p) => p.planId === planId && p.networkId === networkId,
+    );
+  }
+
+  if (!selectedPlan) {
+    sendJson(res, 400, {
+      error:
+        'Selected data plan is unavailable or outdated. Please refresh plans and select again.',
+    });
+    return;
+  }
+
+  // If paid directly via Paystack checkout, verify Paystack payment server-side first
+  if (paystackReference) {
+    if (!PAYSTACK_REF_RE.test(paystackReference)) {
+      sendJson(res, 400, { error: 'Invalid Paystack transaction reference.' });
+      return;
+    }
+    const { secretKey: paystackSecret, error: paystackKeyErr } =
+      resolvePaystackSecretKey();
+    if (!paystackSecret) {
+      sendJson(res, 500, {
+        error: paystackKeyErr || 'PAYSTACK_SECRET_KEY is not configured.',
+      });
+      return;
+    }
+    try {
+      const verifyRes = await fetch(
+        `https://api.paystack.co/transaction/verify/${encodeURIComponent(paystackReference)}`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${paystackSecret}`,
+            'Content-Type': 'application/json',
+          },
+          signal: AbortSignal.timeout(12000),
+        },
+      );
+      const verifyPayload = (await verifyRes.json().catch(() => ({}))) as {
+        status?: boolean;
+        message?: string;
+        data?: { status?: string; currency?: string; amount?: number };
+      };
+      const txStatus = String(verifyPayload.data?.status || '').toLowerCase();
+      const txCurrency = String(verifyPayload.data?.currency || '').toUpperCase();
+      const txAmountKobo = Number(verifyPayload.data?.amount ?? 0);
+      if (
+        !verifyRes.ok ||
+        !verifyPayload.status ||
+        txStatus !== 'success' ||
+        txCurrency !== 'NGN' ||
+        txAmountKobo < selectedPlan.priceNgn * 100
+      ) {
+        sendJson(res, 400, {
+          error:
+            verifyPayload.message ||
+            'Paystack payment could not be verified for this data plan.',
+        });
+        return;
+      }
+    } catch {
+      sendJson(res, 502, {
+        error: 'Unable to verify Paystack payment before purchasing data.',
+      });
+      return;
+    }
+  }
+
+  const normalizedNetworkId = /^\d+$/.test(networkId)
+    ? Number(networkId)
+    : networkId;
+  const normalizedPlanId = /^\d+$/.test(planId) ? Number(planId) : planId;
+
+  try {
+    const purchaseRes = await fetch(
+      'https://smeplug.ng/api/v1/data/purchase',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          network_id: normalizedNetworkId,
+          plan_id: normalizedPlanId,
+          phone,
+          customer_reference: rawCustomerRef,
+        }),
+        signal: AbortSignal.timeout(20000),
+      },
+    );
+
+    const purchasePayload = (await purchaseRes.json().catch(() => ({}))) as {
+      status?: boolean;
+      message?: string;
+      data?: {
+        reference?: string;
+        current_status?: string;
+        msg?: string;
+      };
+    };
+
+    if (!purchaseRes.ok || purchasePayload.status !== true) {
+      const upstreamMsg =
+        (typeof purchasePayload.data?.msg === 'string' &&
+          purchasePayload.data.msg.trim()) ||
+        (typeof purchasePayload.message === 'string' &&
+          purchasePayload.message.trim()) ||
+        'SMEPlug could not process this data purchase.';
+      sendJson(res, 400, { error: upstreamMsg });
+      return;
+    }
+
+    const providerRef =
+      typeof purchasePayload.data?.reference === 'string'
+        ? purchasePayload.data.reference.trim()
+        : '';
+    const rawProviderStatus = String(
+      purchasePayload.data?.current_status || 'success',
+    ).toLowerCase();
+    const txStatus =
+      rawProviderStatus.includes('pending') ||
+      rawProviderStatus.includes('process')
+        ? 'processing'
+        : 'success';
+
+    sendJson(res, 200, {
+      ok: true,
+      reference: rawCustomerRef,
+      providerReference: providerRef || rawCustomerRef,
+      status: txStatus,
+      providerStatus: purchasePayload.data?.current_status || 'success',
+      networkId: selectedPlan.networkId,
+      networkName: selectedPlan.networkName,
+      planId: selectedPlan.planId,
+      planName: selectedPlan.name,
+      validity: selectedPlan.validity,
+      phone,
+      amountNgn: selectedPlan.priceNgn,
+      message:
+        purchasePayload.data?.msg ||
+        purchasePayload.message ||
+        `${selectedPlan.dataSize} ${selectedPlan.networkName} data sent to ${phone}.`,
+      createdAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    sendJson(res, 502, {
+      error:
+        err instanceof Error && err.message.trim()
+          ? err.message.trim()
+          : 'Unable to reach SMEPlug data servers right now.',
+    });
+  }
+}
+
 

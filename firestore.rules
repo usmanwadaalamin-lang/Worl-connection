@@ -551,6 +551,50 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidDataWallet(data) {
+      return data.keys().hasAll([
+          'userId', 'balanceNgn', 'totalFundedNgn', 'totalSpentNgn', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'balanceNgn', 'totalFundedNgn', 'totalSpentNgn',
+          'lastTransactionId', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.balanceNgn is int && data.balanceNgn >= 0 && data.balanceNgn <= 100000000
+        && data.totalFundedNgn is int && data.totalFundedNgn >= 0 && data.totalFundedNgn <= 100000000
+        && data.totalSpentNgn is int && data.totalSpentNgn >= 0 && data.totalSpentNgn <= 100000000
+        && (!('lastTransactionId' in data) || isValidId(data.lastTransactionId))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDataTransaction(data) {
+      return data.keys().hasAll([
+          'reference', 'userId', 'type', 'amountNgn', 'paymentMethod', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'reference', 'userId', 'type', 'networkId', 'networkName', 'planId', 'planName',
+          'validity', 'phone', 'amountNgn', 'paymentMethod', 'paystackReference',
+          'providerReference', 'status', 'note', 'createdAt'
+        ])
+        && isValidId(data.reference)
+        && data.reference.size() >= 4
+        && isValidId(data.userId)
+        && data.type in ['purchase', 'topup']
+        && (!('networkId' in data) || (data.networkId is string && data.networkId.size() <= 20))
+        && (!('networkName' in data) || (data.networkName is string && data.networkName.size() <= 40))
+        && (!('planId' in data) || (data.planId is string && data.planId.size() <= 64))
+        && (!('planName' in data) || (data.planName is string && data.planName.size() <= 100))
+        && (!('validity' in data) || (data.validity is string && data.validity.size() <= 60))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 20))
+        && data.amountNgn is int && data.amountNgn >= 1 && data.amountNgn <= 10000000
+        && data.paymentMethod in ['wallet', 'paystack', 'smeplug_direct']
+        && (!('paystackReference' in data) || (data.paystackReference is string && data.paystackReference.size() <= 128))
+        && (!('providerReference' in data) || (data.providerReference is string && data.providerReference.size() <= 128))
+        && data.status in ['success', 'processing', 'failed']
+        && (!('note' in data) || (data.note is string && data.note.size() <= 240))
+        && data.createdAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId);
       allow list: if isSignedIn() && existing().isPublic == true;
@@ -1596,6 +1640,92 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().status in ['pending', 'processing', 'paid', 'rejected']
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'transferCode', 'transferReference', 'failureReason', 'updatedAt']);
+    }
+
+    match /dataWallets/{userId} {
+      allow get: if isSignedIn()
+        && isValidId(userId)
+        && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidDataWallet(incoming())
+        && incoming().userId == userId
+        && incoming().updatedAt == request.time
+        && (
+          (
+            incoming().balanceNgn == 0
+            && incoming().totalFundedNgn == 0
+            && incoming().totalSpentNgn == 0
+          )
+          ||
+          (
+            ('lastTransactionId' in incoming())
+            && isValidId(incoming().lastTransactionId)
+            && existsAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId))
+            && getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.userId == userId
+            && getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.type == 'topup'
+            && getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.status == 'success'
+            && incoming().balanceNgn == getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.amountNgn
+            && incoming().totalFundedNgn == getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.amountNgn
+            && incoming().totalSpentNgn == 0
+          )
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidDataWallet(incoming())
+        && incoming().userId == existing().userId
+        && incoming().updatedAt == request.time
+        && ('lastTransactionId' in incoming())
+        && isValidId(incoming().lastTransactionId)
+        && existsAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId))
+        && getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.userId == userId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['balanceNgn', 'totalFundedNgn', 'totalSpentNgn', 'lastTransactionId', 'updatedAt'])
+        && (
+          (
+            getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.type == 'topup'
+            && getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.status == 'success'
+            && incoming().balanceNgn == existing().balanceNgn + getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.amountNgn
+            && incoming().totalFundedNgn == existing().totalFundedNgn + getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.amountNgn
+            && incoming().totalSpentNgn == existing().totalSpentNgn
+          )
+          ||
+          (
+            getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.type == 'purchase'
+            && getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.paymentMethod == 'wallet'
+            && getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.status in ['success', 'processing']
+            && incoming().balanceNgn == existing().balanceNgn - getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.amountNgn
+            && incoming().balanceNgn >= 0
+            && incoming().totalSpentNgn == existing().totalSpentNgn + getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.amountNgn
+            && incoming().totalFundedNgn == existing().totalFundedNgn
+          )
+        );
+    }
+
+    match /dataTransactions/{transactionId} {
+      allow get: if isSignedIn()
+        && isValidId(transactionId)
+        && resource != null
+        && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(transactionId)
+        && isValidDataTransaction(incoming())
+        && incoming().reference == transactionId
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && (
+          incoming().type != 'topup'
+          || (
+            incoming().paymentMethod == 'paystack'
+            && 'paystackReference' in incoming()
+            && incoming().paystackReference.size() >= 6
+          )
+        );
     }
   }
 }

@@ -18,6 +18,7 @@ import {
   Tv,
   User as UserIcon,
   Users,
+  Wifi,
 } from 'lucide-react';
 import {
   ActiveConversation,
@@ -27,6 +28,8 @@ import {
   ChatMessage,
   ChatThreadSummary,
   CreatorEarningsSummary,
+  DataTransactionItem,
+  DataWalletSummary,
   GroupRoom,
   NotificationItem,
   PayoutRequestItem,
@@ -55,6 +58,8 @@ import {
   resolveChannelInvite,
   revokeChannelVipAccess,
   saveFirestorePostAnalysis,
+  subscribeUserDataTransactions,
+  subscribeUserDataWallet,
   toggleFirestoreChannelFollow,
   toggleFirestoreFollow,
   toggleFirestoreLike,
@@ -74,6 +79,7 @@ import { useWebNotifications } from './lib/useWebNotifications';
 import { useBackHandler } from './lib/backNavigation';
 import { Avatar } from './components/Avatar';
 import { AuthPage } from './components/AuthPage';
+import { BuyDataModal } from './components/BuyDataModal';
 import { CreatePostModal } from './components/CreatePostModal';
 import { CreateRoomModal, RoomModalMode } from './components/CreateRoomModal';
 import { SponsoredPostModal } from './components/SponsoredPostModal';
@@ -166,6 +172,8 @@ export default function App() {
     useState<CreatorEarningsSummary | null>(null);
   const [payoutRequests, setPayoutRequests] = useState<PayoutRequestItem[]>([]);
   const [adminPayoutRequests, setAdminPayoutRequests] = useState<PayoutRequestItem[]>([]);
+  const [dataWallet, setDataWallet] = useState<DataWalletSummary | null>(null);
+  const [dataTransactions, setDataTransactions] = useState<DataTransactionItem[]>([]);
   const [followedChannelIds, setFollowedChannelIds] = useState<Set<string>>(
     new Set(),
   );
@@ -191,6 +199,7 @@ export default function App() {
     useState<ActiveConversation>({ kind: 'deep_think' });
   const [mobileThreadOpen, setMobileThreadOpen] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
+  const [buyDataModalOpen, setBuyDataModalOpen] = useState(false);
   const [composerMediaPick, setComposerMediaPick] = useState<
     'image' | 'video' | null
   >(null);
@@ -406,6 +415,8 @@ export default function App() {
       setNotifSyncTick(0);
       setCreatorEarnings(null);
       setPayoutRequests([]);
+      setDataWallet(null);
+      setDataTransactions([]);
       return;
     }
     const uid = authUser.uid;
@@ -896,6 +907,12 @@ export default function App() {
       setAdminPayoutRequests([]);
     }
 
+    const unsubDataWallet = subscribeUserDataWallet(uid, setDataWallet);
+    const unsubDataTransactions = subscribeUserDataTransactions(
+      uid,
+      setDataTransactions,
+    );
+
     return () => {
       unsubUsers();
       unsubFollowing();
@@ -911,6 +928,8 @@ export default function App() {
       unsubCreatorEarnings();
       unsubPayoutRequests();
       if (unsubAdminPayouts) unsubAdminPayouts();
+      unsubDataWallet();
+      unsubDataTransactions();
     };
   }, [authUser, isEmailVerified, isOwnerAdmin]);
 
@@ -1642,19 +1661,33 @@ export default function App() {
     <div className="min-h-screen bg-white lg:bg-slate-50 dark:bg-slate-900 lg:dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       {/* WhatsApp-Style Mobile Compact Sticky Top Bar (hidden inside active chat thread for full-screen chat) */}
       {!isMobileChatThread && (
-        <header className="lg:hidden sticky top-0 z-30 h-13 px-4 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+        <header className="lg:hidden sticky top-0 z-30 h-13 px-3 sm:px-4 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => {
               setMobileThreadOpen(false);
               setTab('chat');
             }}
-            className="font-display text-xl font-bold tracking-tight text-emerald-700 dark:text-emerald-400 whitespace-nowrap shrink-0"
+            className="font-display text-base sm:text-xl font-bold tracking-tight text-emerald-700 dark:text-emerald-400 whitespace-nowrap truncate min-w-0"
           >
             {t.appName}
           </button>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setBuyDataModalOpen(true)}
+              aria-label={t.buyDataNavBtn}
+              className={`min-h-[34px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-full text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors border ${
+                buyDataModalOpen
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70 hover:bg-emerald-100 dark:hover:bg-emerald-900/50'
+              }`}
+            >
+              <Wifi className="w-3.5 h-3.5" />
+              <span>{t.buyDataNavBtn}</span>
+            </button>
+
             <button
               type="button"
               onClick={() => {
@@ -1663,7 +1696,7 @@ export default function App() {
                 setTab('updates');
               }}
               aria-label={t.youtubeVideosSubTab}
-              className={`min-h-[38px] px-3 rounded-full text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors border ${
+              className={`min-h-[34px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-full text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors border ${
                 tab === 'updates' && updatesSubTab === 'youtube'
                   ? 'bg-rose-600 text-white border-rose-600'
                   : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800/70 hover:bg-rose-100 dark:hover:bg-rose-900/50'
@@ -1677,10 +1710,10 @@ export default function App() {
               type="button"
               onClick={() => setComposerOpen(true)}
               aria-label={t.newPost}
-              className="min-h-[38px] px-3 rounded-full bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="min-h-[34px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-full bg-emerald-600 text-white text-[11px] sm:text-xs font-semibold hover:bg-emerald-700 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4" />
-              <span>{t.newPost}</span>
+              <span className="hidden min-[410px]:inline">{t.newPost}</span>
             </button>
           </div>
         </header>
@@ -1764,6 +1797,19 @@ export default function App() {
             >
               <Tv className="w-4 h-4" />
               <span>{t.youtubeVideosSubTab}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setBuyDataModalOpen(true)}
+              className={`mt-2 w-full min-h-[42px] px-4 rounded-xl text-sm font-semibold transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap border ${
+                buyDataModalOpen
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/50'
+              }`}
+            >
+              <Wifi className="w-4 h-4" />
+              <span>{t.buyDataNavBtn}</span>
             </button>
 
             <div className="mt-4">
@@ -2211,6 +2257,19 @@ export default function App() {
             userId,
           });
         }}
+        onToast={(msg) => setToast(msg)}
+      />
+
+      {/* Buy Mobile Data (SMEPlug) Modal */}
+      <BuyDataModal
+        isOpen={buyDataModalOpen}
+        userId={currentUser.id}
+        userEmail={authUser?.email || ''}
+        isAdmin={isOwnerAdmin}
+        wallet={dataWallet}
+        transactions={dataTransactions}
+        t={t}
+        onClose={() => setBuyDataModalOpen(false)}
         onToast={(msg) => setToast(msg)}
       />
 

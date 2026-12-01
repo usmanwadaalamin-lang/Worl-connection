@@ -302,3 +302,78 @@ export interface AppSettings {
   darkMode: boolean;
   language: 'ha' | 'en';
 }
+
+export interface SmePlugNetworkItem {
+  id: string;
+  name: string;
+}
+
+export interface SmePlugDataPlanItem {
+  planId: string;
+  networkId: string;
+  networkName: string;
+  planType: string;
+  dataSize: string;
+  name: string;
+  priceNgn: number;
+  wholesalePriceNgn?: number;
+  profitNgn?: number;
+  validity: string;
+}
+
+export interface SmePlugCatalogResponse {
+  configured: boolean;
+  source: 'smeplug' | 'fallback';
+  warning?: string;
+  networks: SmePlugNetworkItem[];
+  plans: SmePlugDataPlanItem[];
+}
+
+export interface BuyDataReceiptResponse {
+  ok: boolean;
+  reference: string;
+  providerReference: string;
+  status: 'success' | 'processing' | 'failed';
+  providerStatus: string;
+  networkId: string;
+  networkName: string;
+  planId: string;
+  planName: string;
+  validity: string;
+  phone: string;
+  amountNgn: number;
+  message: string;
+  createdAt: string;
+}
+
+export interface DataWalletSummary {
+  userId: string;
+  balanceNgn: number;
+  totalFundedNgn: number;
+  totalSpentNgn: number;
+  lastTransactionId?: string;
+  updatedAt: string;
+  updatedAtMs: number;
+}
+
+export interface DataTransactionItem {
+  id: string;
+  reference: string;
+  userId: string;
+  type: 'purchase' | 'topup';
+  networkId?: string;
+  networkName?: string;
+  planId?: string;
+  planName?: string;
+  validity?: string;
+  phone?: string;
+  amountNgn: number;
+  paymentMethod: 'wallet' | 'paystack' | 'smeplug_direct';
+  paystackReference?: string;
+  providerReference?: string;
+  status: 'success' | 'processing' | 'failed';
+  note?: string;
+  createdAt: string;
+  createdAtMs: number;
+}
+
