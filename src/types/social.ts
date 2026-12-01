@@ -331,6 +331,7 @@ export interface SmePlugCatalogResponse {
 
 export interface BuyDataReceiptResponse {
   ok: boolean;
+  kind?: 'data' | 'airtime';
   reference: string;
   providerReference: string;
   status: 'success' | 'processing' | 'failed';

@@ -10,6 +10,7 @@ import {
   increment,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -2888,7 +2889,183 @@ export async function recordDataPurchaseTransaction(params: {
 
     await batch.commit();
   } catch (error) {
+    if (
+      error instanceof Error &&
+      /wallet balance|sufficient balance/i.test(error.message)
+    ) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function debitDataWalletForPurchase(params: {
+  userId: string;
+  reference: string;
+  networkId: string;
+  networkName: string;
+  planId: string;
+  planName: string;
+  validity: string;
+  phone: string;
+  amountNgn: number;
+  note?: string;
+}): Promise<string> {
+  const safeAmount = Math.max(1, Math.round(params.amountNgn));
+  const cleanRef = params.reference
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 128);
+  const txId =
+    cleanRef.length >= 4
+      ? cleanRef
+      : `WC_VTU_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+  const txRef = doc(db, 'dataTransactions', txId);
+  const walletRef = doc(db, 'dataWallets', params.userId);
+  const path = `dataWallets/${params.userId}`;
+
+  try {
+    await runTransaction(db, async (transaction) => {
+      const walletSnap = await transaction.get(walletRef);
+      if (!walletSnap.exists()) {
+        throw new Error('Your wallet balance is ₦0. Please fund your wallet first.');
+      }
+      const prev = walletSnap.data();
+      const prevBalance = Math.max(0, Math.round(Number(prev.balanceNgn ?? 0)));
+      const prevFunded = Math.max(0, Math.round(Number(prev.totalFundedNgn ?? 0)));
+      const prevSpent = Math.max(0, Math.round(Number(prev.totalSpentNgn ?? 0)));
+
+      if (prevBalance < safeAmount) {
+        throw new Error(
+          `Insufficient wallet balance (₦${prevBalance.toLocaleString('en-NG')} available, ₦${safeAmount.toLocaleString('en-NG')} required).`,
+        );
+      }
+
+      const txDoc: Record<string, unknown> = {
+        reference: txId,
+        userId: params.userId,
+        type: 'purchase',
+        networkId: params.networkId.slice(0, 20),
+        networkName: params.networkName.slice(0, 40),
+        planId: params.planId.slice(0, 64),
+        planName: params.planName.slice(0, 100),
+        validity: params.validity.slice(0, 60),
+        phone: params.phone.slice(0, 20),
+        amountNgn: safeAmount,
+        paymentMethod: 'wallet',
+        status: 'processing',
+        note: (params.note || 'Wallet debited; processing delivery').slice(0, 240),
+        createdAt: serverTimestamp(),
+      };
+
+      transaction.set(txRef, txDoc);
+      transaction.update(walletRef, {
+        balanceNgn: prevBalance - safeAmount,
+        totalFundedNgn: prevFunded,
+        totalSpentNgn: prevSpent + safeAmount,
+        lastTransactionId: txId,
+        updatedAt: serverTimestamp(),
+      });
+    });
+
+    return txId;
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      /wallet balance|insufficient wallet/i.test(error.message)
+    ) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function finalizeDataPurchaseTransaction(params: {
+  reference: string;
+  providerReference?: string;
+  note?: string;
+}): Promise<void> {
+  const cleanRef = params.reference
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 128);
+  if (cleanRef.length < 4) return;
+  const txRef = doc(db, 'dataTransactions', cleanRef);
+  try {
+    const updatePayload: Record<string, unknown> = {
+      status: 'success',
+    };
+    if (params.providerReference?.trim()) {
+      updatePayload.providerReference = params.providerReference
+        .trim()
+        .slice(0, 128);
+    }
+    if (params.note?.trim()) {
+      updatePayload.note = params.note.trim().slice(0, 240);
+    }
+    await updateDoc(txRef, updatePayload);
+  } catch {
+    // Non-blocking: wallet balance was already deducted atomically
+  }
+}
+
+export async function refundFailedDataPurchase(params: {
+  userId: string;
+  reference: string;
+  reason?: string;
+}): Promise<boolean> {
+  const cleanRef = params.reference
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 128);
+  if (cleanRef.length < 4) return false;
+
+  const txRef = doc(db, 'dataTransactions', cleanRef);
+  const walletRef = doc(db, 'dataWallets', params.userId);
+  const cleanReason = (
+    params.reason?.trim() || 'Provider failed — amount automatically refunded to wallet'
+  ).slice(0, 240);
+
+  try {
+    let refunded = false;
+    await runTransaction(db, async (transaction) => {
+      const txSnap = await transaction.get(txRef);
+      const walletSnap = await transaction.get(walletRef);
+      if (!txSnap.exists() || !walletSnap.exists()) return;
+
+      const txData = txSnap.data();
+      if (
+        txData.userId !== params.userId ||
+        txData.type !== 'purchase' ||
+        txData.paymentMethod !== 'wallet' ||
+        txData.status !== 'processing'
+      ) {
+        return;
+      }
+
+      const refundAmount = Math.max(1, Math.round(Number(txData.amountNgn ?? 0)));
+      const prev = walletSnap.data();
+      const prevBalance = Math.max(0, Math.round(Number(prev.balanceNgn ?? 0)));
+      const prevFunded = Math.max(0, Math.round(Number(prev.totalFundedNgn ?? 0)));
+      const prevSpent = Math.max(0, Math.round(Number(prev.totalSpentNgn ?? 0)));
+
+      transaction.update(txRef, {
+        status: 'failed',
+        note: cleanReason,
+      });
+      transaction.update(walletRef, {
+        balanceNgn: prevBalance + refundAmount,
+        totalFundedNgn: prevFunded,
+        totalSpentNgn: Math.max(0, prevSpent - refundAmount),
+        lastTransactionId: cleanRef,
+        updatedAt: serverTimestamp(),
+      });
+      refunded = true;
+    });
+    return refunded;
+  } catch {
+    return false;
   }
 }
 

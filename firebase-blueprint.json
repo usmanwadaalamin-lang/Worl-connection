@@ -1732,11 +1732,11 @@
     },
     "/dataWallets/{userId}": {
       "schema": { "$ref": "#/entities/DataWalletDoc" },
-      "description": "Per-user NGN data purchase wallet balance."
+      "description": "Per-user NGN VTU wallet balance for mobile data and airtime purchases."
     },
     "/dataTransactions/{transactionId}": {
       "schema": { "$ref": "#/entities/DataTransactionDoc" },
-      "description": "Verified data bundle purchase receipts and wallet top-up logs."
+      "description": "Verified mobile data/airtime purchase receipts and wallet top-up logs."
     }
   }
 }

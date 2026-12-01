@@ -2972,6 +2972,7 @@ export async function handleBuyData(
     return;
   }
 
+  const purchaseKind = body.kind === 'airtime' ? 'airtime' : 'data';
   const networkId =
     typeof body.networkId === 'string' || typeof body.networkId === 'number'
       ? String(body.networkId).trim()
@@ -2980,6 +2981,9 @@ export async function handleBuyData(
     typeof body.planId === 'string' || typeof body.planId === 'number'
       ? String(body.planId).trim()
       : '';
+  const airtimeAmountNgn = Math.round(
+    Number(body.amountNgn ?? body.amount ?? 0),
+  );
   const phone =
     typeof body.phone === 'string'
       ? body.phone.replace(/\D/g, '').trim()
@@ -2992,14 +2996,10 @@ export async function handleBuyData(
     typeof body.customerReference === 'string' &&
     PAYSTACK_REF_RE.test(body.customerReference.trim())
       ? body.customerReference.trim()
-      : `WC_DATA_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      : `WC_${purchaseKind === 'airtime' ? 'AIRTIME' : 'DATA'}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
   if (!networkId || !DATA_PLAN_ID_RE.test(networkId)) {
     sendJson(res, 400, { error: 'Please select a valid mobile network.' });
-    return;
-  }
-  if (!planId || !DATA_PLAN_ID_RE.test(planId)) {
-    sendJson(res, 400, { error: 'Please select a valid data plan.' });
     return;
   }
   if (!NIGERIAN_PHONE_RE.test(phone)) {
@@ -3011,24 +3011,55 @@ export async function handleBuyData(
   }
 
   let selectedPlan: SmePlugDataPlanItem | undefined;
-  try {
-    const catalog = await fetchLiveSmePlugCatalog(apiKey, false);
-    selectedPlan = catalog.plans.find(
-      (p) => p.planId === planId && p.networkId === networkId,
-    );
-  } catch {
-    selectedPlan = DEFAULT_SMEPLUG_PLANS.find(
-      (p) => p.planId === planId && p.networkId === networkId,
-    );
+  let resolvedNetworkName =
+    DEFAULT_SMEPLUG_NETWORKS.find((n) => n.id === networkId)?.name ||
+    `Network ${networkId}`;
+
+  if (purchaseKind === 'airtime') {
+    if (
+      !Number.isFinite(airtimeAmountNgn) ||
+      airtimeAmountNgn < 50 ||
+      airtimeAmountNgn > 50000
+    ) {
+      sendJson(res, 400, {
+        error: 'Enter an airtime amount between ₦50 and ₦50,000.',
+      });
+      return;
+    }
+    try {
+      const catalog = await fetchLiveSmePlugCatalog(apiKey, false);
+      const foundNet = catalog.networks.find((n) => n.id === networkId);
+      if (foundNet?.name) resolvedNetworkName = foundNet.name;
+    } catch {
+      // Fallback already populated from DEFAULT_SMEPLUG_NETWORKS
+    }
+  } else {
+    if (!planId || !DATA_PLAN_ID_RE.test(planId)) {
+      sendJson(res, 400, { error: 'Please select a valid data plan.' });
+      return;
+    }
+    try {
+      const catalog = await fetchLiveSmePlugCatalog(apiKey, false);
+      selectedPlan = catalog.plans.find(
+        (p) => p.planId === planId && p.networkId === networkId,
+      );
+    } catch {
+      selectedPlan = DEFAULT_SMEPLUG_PLANS.find(
+        (p) => p.planId === planId && p.networkId === networkId,
+      );
+    }
+
+    if (!selectedPlan) {
+      sendJson(res, 400, {
+        error:
+          'Selected data plan is unavailable or outdated. Please refresh plans and select again.',
+      });
+      return;
+    }
   }
 
-  if (!selectedPlan) {
-    sendJson(res, 400, {
-      error:
-        'Selected data plan is unavailable or outdated. Please refresh plans and select again.',
-    });
-    return;
-  }
+  const requiredPriceNgn =
+    purchaseKind === 'airtime' ? airtimeAmountNgn : selectedPlan!.priceNgn;
 
   // If paid directly via Paystack checkout, verify Paystack payment server-side first
   if (paystackReference) {
@@ -3069,18 +3100,18 @@ export async function handleBuyData(
         !verifyPayload.status ||
         txStatus !== 'success' ||
         txCurrency !== 'NGN' ||
-        txAmountKobo < selectedPlan.priceNgn * 100
+        txAmountKobo < requiredPriceNgn * 100
       ) {
         sendJson(res, 400, {
           error:
             verifyPayload.message ||
-            'Paystack payment could not be verified for this data plan.',
+            `Paystack payment could not be verified for this ${purchaseKind === 'airtime' ? 'airtime' : 'data plan'}.`,
         });
         return;
       }
     } catch {
       sendJson(res, 500, {
-        error: 'Unable to verify Paystack payment before purchasing data.',
+        error: `Unable to verify Paystack payment before purchasing ${purchaseKind === 'airtime' ? 'airtime' : 'data'}.`,
       });
       return;
     }
@@ -3091,24 +3122,36 @@ export async function handleBuyData(
     : networkId;
   const normalizedPlanId = /^\d+$/.test(planId) ? Number(planId) : planId;
 
-  try {
-    const purchaseRes = await fetch(
-      'https://smeplug.ng/api/v1/data/purchase',
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
+  const smePlugUrl =
+    purchaseKind === 'airtime'
+      ? 'https://smeplug.ng/api/v1/airtime/purchase'
+      : 'https://smeplug.ng/api/v1/data/purchase';
+
+  const smePlugPayload =
+    purchaseKind === 'airtime'
+      ? {
+          network_id: normalizedNetworkId,
+          phone_number: phone,
+          amount: airtimeAmountNgn,
+          customer_reference: rawCustomerRef,
+        }
+      : {
           network_id: normalizedNetworkId,
           plan_id: normalizedPlanId,
           phone,
           customer_reference: rawCustomerRef,
-        }),
-        signal: AbortSignal.timeout(20000),
+        };
+
+  try {
+    const purchaseRes = await fetch(smePlugUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
       },
-    );
+      body: JSON.stringify(smePlugPayload),
+      signal: AbortSignal.timeout(20000),
+    });
 
     const purchasePayload = (await purchaseRes.json().catch(() => ({}))) as {
       status?: boolean;
@@ -3126,7 +3169,7 @@ export async function handleBuyData(
           purchasePayload.data.msg.trim()) ||
         (typeof purchasePayload.message === 'string' &&
           purchasePayload.message.trim()) ||
-        'SMEPlug could not process this data purchase.';
+        `SMEPlug could not process this ${purchaseKind === 'airtime' ? 'airtime' : 'data'} purchase.`;
       sendJson(res, 400, { error: upstreamMsg });
       return;
     }
@@ -3144,23 +3187,48 @@ export async function handleBuyData(
         ? 'processing'
         : 'success';
 
+    if (purchaseKind === 'airtime') {
+      sendJson(res, 200, {
+        ok: true,
+        kind: 'airtime',
+        reference: rawCustomerRef,
+        providerReference: providerRef || rawCustomerRef,
+        status: txStatus,
+        providerStatus: purchasePayload.data?.current_status || 'success',
+        networkId,
+        networkName: resolvedNetworkName,
+        planId: 'airtime',
+        planName: `${resolvedNetworkName} ₦${airtimeAmountNgn.toLocaleString('en-NG')} Airtime`,
+        validity: 'Instant Airtime',
+        phone,
+        amountNgn: airtimeAmountNgn,
+        message:
+          purchasePayload.data?.msg ||
+          purchasePayload.message ||
+          `₦${airtimeAmountNgn.toLocaleString('en-NG')} ${resolvedNetworkName} airtime sent to ${phone}.`,
+        createdAt: new Date().toISOString(),
+      });
+      return;
+    }
+
     sendJson(res, 200, {
       ok: true,
+      kind: 'data',
       reference: rawCustomerRef,
       providerReference: providerRef || rawCustomerRef,
       status: txStatus,
       providerStatus: purchasePayload.data?.current_status || 'success',
-      networkId: selectedPlan.networkId,
-      networkName: selectedPlan.networkName,
-      planId: selectedPlan.planId,
-      planName: selectedPlan.name,
-      validity: selectedPlan.validity,
+      networkId: selectedPlan!.networkId,
+      networkName: selectedPlan!.networkName,
+      planId: selectedPlan!.planId,
+      planName: selectedPlan!.name,
+      validity: selectedPlan!.validity,
       phone,
-      amountNgn: selectedPlan.priceNgn,
+      amountNgn: selectedPlan!.priceNgn,
       message:
         purchasePayload.data?.msg ||
         purchasePayload.message ||
-        `${selectedPlan.dataSize} ${selectedPlan.networkName} data sent to ${phone}.`,
+        `${selectedPlan!.dataSize} ${selectedPlan!.networkName} data sent to ${phone}.`,
       createdAt: new Date().toISOString(),
     });
   } catch (err) {
@@ -3168,7 +3236,7 @@ export async function handleBuyData(
       error:
         err instanceof Error && err.message.trim()
           ? err.message.trim()
-          : 'Unable to reach SMEPlug data servers right now.',
+          : `Unable to reach SMEPlug ${purchaseKind === 'airtime' ? 'airtime' : 'data'} servers right now.`,
     });
   }
 }

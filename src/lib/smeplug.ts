@@ -50,15 +50,17 @@ export async function fetchSmePlugCatalog(
 }
 
 export async function purchaseSmePlugData(params: {
+  kind?: 'data' | 'airtime';
   networkId: string;
-  planId: string;
+  planId?: string;
+  amountNgn?: number;
   phone: string;
   customerReference?: string;
   paystackReference?: string;
 }): Promise<BuyDataReceiptResponse> {
   const currentUser = auth.currentUser;
   if (!currentUser) {
-    throw new Error('Please sign in to buy mobile data.');
+    throw new Error('Please sign in to continue.');
   }
   const idToken = await currentUser.getIdToken();
   const cleanPhone = normalizeNigerianPhone(params.phone);
@@ -75,8 +77,10 @@ export async function purchaseSmePlugData(params: {
       Authorization: `Bearer ${idToken}`,
     },
     body: JSON.stringify({
+      kind: params.kind === 'airtime' ? 'airtime' : 'data',
       networkId: params.networkId,
       planId: params.planId,
+      amountNgn: params.amountNgn,
       phone: cleanPhone,
       customerReference: params.customerReference,
       paystackReference: params.paystackReference,
@@ -91,9 +95,27 @@ export async function purchaseSmePlugData(params: {
     throw new Error(
       typeof payload.error === 'string' && payload.error.trim()
         ? payload.error.trim()
-        : 'Data purchase could not be completed. Please try again.',
+        : 'Purchase could not be completed. Please try again.',
     );
   }
 
   return payload as BuyDataReceiptResponse;
+}
+
+export async function purchaseSmePlugAirtime(params: {
+  networkId: string;
+  amountNgn: number;
+  phone: string;
+  customerReference?: string;
+  paystackReference?: string;
+}): Promise<BuyDataReceiptResponse> {
+  return purchaseSmePlugData({
+    kind: 'airtime',
+    networkId: params.networkId,
+    planId: 'airtime',
+    amountNgn: Math.round(params.amountNgn),
+    phone: params.phone,
+    customerReference: params.customerReference,
+    paystackReference: params.paystackReference,
+  });
 }

@@ -28,6 +28,7 @@ import {
   fetchSmePlugCatalog,
   isValidNigerianPhone,
   normalizeNigerianPhone,
+  purchaseSmePlugAirtime,
   purchaseSmePlugData,
 } from '../lib/smeplug';
 import {
@@ -36,8 +37,11 @@ import {
   verifyPaystackPaymentOnServer,
 } from '../lib/paystack';
 import {
+  debitDataWalletForPurchase,
+  finalizeDataPurchaseTransaction,
   recordDataPurchaseTransaction,
   recordDataWalletTopup,
+  refundFailedDataPurchase,
 } from '../lib/firestoreSocial';
 
 interface BuyDataModalProps {
@@ -53,6 +57,7 @@ interface BuyDataModalProps {
 }
 
 const TOPUP_PRESETS = [100, 200, 500, 1000, 2000, 5000];
+const AIRTIME_PRESETS = [100, 200, 500, 1000, 2000];
 
 function getNetworkAccent(name: string): {
   activeClass: string;
@@ -101,6 +106,7 @@ export function BuyDataModal({
   useBackHandler(isOpen, onClose);
 
   const [activeTab, setActiveTab] = useState<'buy' | 'history'>('buy');
+  const [serviceType, setServiceType] = useState<'data' | 'airtime'>('data');
   const [networks, setNetworks] = useState<SmePlugNetworkItem[]>([]);
   const [plans, setPlans] = useState<SmePlugDataPlanItem[]>([]);
   const [catalogConfigured, setCatalogConfigured] = useState(true);
@@ -110,6 +116,7 @@ export function BuyDataModal({
   const [selectedNetworkId, setSelectedNetworkId] = useState('');
   const [selectedPlanType, setSelectedPlanType] = useState('ALL');
   const [selectedPlanId, setSelectedPlanId] = useState('');
+  const [airtimeAmountText, setAirtimeAmountText] = useState('100');
   const [phone, setPhone] = useState('');
   const [useAdminDirect, setUseAdminDirect] = useState(false);
 
@@ -240,14 +247,36 @@ export function BuyDataModal({
     [filteredPlans, networkPlans, selectedPlanId],
   );
 
+  const selectedNetwork = useMemo(
+    () => networks.find((n) => n.id === selectedNetworkId) ?? null,
+    [networks, selectedNetworkId],
+  );
+
+  const airtimeAmountNgn = useMemo(() => {
+    const parsed = Math.round(Number(airtimeAmountText.replace(/[^\d]/g, '')));
+    return Number.isFinite(parsed) ? parsed : 0;
+  }, [airtimeAmountText]);
+
+  const airtimeValid = airtimeAmountNgn >= 50 && airtimeAmountNgn <= 50000;
+  const activePurchaseAmountNgn =
+    serviceType === 'airtime'
+      ? airtimeAmountNgn
+      : (selectedPlan?.priceNgn ?? 0);
+
   const normalizedPhone = normalizeNigerianPhone(phone);
   const phoneValid = isValidNigerianPhone(normalizedPhone);
-  const hasSufficientWallet = selectedPlan
-    ? walletBalance >= selectedPlan.priceNgn
-    : false;
-  const canPayDirectWithPaystack = selectedPlan
-    ? selectedPlan.priceNgn >= 100
-    : false;
+  const hasSufficientWallet =
+    serviceType === 'airtime'
+      ? airtimeValid && walletBalance >= airtimeAmountNgn
+      : selectedPlan
+        ? walletBalance >= selectedPlan.priceNgn
+        : false;
+  const canPayDirectWithPaystack =
+    serviceType === 'airtime'
+      ? airtimeValid && airtimeAmountNgn >= 100
+      : selectedPlan
+        ? selectedPlan.priceNgn >= 100
+        : false;
 
   const handleCopyReference = async (value: string) => {
     try {
@@ -372,25 +401,69 @@ export function BuyDataModal({
 
   const handleBuyData = async (mode: 'wallet' | 'paystack' | 'smeplug_direct') => {
     setErrorMsg('');
-    if (!selectedPlan) {
-      setErrorMsg('Please select a mobile data plan.');
+    if (!selectedNetworkId) {
+      setErrorMsg('Please select a mobile network.');
       return;
     }
     if (!phoneValid) {
       setErrorMsg(t.phoneInvalidErr);
       return;
     }
-    if (mode === 'wallet' && walletBalance < selectedPlan.priceNgn) {
-      setErrorMsg(t.insufficientWalletHint);
-      return;
-    }
-    if (mode === 'paystack' && selectedPlan.priceNgn < 100) {
-      setErrorMsg(t.paystackMinAmountHint);
-      return;
+
+    if (serviceType === 'airtime') {
+      if (!airtimeValid) {
+        setErrorMsg('Enter an airtime amount between ₦50 and ₦50,000.');
+        return;
+      }
+      if (mode === 'wallet' && walletBalance < airtimeAmountNgn) {
+        setErrorMsg(t.insufficientWalletHint);
+        return;
+      }
+      if (mode === 'paystack' && airtimeAmountNgn < 100) {
+        setErrorMsg(t.paystackMinAmountHint);
+        return;
+      }
+    } else {
+      if (!selectedPlan) {
+        setErrorMsg('Please select a mobile data plan.');
+        return;
+      }
+      if (mode === 'wallet' && walletBalance < selectedPlan.priceNgn) {
+        setErrorMsg(t.insufficientWalletHint);
+        return;
+      }
+      if (mode === 'paystack' && selectedPlan.priceNgn < 100) {
+        setErrorMsg(t.paystackMinAmountHint);
+        return;
+      }
     }
 
     setSubmitting(true);
     let paystackReference: string | undefined;
+    let debitedWalletTxId = '';
+
+    const purchaseNetworkId =
+      serviceType === 'airtime'
+        ? selectedNetworkId
+        : selectedPlan!.networkId;
+    const purchaseNetworkName =
+      serviceType === 'airtime'
+        ? selectedNetwork?.name || `Network ${selectedNetworkId}`
+        : selectedPlan!.networkName;
+    const purchasePlanId =
+      serviceType === 'airtime' ? 'airtime' : selectedPlan!.planId;
+    const purchasePlanName =
+      serviceType === 'airtime'
+        ? `${purchaseNetworkName} ${formatNaira(airtimeAmountNgn)} Airtime`
+        : selectedPlan!.name;
+    const purchaseValidity =
+      serviceType === 'airtime' ? 'Instant Airtime' : selectedPlan!.validity;
+    const purchaseAmountNgn =
+      serviceType === 'airtime' ? airtimeAmountNgn : selectedPlan!.priceNgn;
+
+    const customerReference = `WC_${serviceType === 'airtime' ? 'AIRTIME' : 'DATA'}_${Date.now()}_${Math.random()
+      .toString(36)
+      .slice(2, 7)}`.replace(/[^a-zA-Z0-9_-]/g, '');
 
     try {
       if (mode === 'paystack') {
@@ -399,42 +472,74 @@ export function BuyDataModal({
         }
         paystackReference = await openPaystackCheckout({
           email: effectivePaystackEmail,
-          amountNgn: selectedPlan.priceNgn,
-          channelId: `data_${selectedPlan.networkName.toLowerCase()}`,
-          channelName: `${selectedPlan.networkName} ${selectedPlan.dataSize}`,
+          amountNgn: purchaseAmountNgn,
+          channelId: `${serviceType}_${purchaseNetworkName.toLowerCase()}`,
+          channelName: purchasePlanName,
           billingCycle: 'once',
           userId,
         });
       }
 
-      const customerReference = `WC_DATA_${Date.now()}_${Math.random()
-        .toString(36)
-        .slice(2, 7)}`.replace(/[^a-zA-Z0-9_-]/g, '');
+      // Bank-style debit-first when paying from wallet:
+      // Deduct immediately in Firestore BEFORE calling SMEPlug so balance updates like a bank
+      // and cannot remain un-deducted if network hiccups after delivery.
+      if (mode === 'wallet') {
+        debitedWalletTxId = await debitDataWalletForPurchase({
+          userId,
+          reference: customerReference,
+          networkId: purchaseNetworkId,
+          networkName: purchaseNetworkName,
+          planId: purchasePlanId,
+          planName: purchasePlanName,
+          validity: purchaseValidity,
+          phone: normalizedPhone,
+          amountNgn: purchaseAmountNgn,
+          note: `Debited ${formatNaira(purchaseAmountNgn)} from wallet for ${purchasePlanName}`,
+        });
+      }
 
-      const res = await purchaseSmePlugData({
-        networkId: selectedPlan.networkId,
-        planId: selectedPlan.planId,
-        phone: normalizedPhone,
-        customerReference,
-        paystackReference,
-      });
+      const res =
+        serviceType === 'airtime'
+          ? await purchaseSmePlugAirtime({
+              networkId: purchaseNetworkId,
+              amountNgn: airtimeAmountNgn,
+              phone: normalizedPhone,
+              customerReference: debitedWalletTxId || customerReference,
+              paystackReference,
+            })
+          : await purchaseSmePlugData({
+              kind: 'data',
+              networkId: purchaseNetworkId,
+              planId: selectedPlan!.planId,
+              phone: normalizedPhone,
+              customerReference: debitedWalletTxId || customerReference,
+              paystackReference,
+            });
 
-      await recordDataPurchaseTransaction({
-        userId,
-        reference: res.reference,
-        providerReference: res.providerReference,
-        networkId: res.networkId,
-        networkName: res.networkName,
-        planId: res.planId,
-        planName: res.planName,
-        validity: res.validity,
-        phone: res.phone,
-        amountNgn: res.amountNgn,
-        paymentMethod: mode,
-        paystackReference,
-        status: res.status,
-        note: res.message,
-      });
+      if (mode === 'wallet' && debitedWalletTxId) {
+        await finalizeDataPurchaseTransaction({
+          reference: debitedWalletTxId,
+          providerReference: res.providerReference,
+          note: res.message,
+        });
+      } else {
+        await recordDataPurchaseTransaction({
+          userId,
+          reference: res.reference,
+          providerReference: res.providerReference,
+          networkId: res.networkId,
+          networkName: res.networkName,
+          planId: res.planId,
+          planName: res.planName,
+          validity: res.validity,
+          phone: res.phone,
+          amountNgn: res.amountNgn,
+          paymentMethod: mode,
+          paystackReference,
+          status: res.status,
+          note: res.message,
+        });
+      }
 
       setReceipt(res);
       onToast(res.message);
@@ -442,11 +547,24 @@ export function BuyDataModal({
       if (err instanceof Error && err.message === 'PAYSTACK_CANCELLED') {
         return;
       }
-      setErrorMsg(
+      const rawMessage =
         err instanceof Error && err.message.trim()
           ? err.message.trim()
-          : 'Unable to complete data purchase right now.',
-      );
+          : 'Unable to complete purchase right now.';
+
+      if (mode === 'wallet' && debitedWalletTxId) {
+        const refunded = await refundFailedDataPurchase({
+          userId,
+          reference: debitedWalletTxId,
+          reason: `Reversed (${rawMessage})`,
+        });
+        if (refunded) {
+          setErrorMsg(`${rawMessage} — ${t.walletRefundedNotice}`);
+          return;
+        }
+      }
+
+      setErrorMsg(rawMessage);
     } finally {
       setSubmitting(false);
     }
@@ -687,7 +805,9 @@ export function BuyDataModal({
                   <CheckCircle2 className="w-6 h-6 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   <div>
                     <h3 className="font-display font-bold text-sm text-emerald-900 dark:text-emerald-200">
-                      {t.receiptTitle}
+                      {receipt.kind === 'airtime'
+                        ? t.receiptAirtimeTitle
+                        : t.receiptTitle}
                     </h3>
                     <p className="text-xs text-emerald-700 dark:text-emerald-300/90">
                       {receipt.message}
@@ -780,12 +900,48 @@ export function BuyDataModal({
                   }}
                   className="w-full min-h-[42px] rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition-colors"
                 >
-                  {t.buyAnotherDataBtn}
+                  {receipt.kind === 'airtime'
+                    ? t.buyAnotherAirtimeBtn
+                    : t.buyAnotherDataBtn}
                 </button>
               </div>
             ) : (
               /* Purchase Form */
               <div className="space-y-4">
+                {/* Service Type Switcher: Data vs Airtime (Kati) */}
+                <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setServiceType('data');
+                      setErrorMsg('');
+                    }}
+                    className={`min-h-[38px] px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all ${
+                      serviceType === 'data'
+                        ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <Wifi className="w-3.5 h-3.5" />
+                    <span>{t.serviceTypeData}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setServiceType('airtime');
+                      setErrorMsg('');
+                    }}
+                    className={`min-h-[38px] px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all ${
+                      serviceType === 'airtime'
+                        ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    <span>{t.serviceTypeAirtime}</span>
+                  </button>
+                </div>
+
                 {!catalogConfigured && (
                   <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300">
                     {t.smePlugNotConfiguredNotice}
@@ -873,101 +1029,148 @@ export function BuyDataModal({
                   </div>
                 </div>
 
-                {/* Data Plan Selection */}
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300 shrink-0">
-                      {t.selectPlanLabel}
+                {/* Data Plan Selection OR Airtime Amount Input */}
+                {serviceType === 'airtime' ? (
+                  <div className="space-y-2.5">
+                    <label
+                      htmlFor="smeplug-airtime-amount"
+                      className="block text-xs font-bold text-slate-700 dark:text-slate-300"
+                    >
+                      {t.airtimeAmountLabel}
                     </label>
-                    <div className="flex items-center gap-1 overflow-x-auto">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedPlanType('ALL')}
-                        className={`px-2 py-0.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${
-                          selectedPlanType === 'ALL'
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
-                        }`}
-                      >
-                        All
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedPlanType('1GB+')}
-                        className={`px-2 py-0.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${
-                          selectedPlanType === '1GB+'
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
-                        }`}
-                      >
-                        1GB+
-                      </button>
-                      {availablePlanTypes.map((planType) => (
+                    <div className="flex flex-wrap gap-1.5">
+                      {AIRTIME_PRESETS.map((preset) => (
                         <button
-                          key={planType}
+                          key={preset}
                           type="button"
-                          onClick={() => setSelectedPlanType(planType)}
+                          onClick={() => {
+                            setAirtimeAmountText(String(preset));
+                            setErrorMsg('');
+                          }}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
+                            airtimeAmountNgn === preset
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : 'bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
+                          }`}
+                        >
+                          {formatNaira(preset)}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      id="smeplug-airtime-amount"
+                      type="number"
+                      min={50}
+                      max={50000}
+                      step={50}
+                      value={airtimeAmountText}
+                      onChange={(e) => {
+                        setAirtimeAmountText(e.target.value);
+                        setErrorMsg('');
+                      }}
+                      placeholder="100"
+                      className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-sm font-mono font-semibold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-emerald-500"
+                    />
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {t.airtimeAmountHint}
+                    </p>
+                  </div>
+                ) : (
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300 shrink-0">
+                        {t.selectPlanLabel}
+                      </label>
+                      <div className="flex items-center gap-1 overflow-x-auto">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedPlanType('ALL')}
                           className={`px-2 py-0.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${
-                            selectedPlanType === planType
+                            selectedPlanType === 'ALL'
                               ? 'bg-emerald-600 text-white'
                               : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
                           }`}
                         >
-                          {planType}
+                          All
                         </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {loadingCatalog && plans.length === 0 ? (
-                    <div className="py-8 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                      <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
-                      <span>{t.plansLoadingLabel}</span>
-                    </div>
-                  ) : filteredPlans.length === 0 ? (
-                    <div className="py-6 text-center text-xs text-slate-500 dark:text-slate-400 rounded-xl border border-dashed border-slate-200 dark:border-slate-800">
-                      {t.noPlansForNetwork}
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-0.5">
-                      {filteredPlans.map((plan) => {
-                        const selected = plan.planId === selectedPlan?.planId;
-                        return (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedPlanType('1GB+')}
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${
+                            selectedPlanType === '1GB+'
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                          }`}
+                        >
+                          1GB+
+                        </button>
+                        {availablePlanTypes.map((planType) => (
                           <button
-                            key={`${plan.networkId}_${plan.planId}`}
+                            key={planType}
                             type="button"
-                            onClick={() => {
-                              setSelectedPlanId(plan.planId);
-                              setErrorMsg('');
-                            }}
-                            className={`p-3 rounded-xl border text-left transition-all flex items-center justify-between gap-2 ${
-                              selected
-                                ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-500 ring-1 ring-emerald-500'
-                                : 'bg-white dark:bg-slate-800/60 border-slate-200 dark:border-slate-700/80 hover:border-slate-300 dark:hover:border-slate-600'
+                            onClick={() => setSelectedPlanType(planType)}
+                            className={`px-2 py-0.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${
+                              selectedPlanType === planType
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
                             }`}
                           >
-                            <div className="min-w-0">
-                              <p className="font-display font-bold text-xs sm:text-sm text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug">
-                                {plan.dataSize}
-                              </p>
-                              <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                                {plan.planType} • {plan.validity}
-                                {isAdmin &&
-                                typeof plan.wholesalePriceNgn === 'number' &&
-                                typeof plan.profitNgn === 'number'
-                                  ? ` • +${formatNaira(plan.profitNgn)} profit`
-                                  : ''}
-                              </p>
-                            </div>
-                            <span className="font-display font-bold text-sm text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">
-                              {formatNaira(plan.priceNgn)}
-                            </span>
+                            {planType}
                           </button>
-                        );
-                      })}
+                        ))}
+                      </div>
                     </div>
-                  )}
-                </div>
+
+                    {loadingCatalog && plans.length === 0 ? (
+                      <div className="py-8 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                        <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
+                        <span>{t.plansLoadingLabel}</span>
+                      </div>
+                    ) : filteredPlans.length === 0 ? (
+                      <div className="py-6 text-center text-xs text-slate-500 dark:text-slate-400 rounded-xl border border-dashed border-slate-200 dark:border-slate-800">
+                        {t.noPlansForNetwork}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-0.5">
+                        {filteredPlans.map((plan) => {
+                          const selected = plan.planId === selectedPlan?.planId;
+                          return (
+                            <button
+                              key={`${plan.networkId}_${plan.planId}`}
+                              type="button"
+                              onClick={() => {
+                                setSelectedPlanId(plan.planId);
+                                setErrorMsg('');
+                              }}
+                              className={`p-3 rounded-xl border text-left transition-all flex items-center justify-between gap-2 ${
+                                selected
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-500 ring-1 ring-emerald-500'
+                                  : 'bg-white dark:bg-slate-800/60 border-slate-200 dark:border-slate-700/80 hover:border-slate-300 dark:hover:border-slate-600'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <p className="font-display font-bold text-xs sm:text-sm text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug">
+                                  {plan.dataSize}
+                                </p>
+                                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                  {plan.planType} • {plan.validity}
+                                  {isAdmin &&
+                                  typeof plan.wholesalePriceNgn === 'number' &&
+                                  typeof plan.profitNgn === 'number'
+                                    ? ` • +${formatNaira(plan.profitNgn)} profit`
+                                    : ''}
+                                </p>
+                              </div>
+                              <span className="font-display font-bold text-sm text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">
+                                {formatNaira(plan.priceNgn)}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Admin Merchant Balance Toggle */}
                 {isAdmin && (
@@ -984,7 +1187,7 @@ export function BuyDataModal({
                 )}
 
                 {/* Action Buttons */}
-                {selectedPlan && !useAdminDirect && !hasSufficientWallet && (
+                {activePurchaseAmountNgn > 0 && !useAdminDirect && !hasSufficientWallet && (
                   <p className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/80 rounded-xl px-3 py-2">
                     {canPayDirectWithPaystack
                       ? t.insufficientWalletHint
@@ -996,21 +1199,37 @@ export function BuyDataModal({
                   {useAdminDirect ? (
                     <button
                       type="button"
-                      disabled={submitting || !selectedPlan || !phoneValid}
+                      disabled={
+                        submitting ||
+                        !phoneValid ||
+                        (serviceType === 'airtime' ? !airtimeValid : !selectedPlan)
+                      }
                       onClick={() => void handleBuyData('smeplug_direct')}
                       className="w-full min-h-[44px] px-4 rounded-xl bg-emerald-600 text-white text-sm font-bold hover:bg-emerald-700 disabled:opacity-50 inline-flex items-center justify-center gap-2 transition-colors"
                     >
                       {submitting ? (
                         <>
                           <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>{t.buyingDataLabel}</span>
+                          <span>
+                            {serviceType === 'airtime'
+                              ? t.buyingAirtimeLabel
+                              : t.buyingDataLabel}
+                          </span>
                         </>
                       ) : (
                         <>
-                          <Wifi className="w-4 h-4" />
+                          {serviceType === 'airtime' ? (
+                            <Phone className="w-4 h-4" />
+                          ) : (
+                            <Wifi className="w-4 h-4" />
+                          )}
                           <span>
-                            {t.buyDataSubmitBtn}
-                            {selectedPlan ? ` • ${formatNaira(selectedPlan.priceNgn)}` : ''}
+                            {serviceType === 'airtime'
+                              ? t.serviceTypeAirtime
+                              : t.serviceTypeData}
+                            {activePurchaseAmountNgn > 0
+                              ? ` • ${formatNaira(activePurchaseAmountNgn)}`
+                              : ''}
                           </span>
                         </>
                       )}
@@ -1021,9 +1240,9 @@ export function BuyDataModal({
                         type="button"
                         disabled={
                           submitting ||
-                          !selectedPlan ||
                           !phoneValid ||
-                          !hasSufficientWallet
+                          !hasSufficientWallet ||
+                          (serviceType === 'airtime' ? !airtimeValid : !selectedPlan)
                         }
                         onClick={() => void handleBuyData('wallet')}
                         className="flex-1 min-h-[44px] px-4 rounded-xl bg-emerald-600 text-white text-sm font-bold hover:bg-emerald-700 disabled:opacity-50 inline-flex items-center justify-center gap-2 transition-colors"
@@ -1031,14 +1250,26 @@ export function BuyDataModal({
                         {submitting ? (
                           <>
                             <Loader2 className="w-4 h-4 animate-spin" />
-                            <span>{t.buyingDataLabel}</span>
+                            <span>
+                              {serviceType === 'airtime'
+                                ? t.buyingAirtimeLabel
+                                : t.buyingDataLabel}
+                            </span>
                           </>
                         ) : (
                           <>
-                            <Wifi className="w-4 h-4" />
+                            {serviceType === 'airtime' ? (
+                              <Phone className="w-4 h-4" />
+                            ) : (
+                              <Wifi className="w-4 h-4" />
+                            )}
                             <span>
-                              {t.buyDataSubmitBtn}
-                              {selectedPlan ? ` • ${formatNaira(selectedPlan.priceNgn)}` : ''}
+                              {serviceType === 'airtime'
+                                ? t.buyAirtimeSubmitBtn
+                                : t.buyDataSubmitBtn}
+                              {activePurchaseAmountNgn > 0
+                                ? ` • ${formatNaira(activePurchaseAmountNgn)}`
+                                : ''}
                             </span>
                           </>
                         )}
@@ -1047,12 +1278,16 @@ export function BuyDataModal({
                       {!hasSufficientWallet && canPayDirectWithPaystack && (
                         <button
                           type="button"
-                          disabled={submitting || !selectedPlan || !phoneValid}
+                          disabled={
+                            submitting ||
+                            !phoneValid ||
+                            (serviceType === 'airtime' ? !airtimeValid : !selectedPlan)
+                          }
                           onClick={() => void handleBuyData('paystack')}
                           className="flex-1 min-h-[44px] px-4 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold hover:opacity-90 disabled:opacity-50 inline-flex items-center justify-center gap-1.5 transition-opacity"
                         >
                           <span>
-                            {t.buyWithPaystackBtn} ({formatNaira(selectedPlan!.priceNgn)})
+                            {t.buyWithPaystackBtn} ({formatNaira(activePurchaseAmountNgn)})
                           </span>
                         </button>
                       )}
@@ -1077,6 +1312,13 @@ export function BuyDataModal({
               ) : (
                 transactions.map((tx) => {
                   const isTopup = tx.type === 'topup';
+                  const isFailed = tx.status === 'failed';
+                  const rawLabel = tx.planName || t.txTypePurchase;
+                  const netName = tx.networkName || '';
+                  const purchaseTitle =
+                    netName && !rawLabel.toLowerCase().startsWith(netName.toLowerCase())
+                      ? `${netName} ${rawLabel}`
+                      : rawLabel;
                   return (
                     <div
                       key={tx.id}
@@ -1085,20 +1327,18 @@ export function BuyDataModal({
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-display font-bold text-xs text-slate-900 dark:text-slate-100">
-                            {isTopup
-                              ? t.txTypeTopup
-                              : `${tx.networkName || ''} ${tx.planName || t.txTypePurchase}`.trim()}
+                            {isTopup ? t.txTypeTopup : purchaseTitle}
                           </span>
                           <span
                             className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                              tx.status === 'failed'
+                              isFailed
                                 ? 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
                                 : tx.status === 'processing'
                                   ? 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300'
                                   : 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
                             }`}
                           >
-                            {tx.status}
+                            {isFailed ? 'Reversed' : tx.status}
                           </span>
                         </div>
 
@@ -1108,6 +1348,11 @@ export function BuyDataModal({
                             {tx.validity ? ` • ${tx.validity}` : ''}
                           </p>
                         )}
+                        {isFailed && tx.note && (
+                          <p className="mt-0.5 text-[11px] text-rose-600 dark:text-rose-400">
+                            {tx.note}
+                          </p>
+                        )}
                         <p className="mt-1 text-[11px] font-mono text-slate-400 dark:text-slate-500 truncate">
                           {tx.reference} • {tx.createdAt}
                         </p>
@@ -1115,12 +1360,14 @@ export function BuyDataModal({
 
                       <span
                         className={`font-display font-bold text-sm tabular-nums shrink-0 ${
-                          isTopup
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : 'text-slate-900 dark:text-slate-100'
+                          isFailed
+                            ? 'line-through text-slate-400 dark:text-slate-500'
+                            : isTopup
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-slate-900 dark:text-slate-100'
                         }`}
                       >
-                        {isTopup ? '+' : '-'}
+                        {isTopup ? '+' : isFailed ? '' : '-'}
                         {formatNaira(tx.amountNgn)}
                       </span>
                     </div>

@@ -503,6 +503,15 @@ export interface Translations {
   txHistoryEmptyDesc: string;
   txTypeTopup: string;
   txTypePurchase: string;
+  serviceTypeData: string;
+  serviceTypeAirtime: string;
+  airtimeAmountLabel: string;
+  airtimeAmountHint: string;
+  buyAirtimeSubmitBtn: string;
+  buyingAirtimeLabel: string;
+  receiptAirtimeTitle: string;
+  buyAnotherAirtimeBtn: string;
+  walletRefundedNotice: string;
 }
 
 const HAUSA: Translations = {
@@ -976,10 +985,10 @@ const HAUSA: Translations = {
     'Iyakar neman YouTube API ta cika na dan lokaci — ana amfani da tashoshin RSS kyauta.',
   ytRssModeNotice:
     'Ana nuna sabbin bidiyoyi daga tashoshin RSS kyauta. Hakanan za ka iya liƙa kowane link na YouTube ko Channel ID (UC...).',
-  buyDataNavBtn: 'Sayi Data',
-  buyDataTitle: 'Sayi Data (Nigeria)',
+  buyDataNavBtn: 'Data & Kati',
+  buyDataTitle: 'Sayi Data da Kati (VTU)',
   buyDataSubtitle: 'MTN, Airtel, Glo da 9mobile cikin sauri ta SMEPlug',
-  buyDataTabBuy: 'Sayi Data',
+  buyDataTabBuy: 'Sayi Data / Kati',
   buyDataTabHistory: 'Tarihin Ciniki',
   walletBalanceLabel: 'Kuɗin Wallet ɗinka',
   fundWalletBtn: 'Saka Kuɗi',
@@ -994,29 +1003,38 @@ const HAUSA: Translations = {
   dataPhoneLabel: 'Lambar Waya (Lambobi 11)',
   phoneNumberPlaceholder: 'Misali: 08012345678',
   phoneInvalidErr: 'Shigar da ingantacciyar lambar wayar Najeriya mai lambobi 11 (kamar 08012345678).',
-  buyDataSubmitBtn: 'Sayi Data Yanzu',
-  buyingDataLabel: 'Ana tura data...',
+  buyDataSubmitBtn: 'Sayi Data (Cire a Wallet)',
+  buyingDataLabel: 'Ana cire kuɗi & tura data...',
   buyWithPaystackBtn: 'Biya Kai-Tsaye ta Paystack',
-  adminDirectSmePlugToggle: 'Yi amfani da asusun SMEPlug kai-tsaye (Admin)',
-  insufficientWalletHint: 'Kuɗin wallet bai isa wannan tsari ba. Saka kuɗi a wallet ko biya kai-tsaye ta Paystack.',
-  paystackMinAmountHint: 'Biyan Paystack kai-tsaye yana farawa daga ₦100. Saka ₦100+ a wallet don sayen ƙananan tsare-tsare.',
+  adminDirectSmePlugToggle: 'Yi amfani da asusun SMEPlug kai-tsaye (Admin - ba zai taɓa wallet ba)',
+  insufficientWalletHint: 'Kuɗin wallet bai isa wannan adadi ba. Saka kuɗi a wallet ko biya kai-tsaye ta Paystack.',
+  paystackMinAmountHint: 'Biyan Paystack kai-tsaye yana farawa daga ₦100. Saka ₦100+ a wallet don sayen ƙananan adadi.',
   refreshPlansBtn: 'Sabunta Tsare-tsare',
   plansLoadingLabel: 'Ana loda tsare-tsaren data...',
   noPlansForNetwork: 'Babu tsare-tsaren data a kan wannan layin a yanzu.',
-  smePlugNotConfiguredNotice: 'Ba a sa SMEPLUG_API_KEY a server ba tukuna. Ana nuna tsare-tsaren samfuri; sa maɓallin SMEPlug a server don sayen data na gaske.',
+  smePlugNotConfiguredNotice: 'Ba a sa SMEPLUG_API_KEY a server ba tukuna. Ana nuna tsare-tsaren samfuri; sa maɓallin SMEPlug a server don sayen data da kati na gaske.',
   receiptTitle: 'An Tura Data Cikin Nasara!',
   receiptRefLabel: 'Lambar Shaida (Ref)',
   receiptProviderRefLabel: 'Lambar SMEPlug',
   receiptNetworkLabel: 'Layi',
-  receiptPlanLabel: 'Tsarin Data',
+  receiptPlanLabel: 'Tsari / Kati',
   receiptPhoneLabel: 'Lambar Waya',
   receiptAmountLabel: 'Kuɗi',
   receiptStatusLabel: 'Hali',
   buyAnotherDataBtn: 'Sake Sayen Data',
-  txHistoryEmptyTitle: 'Babu tarihin sayen data tukuna',
-  txHistoryEmptyDesc: 'Duk kuɗin da ka saka a wallet da datar da ka saya za su bayyana a nan.',
+  txHistoryEmptyTitle: 'Babu tarihin saye tukuna',
+  txHistoryEmptyDesc: 'Duk kuɗin da ka saka a wallet da data ko katin da ka saya za su bayyana a nan.',
   txTypeTopup: 'Saka Kuɗi a Wallet',
-  txTypePurchase: 'Sayen Data',
+  txTypePurchase: 'Sayen Data / Kati',
+  serviceTypeData: 'Sayi Data',
+  serviceTypeAirtime: 'Sayi Kati (Airtime)',
+  airtimeAmountLabel: 'Adadin Kati (₦50 - ₦50,000)',
+  airtimeAmountHint: 'Za a cire kuɗin nan take daga wallet ɗinka kamar banki da zarar ka saya.',
+  buyAirtimeSubmitBtn: 'Sayi Kati (Cire a Wallet)',
+  buyingAirtimeLabel: 'Ana cire kuɗi & tura kati...',
+  receiptAirtimeTitle: 'An Tura Kati Cikin Nasara!',
+  buyAnotherAirtimeBtn: 'Sake Sayen Kati',
+  walletRefundedNotice: 'Tura kuɗi bai yiwu ba — an mayar da kuɗinka cikin wallet ɗinka nan take.',
 };
 
 const ENGLISH: Translations = {
@@ -1489,10 +1507,10 @@ const ENGLISH: Translations = {
     'YouTube API daily quota is temporarily reached — showing free, zero-quota RSS channel feeds.',
   ytRssModeNotice:
     'Showing fresh videos from free zero-quota YouTube channel feeds. You can also paste any YouTube link or Channel ID (UC...).',
-  buyDataNavBtn: 'Buy Data',
-  buyDataTitle: 'Buy Mobile Data',
-  buyDataSubtitle: 'Instant MTN, Airtel, Glo & 9mobile bundles via SMEPlug',
-  buyDataTabBuy: 'Buy Data',
+  buyDataNavBtn: 'Data & Airtime',
+  buyDataTitle: 'Buy Data & Airtime',
+  buyDataSubtitle: 'Instant MTN, Airtel, Glo & 9mobile bundles & recharge via SMEPlug',
+  buyDataTabBuy: 'Buy Data / Airtime',
   buyDataTabHistory: 'Transactions',
   walletBalanceLabel: 'Data Wallet Balance',
   fundWalletBtn: 'Fund Wallet',
@@ -1507,12 +1525,12 @@ const ENGLISH: Translations = {
   dataPhoneLabel: 'Recipient Phone Number (11 digits)',
   phoneNumberPlaceholder: 'e.g. 08012345678',
   phoneInvalidErr: 'Enter a valid 11-digit Nigerian phone number (e.g., 08012345678).',
-  buyDataSubmitBtn: 'Buy Data',
-  buyingDataLabel: 'Sending data...',
+  buyDataSubmitBtn: 'Pay from Wallet',
+  buyingDataLabel: 'Debiting wallet & sending data...',
   buyWithPaystackBtn: 'Pay Directly via Paystack',
-  adminDirectSmePlugToggle: 'Use SMEPlug merchant balance directly (Admin)',
-  insufficientWalletHint: 'Your wallet balance is lower than this plan price. Fund your wallet above or pay directly via Paystack.',
-  paystackMinAmountHint: 'Direct Paystack checkout requires ₦100 minimum. Fund your wallet with ₦100+ to buy smaller bundles anytime.',
+  adminDirectSmePlugToggle: 'Use SMEPlug merchant balance directly (Admin — skips user wallet)',
+  insufficientWalletHint: 'Your wallet balance is lower than this amount. Fund your wallet above or pay directly via Paystack.',
+  paystackMinAmountHint: 'Direct Paystack checkout requires ₦100 minimum. Fund your wallet with ₦100+ to buy smaller bundles or ₦50 airtime.',
   refreshPlansBtn: 'Refresh Plans',
   plansLoadingLabel: 'Loading live data plans...',
   noPlansForNetwork: 'No data plans available for this network right now.',
@@ -1521,15 +1539,24 @@ const ENGLISH: Translations = {
   receiptRefLabel: 'Reference',
   receiptProviderRefLabel: 'Provider Ref',
   receiptNetworkLabel: 'Network',
-  receiptPlanLabel: 'Data Plan',
+  receiptPlanLabel: 'Bundle / Airtime',
   receiptPhoneLabel: 'Phone Number',
   receiptAmountLabel: 'Amount',
   receiptStatusLabel: 'Status',
   buyAnotherDataBtn: 'Buy Another Bundle',
-  txHistoryEmptyTitle: 'No data transactions yet',
-  txHistoryEmptyDesc: 'Your wallet deposits and mobile data purchases will appear here.',
+  txHistoryEmptyTitle: 'No VTU transactions yet',
+  txHistoryEmptyDesc: 'Your wallet deposits, data bundles, and airtime purchases will appear here.',
   txTypeTopup: 'Wallet Top-up',
-  txTypePurchase: 'Data Purchase',
+  txTypePurchase: 'Data / Airtime Purchase',
+  serviceTypeData: 'Buy Data',
+  serviceTypeAirtime: 'Buy Airtime',
+  airtimeAmountLabel: 'Airtime Amount (₦50 - ₦50,000)',
+  airtimeAmountHint: 'Deducted immediately from your wallet just like a bank transfer.',
+  buyAirtimeSubmitBtn: 'Buy Airtime from Wallet',
+  buyingAirtimeLabel: 'Debiting wallet & sending airtime...',
+  receiptAirtimeTitle: 'Airtime Purchase Receipt',
+  buyAnotherAirtimeBtn: 'Buy More Airtime',
+  walletRefundedNotice: 'Delivery failed — your wallet has been refunded automatically.',
 };
 
 export function getTranslations(lang: Language): Translations {

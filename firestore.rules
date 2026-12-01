@@ -1702,6 +1702,21 @@ service cloud.firestore {
             && incoming().totalSpentNgn == existing().totalSpentNgn + getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.amountNgn
             && incoming().totalFundedNgn == existing().totalFundedNgn
           )
+          ||
+          (
+            exists(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId))
+            && get(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.userId == userId
+            && get(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.type == 'purchase'
+            && get(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.paymentMethod == 'wallet'
+            && get(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.status == 'processing'
+            && getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.type == 'purchase'
+            && getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.paymentMethod == 'wallet'
+            && getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.status == 'failed'
+            && incoming().balanceNgn == existing().balanceNgn + getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.amountNgn
+            && incoming().totalSpentNgn == existing().totalSpentNgn - getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.amountNgn
+            && incoming().totalSpentNgn >= 0
+            && incoming().totalFundedNgn == existing().totalFundedNgn
+          )
         );
     }
 
@@ -1724,6 +1739,28 @@ service cloud.firestore {
             incoming().paymentMethod == 'paystack'
             && 'paystackReference' in incoming()
             && incoming().paystackReference.size() >= 6
+          )
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(transactionId)
+        && isValidDataTransaction(incoming())
+        && isOwner(existing().userId)
+        && existing().type == 'purchase'
+        && existing().status == 'processing'
+        && incoming().reference == existing().reference
+        && incoming().userId == existing().userId
+        && incoming().type == existing().type
+        && incoming().amountNgn == existing().amountNgn
+        && incoming().paymentMethod == existing().paymentMethod
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'providerReference', 'note'])
+        && (
+          incoming().status in ['success', 'processing']
+          || (
+            incoming().status == 'failed'
+            && existing().paymentMethod == 'wallet'
+            && existsAfter(/databases/$(database)/documents/dataWallets/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/dataWallets/$(request.auth.uid)).data.lastTransactionId == transactionId
           )
         );
     }
