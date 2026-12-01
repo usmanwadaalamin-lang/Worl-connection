@@ -1,6 +1,27 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/buy-data.ts": {
+      "includeFiles": "firebase-applet-config.json"
+    }
+  },
   "rewrites": [
+    {
+      "source": "/api/data-plans",
+      "destination": "/api/buy-data"
+    },
+    {
+      "source": "/api/translate",
+      "destination": "/api/think?op=translate"
+    },
+    {
+      "source": "/api/transcribe",
+      "destination": "/api/think?op=transcribe"
+    },
+    {
+      "source": "/api/summarize-chat",
+      "destination": "/api/think?op=summarize-chat"
+    },
     {
       "source": "/((?!api/|assets/|\\.well-known/|manifest\\.json|sw\\.js|favicon\\.ico|.*\\.(?:png|jpg|jpeg|webp|svg|ico|js|css|json|html|txt|xml|woff2?)).*)",
       "destination": "/index.html"

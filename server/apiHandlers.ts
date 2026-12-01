@@ -1,8 +1,6 @@
 import dns from 'dns/promises';
 import fs from 'fs';
-import { createRequire } from 'module';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import type { IncomingMessage, ServerResponse } from 'http';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
@@ -2413,8 +2411,6 @@ let cachedSmePlugCatalog: {
   fetchedAt: number;
 } | null = null;
 
-const nodeRequire = createRequire(import.meta.url);
-
 function getFirebaseWebApiKey(): string {
   if (cachedFirebaseApiKey !== null) return cachedFirebaseApiKey;
 
@@ -2432,31 +2428,14 @@ function getFirebaseWebApiKey(): string {
     return cachedFirebaseApiKey;
   }
 
-  // Static literal path lets Vercel NFT trace & bundle firebase-applet-config.json into /api/buy-data
-  try {
-    const bundledConfig = nodeRequire('../firebase-applet-config.json') as {
-      apiKey?: unknown;
-    };
-    if (typeof bundledConfig?.apiKey === 'string' && bundledConfig.apiKey.trim()) {
-      cachedFirebaseApiKey = bundledConfig.apiKey.trim();
-      return cachedFirebaseApiKey;
-    }
-  } catch {
-    // Fall back to filesystem lookup below
-  }
-
-  let currentDir = process.cwd();
-  try {
-    currentDir = path.dirname(fileURLToPath(import.meta.url));
-  } catch {
-    currentDir = process.cwd();
-  }
-
   const candidatePaths = [
-    path.resolve(currentDir, '..', 'firebase-applet-config.json'),
     path.resolve(process.cwd(), 'firebase-applet-config.json'),
     path.resolve(process.cwd(), '..', 'firebase-applet-config.json'),
   ];
+  if (typeof __dirname === 'string' && __dirname) {
+    candidatePaths.unshift(path.resolve(__dirname, '..', 'firebase-applet-config.json'));
+  }
+
   for (const cfgPath of candidatePaths) {
     try {
       if (!fs.existsSync(cfgPath)) continue;

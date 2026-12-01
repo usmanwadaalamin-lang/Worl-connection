@@ -227,7 +227,7 @@ export async function translateChatMessage(params: {
   const data = await postChatAiJson<{
     translatedText?: string;
     targetLanguage?: TranslationTarget;
-  }>('/api/translate', params, 45000);
+  }>('/api/think?op=translate', params, 45000);
   if (!data.translatedText) {
     throw new Error('No translation returned. Please try again.');
   }
@@ -241,7 +241,7 @@ export async function transcribeVoiceNote(params: {
   audioData: string;
 }): Promise<{ transcript: string }> {
   const data = await postChatAiJson<{ transcript?: string }>(
-    '/api/transcribe',
+    '/api/think?op=transcribe',
     params,
     48000,
   );
@@ -260,7 +260,7 @@ export async function summarizeChatRoom(params: {
   const data = await postChatAiJson<{
     summary?: string;
     messageCount?: number;
-  }>('/api/summarize-chat', params, 35000);
+  }>('/api/think?op=summarize-chat', params, 35000);
   if (!data.summary) {
     throw new Error('No summary returned.');
   }

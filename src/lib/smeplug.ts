@@ -22,8 +22,8 @@ export async function fetchSmePlugCatalog(
   forceRefresh = false,
 ): Promise<SmePlugCatalogResponse> {
   const endpoint = forceRefresh
-    ? '/api/data-plans?refresh=1'
-    : '/api/data-plans';
+    ? '/api/buy-data?refresh=1'
+    : '/api/buy-data';
   const res = await fetch(endpoint, {
     method: 'GET',
     headers: { 'Content-Type': 'application/json' },

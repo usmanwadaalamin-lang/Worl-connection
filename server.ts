@@ -29,14 +29,25 @@ async function startServer() {
   app.use(express.json({ limit: '2mb' }));
 
   app.post('/api/verify-email-domain', handleVerifyEmailDomain);
-  app.post('/api/think', handleThink);
+  app.post('/api/think', (req, res) => {
+    const op = typeof req.query?.op === 'string' ? req.query.op : '';
+    if (op === 'translate') return handleTranslate(req, res);
+    if (op === 'transcribe') return handleTranscribe(req, res);
+    if (op === 'summarize-chat') return handleSummarizeChat(req, res);
+    return handleThink(req, res);
+  });
   app.post('/api/verify-receipt', handleVerifyReceipt);
   app.all('/api/verify-paystack', handleVerifyPaystack);
   app.get('/api/paystack-subaccount', handlePaystackSubaccount);
   app.post('/api/paystack-subaccount', handlePaystackSubaccount);
   app.post('/api/paystack-payout', handlePaystackPayout);
   app.all('/api/data-plans', handleDataPlans);
-  app.all('/api/buy-data', handleBuyData);
+  app.all('/api/buy-data', (req, res) => {
+    if ((req.method || 'GET').toUpperCase() === 'GET') {
+      return handleDataPlans(req, res);
+    }
+    return handleBuyData(req, res);
+  });
   app.post('/api/translate', handleTranslate);
   app.post('/api/transcribe', handleTranscribe);
   app.post('/api/summarize-chat', handleSummarizeChat);

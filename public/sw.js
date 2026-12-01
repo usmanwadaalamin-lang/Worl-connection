@@ -1,5 +1,5 @@
-const CACHE_NAME = 'world-connection-shell-v2';
-const RUNTIME_CACHE_NAME = 'world-connection-runtime-v2';
+const CACHE_NAME = 'world-connection-shell-v3';
+const RUNTIME_CACHE_NAME = 'world-connection-runtime-v3';
 const FONT_CACHE_NAME = 'world-connection-fonts-v1';
 
 const STATIC_SHELL_ASSETS = [
@@ -198,7 +198,7 @@ self.addEventListener('fetch', (event) => {
 
         if (cachedShell) {
           try {
-            const networkRes = await fetchWithTimeout(request, 2200);
+            const networkRes = await fetchWithTimeout(request, 5000);
             if (networkRes && networkRes.status === 200 && networkRes.type === 'basic') {
               event.waitUntil(
                 shellCache.put('/', networkRes.clone()).catch(() => {}),
