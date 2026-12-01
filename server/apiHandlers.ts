@@ -1,6 +1,8 @@
 import dns from 'dns/promises';
 import fs from 'fs';
+import { createRequire } from 'module';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import type { IncomingMessage, ServerResponse } from 'http';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
@@ -2369,9 +2371,47 @@ let cachedSmePlugCatalog: {
   fetchedAt: number;
 } | null = null;
 
+const nodeRequire = createRequire(import.meta.url);
+
 function getFirebaseWebApiKey(): string {
   if (cachedFirebaseApiKey !== null) return cachedFirebaseApiKey;
+
+  const envApiKey = (
+    process.env.FIREBASE_WEB_API_KEY ||
+    process.env.FIREBASE_API_KEY ||
+    process.env.VITE_FIREBASE_API_KEY ||
+    ''
+  )
+    .trim()
+    .replace(/^['"]+|['"]+$/g, '')
+    .trim();
+  if (envApiKey) {
+    cachedFirebaseApiKey = envApiKey;
+    return cachedFirebaseApiKey;
+  }
+
+  // Static literal path lets Vercel NFT trace & bundle firebase-applet-config.json into /api/buy-data
+  try {
+    const bundledConfig = nodeRequire('../firebase-applet-config.json') as {
+      apiKey?: unknown;
+    };
+    if (typeof bundledConfig?.apiKey === 'string' && bundledConfig.apiKey.trim()) {
+      cachedFirebaseApiKey = bundledConfig.apiKey.trim();
+      return cachedFirebaseApiKey;
+    }
+  } catch {
+    // Fall back to filesystem lookup below
+  }
+
+  let currentDir = process.cwd();
+  try {
+    currentDir = path.dirname(fileURLToPath(import.meta.url));
+  } catch {
+    currentDir = process.cwd();
+  }
+
   const candidatePaths = [
+    path.resolve(currentDir, '..', 'firebase-applet-config.json'),
     path.resolve(process.cwd(), 'firebase-applet-config.json'),
     path.resolve(process.cwd(), '..', 'firebase-applet-config.json'),
   ];
@@ -2399,8 +2439,8 @@ async function verifyFirebaseBearerUser(
   const rawAuth = req.headers.authorization || req.headers.Authorization;
   const headerVal = Array.isArray(rawAuth) ? rawAuth[0] : rawAuth;
   const idToken =
-    typeof headerVal === 'string' && headerVal.startsWith('Bearer ')
-      ? headerVal.slice('Bearer '.length).trim()
+    typeof headerVal === 'string' && /^Bearer\s+/i.test(headerVal)
+      ? headerVal.replace(/^Bearer\s+/i, '').trim()
       : '';
   if (!idToken) {
     throw Object.assign(
@@ -2894,7 +2934,7 @@ export async function handleBuyData(
 
   const { apiKey, error: keyError } = resolveSmePlugApiKey();
   if (!apiKey) {
-    sendJson(res, 503, {
+    sendJson(res, 500, {
       error:
         keyError ||
         'SMEPLUG_API_KEY is not configured on the server yet.',
@@ -3018,7 +3058,7 @@ export async function handleBuyData(
         return;
       }
     } catch {
-      sendJson(res, 502, {
+      sendJson(res, 500, {
         error: 'Unable to verify Paystack payment before purchasing data.',
       });
       return;
@@ -3103,7 +3143,7 @@ export async function handleBuyData(
       createdAt: new Date().toISOString(),
     });
   } catch (err) {
-    sendJson(res, 502, {
+    sendJson(res, 500, {
       error:
         err instanceof Error && err.message.trim()
           ? err.message.trim()

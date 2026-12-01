@@ -115,6 +115,7 @@ export function BuyDataModal({
 
   const [showFundPanel, setShowFundPanel] = useState(false);
   const [topupAmountText, setTopupAmountText] = useState('1000');
+  const [paystackEmailInput, setPaystackEmailInput] = useState('');
   const [fundingWallet, setFundingWallet] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
@@ -123,6 +124,7 @@ export function BuyDataModal({
   const [copiedRef, setCopiedRef] = useState(false);
 
   const walletBalance = wallet?.balanceNgn ?? 0;
+  const effectivePaystackEmail = (userEmail.trim() || paystackEmailInput.trim());
 
   const loadCatalog = useCallback(async (forceRefresh = false) => {
     setLoadingCatalog(true);
@@ -229,8 +231,8 @@ export function BuyDataModal({
       setErrorMsg('Minimum Paystack wallet deposit is ₦100.');
       return;
     }
-    if (!userEmail.trim()) {
-      setErrorMsg('A verified account email is required to fund wallet via Paystack.');
+    if (!effectivePaystackEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(effectivePaystackEmail)) {
+      setErrorMsg('Please enter a valid email address for your Paystack receipt.');
       return;
     }
 
@@ -238,7 +240,7 @@ export function BuyDataModal({
     setFundingWallet(true);
     try {
       const ref = await openPaystackCheckout({
-        email: userEmail.trim(),
+        email: effectivePaystackEmail,
         amountNgn,
         channelId: 'data_wallet_topup',
         channelName: 'World Connection Data Wallet',
@@ -299,11 +301,11 @@ export function BuyDataModal({
 
     try {
       if (mode === 'paystack') {
-        if (!userEmail.trim()) {
-          throw new Error('A verified account email is required for Paystack checkout.');
+        if (!effectivePaystackEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(effectivePaystackEmail)) {
+          throw new Error('Please enter a valid email address for Paystack checkout.');
         }
         paystackReference = await openPaystackCheckout({
-          email: userEmail.trim(),
+          email: effectivePaystackEmail,
           amountNgn: selectedPlan.priceNgn,
           channelId: `data_${selectedPlan.networkName.toLowerCase()}`,
           channelName: `${selectedPlan.networkName} ${selectedPlan.dataSize}`,
@@ -499,6 +501,15 @@ export function BuyDataModal({
                     )}
                   </button>
                 </div>
+                {!userEmail.trim() && (
+                  <input
+                    type="email"
+                    value={paystackEmailInput}
+                    onChange={(e) => setPaystackEmailInput(e.target.value)}
+                    placeholder="Email for Paystack receipt (e.g. name@gmail.com)"
+                    className="w-full h-9 px-3 rounded-xl bg-white/10 border border-white/25 text-white placeholder:text-white/50 text-xs focus:outline-none focus:border-emerald-300"
+                  />
+                )}
                 <p className="text-[11px] text-emerald-200/85 leading-snug">
                   {t.fundWalletExactHint}
                 </p>

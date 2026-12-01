@@ -31,20 +31,20 @@ async function startServer() {
   app.post('/api/verify-email-domain', handleVerifyEmailDomain);
   app.post('/api/think', handleThink);
   app.post('/api/verify-receipt', handleVerifyReceipt);
-  app.post('/api/verify-paystack', handleVerifyPaystack);
+  app.all('/api/verify-paystack', handleVerifyPaystack);
   app.get('/api/paystack-subaccount', handlePaystackSubaccount);
   app.post('/api/paystack-subaccount', handlePaystackSubaccount);
   app.post('/api/paystack-payout', handlePaystackPayout);
-  app.get('/api/data-plans', handleDataPlans);
-  app.post('/api/buy-data', handleBuyData);
+  app.all('/api/data-plans', handleDataPlans);
+  app.all('/api/buy-data', handleBuyData);
   app.post('/api/translate', handleTranslate);
   app.post('/api/transcribe', handleTranscribe);
   app.post('/api/summarize-chat', handleSummarizeChat);
   app.post('/api/shorten-link', handleShortenLink);
   app.get('/api/youtube', handleYouTube);
 
-  app.all('/api/*', (_req, res) => {
-    res.status(404).json({ error: 'API endpoint not found.' });
+  app.all('/api/*', (req, res) => {
+    res.status(404).json({ error: `API endpoint not found (${req.method} ${req.path}).` });
   });
 
   app.get('/.well-known/assetlinks.json', (_req, res) => {
