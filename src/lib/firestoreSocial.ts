@@ -5,6 +5,7 @@ import {
   deleteField,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   increment,
   onSnapshot,
@@ -2731,7 +2732,12 @@ export async function recordDataWalletTopup(params: {
   const path = `dataWallets/${params.userId}`;
 
   try {
-    const existingWallet = await retryOnOffline(() => getDoc(walletRef));
+    let existingWallet;
+    try {
+      existingWallet = await getDocFromServer(walletRef);
+    } catch {
+      existingWallet = await retryOnOffline(() => getDoc(walletRef));
+    }
     const batch = writeBatch(db);
 
     batch.set(txRef, {
@@ -2855,7 +2861,12 @@ export async function recordDataPurchaseTransaction(params: {
       params.paymentMethod === 'wallet' &&
       (params.status === 'success' || params.status === 'processing')
     ) {
-      const existingWallet = await retryOnOffline(() => getDoc(walletRef));
+      let existingWallet;
+      try {
+        existingWallet = await getDocFromServer(walletRef);
+      } catch {
+        existingWallet = await retryOnOffline(() => getDoc(walletRef));
+      }
       if (!existingWallet.exists()) {
         throw new Error('Data wallet does not have sufficient balance.');
       }
