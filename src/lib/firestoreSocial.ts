@@ -2731,13 +2731,6 @@ export async function recordDataWalletTopup(params: {
   const path = `dataWallets/${params.userId}`;
 
   try {
-    const existingTx = await retryOnOffline(() => getDoc(txRef));
-    if (existingTx.exists()) {
-      throw new Error(
-        'This Paystack payment reference has already been credited to your Data Wallet.',
-      );
-    }
-
     const existingWallet = await retryOnOffline(() => getDoc(walletRef));
     const batch = writeBatch(db);
 
@@ -2779,6 +2772,21 @@ export async function recordDataWalletTopup(params: {
     await batch.commit();
     return txId;
   } catch (error) {
+    try {
+      const existingTx = await getDoc(txRef);
+      if (existingTx.exists()) {
+        throw new Error(
+          'This Paystack payment reference has already been credited to your Data Wallet.',
+        );
+      }
+    } catch (dupErr) {
+      if (
+        dupErr instanceof Error &&
+        dupErr.message.includes('already been credited')
+      ) {
+        throw dupErr;
+      }
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
