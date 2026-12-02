@@ -271,12 +271,6 @@ export function BuyDataModal({
       : selectedPlan
         ? walletBalance >= selectedPlan.priceNgn
         : false;
-  const canPayDirectWithPaystack =
-    serviceType === 'airtime'
-      ? airtimeValid && airtimeAmountNgn >= 100
-      : selectedPlan
-        ? selectedPlan.priceNgn >= 100
-        : false;
 
   const handleCopyReference = async (value: string) => {
     try {
@@ -399,7 +393,7 @@ export function BuyDataModal({
     }
   };
 
-  const handleBuyData = async (mode: 'wallet' | 'paystack' | 'smeplug_direct') => {
+  const handleBuyData = async (mode: 'wallet' | 'smeplug_direct') => {
     setErrorMsg('');
     if (!selectedNetworkId) {
       setErrorMsg('Please select a mobile network.');
@@ -419,10 +413,6 @@ export function BuyDataModal({
         setErrorMsg(t.insufficientWalletHint);
         return;
       }
-      if (mode === 'paystack' && airtimeAmountNgn < 100) {
-        setErrorMsg(t.paystackMinAmountHint);
-        return;
-      }
     } else {
       if (!selectedPlan) {
         setErrorMsg('Please select a mobile data plan.');
@@ -432,14 +422,9 @@ export function BuyDataModal({
         setErrorMsg(t.insufficientWalletHint);
         return;
       }
-      if (mode === 'paystack' && selectedPlan.priceNgn < 100) {
-        setErrorMsg(t.paystackMinAmountHint);
-        return;
-      }
     }
 
     setSubmitting(true);
-    let paystackReference: string | undefined;
     let debitedWalletTxId = '';
 
     const purchaseNetworkId =
@@ -466,20 +451,6 @@ export function BuyDataModal({
       .slice(2, 7)}`.replace(/[^a-zA-Z0-9_-]/g, '');
 
     try {
-      if (mode === 'paystack') {
-        if (!effectivePaystackEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(effectivePaystackEmail)) {
-          throw new Error('Please enter a valid email address for Paystack checkout.');
-        }
-        paystackReference = await openPaystackCheckout({
-          email: effectivePaystackEmail,
-          amountNgn: purchaseAmountNgn,
-          channelId: `${serviceType}_${purchaseNetworkName.toLowerCase()}`,
-          channelName: purchasePlanName,
-          billingCycle: 'once',
-          userId,
-        });
-      }
-
       // Bank-style debit-first when paying from wallet:
       // Deduct immediately in Firestore BEFORE calling SMEPlug so balance updates like a bank
       // and cannot remain un-deducted if network hiccups after delivery.
@@ -505,7 +476,7 @@ export function BuyDataModal({
               amountNgn: airtimeAmountNgn,
               phone: normalizedPhone,
               customerReference: debitedWalletTxId || customerReference,
-              paystackReference,
+              paymentMethod: mode,
             })
           : await purchaseSmePlugData({
               kind: 'data',
@@ -513,7 +484,7 @@ export function BuyDataModal({
               planId: selectedPlan!.planId,
               phone: normalizedPhone,
               customerReference: debitedWalletTxId || customerReference,
-              paystackReference,
+              paymentMethod: mode,
             });
 
       if (mode === 'wallet' && debitedWalletTxId) {
@@ -535,7 +506,6 @@ export function BuyDataModal({
           phone: res.phone,
           amountNgn: res.amountNgn,
           paymentMethod: mode,
-          paystackReference,
           status: res.status,
           note: res.message,
         });
@@ -544,9 +514,6 @@ export function BuyDataModal({
       setReceipt(res);
       onToast(res.message);
     } catch (err) {
-      if (err instanceof Error && err.message === 'PAYSTACK_CANCELLED') {
-        return;
-      }
       const rawMessage =
         err instanceof Error && err.message.trim()
           ? err.message.trim()
@@ -1188,11 +1155,20 @@ export function BuyDataModal({
 
                 {/* Action Buttons */}
                 {activePurchaseAmountNgn > 0 && !useAdminDirect && !hasSufficientWallet && (
-                  <p className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/80 rounded-xl px-3 py-2">
-                    {canPayDirectWithPaystack
-                      ? t.insufficientWalletHint
-                      : t.paystackMinAmountHint}
-                  </p>
+                  <div className="text-[11px] text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/80 rounded-xl px-3 py-2.5 flex items-center justify-between gap-2.5">
+                    <span className="leading-snug">{t.insufficientWalletHint}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorMsg('');
+                        setShowFundPanel(true);
+                      }}
+                      className="shrink-0 px-2.5 py-1.5 rounded-lg bg-amber-600 text-white font-bold hover:bg-amber-700 inline-flex items-center gap-1"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>{t.fundWalletBtn}</span>
+                    </button>
+                  </div>
                 )}
 
                 <div className="flex flex-col sm:flex-row gap-2 pt-1">
@@ -1235,63 +1211,44 @@ export function BuyDataModal({
                       )}
                     </button>
                   ) : (
-                    <>
-                      <button
-                        type="button"
-                        disabled={
-                          submitting ||
-                          !phoneValid ||
-                          !hasSufficientWallet ||
-                          (serviceType === 'airtime' ? !airtimeValid : !selectedPlan)
-                        }
-                        onClick={() => void handleBuyData('wallet')}
-                        className="flex-1 min-h-[44px] px-4 rounded-xl bg-emerald-600 text-white text-sm font-bold hover:bg-emerald-700 disabled:opacity-50 inline-flex items-center justify-center gap-2 transition-colors"
-                      >
-                        {submitting ? (
-                          <>
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                            <span>
-                              {serviceType === 'airtime'
-                                ? t.buyingAirtimeLabel
-                                : t.buyingDataLabel}
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            {serviceType === 'airtime' ? (
-                              <Phone className="w-4 h-4" />
-                            ) : (
-                              <Wifi className="w-4 h-4" />
-                            )}
-                            <span>
-                              {serviceType === 'airtime'
-                                ? t.buyAirtimeSubmitBtn
-                                : t.buyDataSubmitBtn}
-                              {activePurchaseAmountNgn > 0
-                                ? ` • ${formatNaira(activePurchaseAmountNgn)}`
-                                : ''}
-                            </span>
-                          </>
-                        )}
-                      </button>
-
-                      {!hasSufficientWallet && canPayDirectWithPaystack && (
-                        <button
-                          type="button"
-                          disabled={
-                            submitting ||
-                            !phoneValid ||
-                            (serviceType === 'airtime' ? !airtimeValid : !selectedPlan)
-                          }
-                          onClick={() => void handleBuyData('paystack')}
-                          className="flex-1 min-h-[44px] px-4 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold hover:opacity-90 disabled:opacity-50 inline-flex items-center justify-center gap-1.5 transition-opacity"
-                        >
+                    <button
+                      type="button"
+                      disabled={
+                        submitting ||
+                        !phoneValid ||
+                        !hasSufficientWallet ||
+                        (serviceType === 'airtime' ? !airtimeValid : !selectedPlan)
+                      }
+                      onClick={() => void handleBuyData('wallet')}
+                      className="w-full min-h-[44px] px-4 rounded-xl bg-emerald-600 text-white text-sm font-bold hover:bg-emerald-700 disabled:opacity-50 inline-flex items-center justify-center gap-2 transition-colors"
+                    >
+                      {submitting ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
                           <span>
-                            {t.buyWithPaystackBtn} ({formatNaira(activePurchaseAmountNgn)})
+                            {serviceType === 'airtime'
+                              ? t.buyingAirtimeLabel
+                              : t.buyingDataLabel}
                           </span>
-                        </button>
+                        </>
+                      ) : (
+                        <>
+                          {serviceType === 'airtime' ? (
+                            <Phone className="w-4 h-4" />
+                          ) : (
+                            <Wifi className="w-4 h-4" />
+                          )}
+                          <span>
+                            {serviceType === 'airtime'
+                              ? t.buyAirtimeSubmitBtn
+                              : t.buyDataSubmitBtn}
+                            {activePurchaseAmountNgn > 0
+                              ? ` • ${formatNaira(activePurchaseAmountNgn)}`
+                              : ''}
+                          </span>
+                        </>
                       )}
-                    </>
+                    </button>
                   )}
                 </div>
               </div>

@@ -1734,11 +1734,29 @@ service cloud.firestore {
         && incoming().userId == request.auth.uid
         && incoming().createdAt == request.time
         && (
-          incoming().type != 'topup'
-          || (
-            incoming().paymentMethod == 'paystack'
+          (
+            incoming().type == 'topup'
+            && incoming().paymentMethod == 'paystack'
             && 'paystackReference' in incoming()
             && incoming().paystackReference.size() >= 6
+            && existsAfter(/databases/$(database)/documents/dataWallets/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/dataWallets/$(request.auth.uid)).data.lastTransactionId == transactionId
+          )
+          ||
+          (
+            incoming().type == 'purchase'
+            && (
+              (
+                incoming().paymentMethod == 'wallet'
+                && incoming().status in ['processing', 'success']
+                && exists(/databases/$(database)/documents/dataWallets/$(request.auth.uid))
+                && existsAfter(/databases/$(database)/documents/dataWallets/$(request.auth.uid))
+                && getAfter(/databases/$(database)/documents/dataWallets/$(request.auth.uid)).data.lastTransactionId == transactionId
+                && getAfter(/databases/$(database)/documents/dataWallets/$(request.auth.uid)).data.balanceNgn == get(/databases/$(database)/documents/dataWallets/$(request.auth.uid)).data.balanceNgn - incoming().amountNgn
+                && getAfter(/databases/$(database)/documents/dataWallets/$(request.auth.uid)).data.balanceNgn >= 0
+              )
+              || (isAdmin() && incoming().paymentMethod == 'smeplug_direct')
+            )
           )
         );
       allow update: if isVerifiedUser()

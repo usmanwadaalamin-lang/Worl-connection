@@ -56,7 +56,7 @@ export async function purchaseSmePlugData(params: {
   amountNgn?: number;
   phone: string;
   customerReference?: string;
-  paystackReference?: string;
+  paymentMethod?: 'wallet' | 'smeplug_direct';
 }): Promise<BuyDataReceiptResponse> {
   const currentUser = auth.currentUser;
   if (!currentUser) {
@@ -83,7 +83,8 @@ export async function purchaseSmePlugData(params: {
       amountNgn: params.amountNgn,
       phone: cleanPhone,
       customerReference: params.customerReference,
-      paystackReference: params.paystackReference,
+      paymentMethod:
+        params.paymentMethod === 'smeplug_direct' ? 'smeplug_direct' : 'wallet',
     }),
   });
 
@@ -107,7 +108,7 @@ export async function purchaseSmePlugAirtime(params: {
   amountNgn: number;
   phone: string;
   customerReference?: string;
-  paystackReference?: string;
+  paymentMethod?: 'wallet' | 'smeplug_direct';
 }): Promise<BuyDataReceiptResponse> {
   return purchaseSmePlugData({
     kind: 'airtime',
@@ -116,6 +117,6 @@ export async function purchaseSmePlugAirtime(params: {
     amountNgn: Math.round(params.amountNgn),
     phone: params.phone,
     customerReference: params.customerReference,
-    paystackReference: params.paystackReference,
+    paymentMethod: params.paymentMethod,
   });
 }

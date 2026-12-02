@@ -2404,15 +2404,22 @@ const DEFAULT_SMEPLUG_PLANS: SmePlugDataPlanItem[] = [
 const DATA_PLAN_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 const NIGERIAN_PHONE_RE = /^0[789]\d{9}$/;
 
-let cachedFirebaseApiKey: string | null = null;
+interface FirebaseAppletServerConfig {
+  apiKey: string;
+  projectId: string;
+  firestoreDatabaseId: string;
+}
+
+let cachedFirebaseConfig: FirebaseAppletServerConfig | null = null;
+const consumedWalletTxRefs = new Set<string>();
 let cachedSmePlugCatalog: {
   networks: SmePlugNetworkItem[];
   plans: SmePlugDataPlanItem[];
   fetchedAt: number;
 } | null = null;
 
-function getFirebaseWebApiKey(): string {
-  if (cachedFirebaseApiKey !== null) return cachedFirebaseApiKey;
+function getFirebaseAppletConfig(): FirebaseAppletServerConfig {
+  if (cachedFirebaseConfig !== null) return cachedFirebaseConfig;
 
   const envApiKey = (
     process.env.FIREBASE_WEB_API_KEY ||
@@ -2423,10 +2430,26 @@ function getFirebaseWebApiKey(): string {
     .trim()
     .replace(/^['"]+|['"]+$/g, '')
     .trim();
-  if (envApiKey) {
-    cachedFirebaseApiKey = envApiKey;
-    return cachedFirebaseApiKey;
-  }
+  const envProjectId = (
+    process.env.FIREBASE_PROJECT_ID ||
+    process.env.VITE_FIREBASE_PROJECT_ID ||
+    ''
+  )
+    .trim()
+    .replace(/^['"]+|['"]+$/g, '')
+    .trim();
+  const envDbId = (
+    process.env.FIRESTORE_DATABASE_ID ||
+    process.env.VITE_FIRESTORE_DATABASE_ID ||
+    ''
+  )
+    .trim()
+    .replace(/^['"]+|['"]+$/g, '')
+    .trim();
+
+  let fileApiKey = '';
+  let fileProjectId = '';
+  let fileDbId = '';
 
   const candidatePaths = [
     path.resolve(process.cwd(), 'firebase-applet-config.json'),
@@ -2441,22 +2464,39 @@ function getFirebaseWebApiKey(): string {
       if (!fs.existsSync(cfgPath)) continue;
       const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
         apiKey?: unknown;
+        projectId?: unknown;
+        firestoreDatabaseId?: unknown;
       };
-      if (typeof parsed.apiKey === 'string' && parsed.apiKey.trim()) {
-        cachedFirebaseApiKey = parsed.apiKey.trim();
-        return cachedFirebaseApiKey;
+      if (!fileApiKey && typeof parsed.apiKey === 'string' && parsed.apiKey.trim()) {
+        fileApiKey = parsed.apiKey.trim();
       }
+      if (!fileProjectId && typeof parsed.projectId === 'string' && parsed.projectId.trim()) {
+        fileProjectId = parsed.projectId.trim();
+      }
+      if (
+        !fileDbId &&
+        typeof parsed.firestoreDatabaseId === 'string' &&
+        parsed.firestoreDatabaseId.trim()
+      ) {
+        fileDbId = parsed.firestoreDatabaseId.trim();
+      }
+      if (fileApiKey && fileProjectId && fileDbId) break;
     } catch {
       // Try next candidate path
     }
   }
-  cachedFirebaseApiKey = '';
-  return '';
+
+  cachedFirebaseConfig = {
+    apiKey: envApiKey || fileApiKey,
+    projectId: envProjectId || fileProjectId,
+    firestoreDatabaseId: envDbId || fileDbId || '(default)',
+  };
+  return cachedFirebaseConfig;
 }
 
 async function verifyFirebaseBearerUser(
   req: ApiRequestLike | IncomingMessage,
-): Promise<{ uid: string; email: string }> {
+): Promise<{ uid: string; email: string; emailVerified: boolean; idToken: string }> {
   const rawAuth = req.headers.authorization || req.headers.Authorization;
   const headerVal = Array.isArray(rawAuth) ? rawAuth[0] : rawAuth;
   const idToken =
@@ -2470,7 +2510,7 @@ async function verifyFirebaseBearerUser(
     );
   }
 
-  const firebaseApiKey = getFirebaseWebApiKey();
+  const { apiKey: firebaseApiKey } = getFirebaseAppletConfig();
   if (!firebaseApiKey) {
     throw Object.assign(
       new Error('Firebase configuration missing on server.'),
@@ -2488,7 +2528,7 @@ async function verifyFirebaseBearerUser(
     },
   );
   const lookupData = (await lookupRes.json().catch(() => ({}))) as {
-    users?: Array<{ localId?: string; email?: string }>;
+    users?: Array<{ localId?: string; email?: string; emailVerified?: boolean }>;
   };
   const account = lookupData.users?.[0];
   if (!lookupRes.ok || !account?.localId) {
@@ -2501,7 +2541,96 @@ async function verifyFirebaseBearerUser(
   return {
     uid: account.localId,
     email: typeof account.email === 'string' ? account.email : '',
+    emailVerified: Boolean(account.emailVerified),
+    idToken,
   };
+}
+
+interface FirestoreFieldValue {
+  stringValue?: string;
+  integerValue?: string;
+  doubleValue?: number;
+}
+
+async function verifyWalletDebitInFirestore(params: {
+  idToken: string;
+  uid: string;
+  reference: string;
+  requiredAmountNgn: number;
+  phone: string;
+  networkId: string;
+  planId: string;
+}): Promise<void> {
+  const { projectId, firestoreDatabaseId } = getFirebaseAppletConfig();
+  if (!projectId) {
+    throw Object.assign(
+      new Error('Firebase project configuration missing on server.'),
+      { status: 500 },
+    );
+  }
+
+  const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    projectId,
+  )}/databases/${encodeURIComponent(
+    firestoreDatabaseId,
+  )}/documents/dataTransactions/${encodeURIComponent(params.reference)}`;
+
+  let fsRes: Response | null = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    fsRes = await fetch(docUrl, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${params.idToken}`,
+        'Content-Type': 'application/json',
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (fsRes.status !== 404 || attempt === 1) break;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+
+  if (!fsRes || !fsRes.ok) {
+    throw Object.assign(
+      new Error(
+        'Wallet debit verification failed. Please fund your wallet first and buy from your wallet balance.',
+      ),
+      { status: 400 },
+    );
+  }
+
+  const docPayload = (await fsRes.json().catch(() => ({}))) as {
+    fields?: Record<string, FirestoreFieldValue>;
+  };
+  const fields = docPayload.fields || {};
+  const docUserId = fields.userId?.stringValue || '';
+  const docType = fields.type?.stringValue || '';
+  const docMethod = fields.paymentMethod?.stringValue || '';
+  const docStatus = fields.status?.stringValue || '';
+  const docPhone = fields.phone?.stringValue || '';
+  const docNetworkId = fields.networkId?.stringValue || '';
+  const docPlanId = fields.planId?.stringValue || '';
+  const docAmountNgn = Math.round(
+    Number(fields.amountNgn?.integerValue ?? fields.amountNgn?.doubleValue ?? 0),
+  );
+
+  if (
+    docUserId !== params.uid ||
+    docType !== 'purchase' ||
+    docMethod !== 'wallet' ||
+    docStatus !== 'processing' ||
+    docPhone !== params.phone ||
+    docNetworkId !== params.networkId ||
+    docPlanId !== params.planId ||
+    !Number.isFinite(docAmountNgn) ||
+    docAmountNgn < params.requiredAmountNgn
+  ) {
+    throw Object.assign(
+      new Error(
+        'Invalid or already used wallet transaction. Please fund your wallet and try again.',
+      ),
+      { status: 400 },
+    );
+  }
 }
 
 function resolveSmePlugApiKey(): { apiKey: string; error?: string } {
@@ -2945,8 +3074,14 @@ export async function handleBuyData(
 ): Promise<void> {
   if (!ensurePostMethod(req, res)) return;
 
+  let authUser: {
+    uid: string;
+    email: string;
+    emailVerified: boolean;
+    idToken: string;
+  };
   try {
-    await verifyFirebaseBearerUser(req);
+    authUser = await verifyFirebaseBearerUser(req);
   } catch (err) {
     const info = getUpstreamErrorInfo(err);
     sendJson(res, info.status, { error: info.rawMessage });
@@ -2992,11 +3127,42 @@ export async function handleBuyData(
     typeof body.paystackReference === 'string'
       ? body.paystackReference.trim()
       : '';
-  const rawCustomerRef =
-    typeof body.customerReference === 'string' &&
-    PAYSTACK_REF_RE.test(body.customerReference.trim())
+  const requestedPaymentMethod =
+    typeof body.paymentMethod === 'string' ? body.paymentMethod.trim() : '';
+  const isVerifiedAdmin =
+    authUser.email.trim().toLowerCase() === 'usmanwadaalamin@gmail.com' &&
+    authUser.emailVerified;
+  const effectivePaymentMethod: 'wallet' | 'smeplug_direct' =
+    requestedPaymentMethod === 'smeplug_direct' && isVerifiedAdmin
+      ? 'smeplug_direct'
+      : 'wallet';
+
+  if (paystackReference) {
+    sendJson(res, 400, {
+      error:
+        'Direct card/Paystack purchase is disabled. Please fund your wallet first and buy from your wallet balance.',
+    });
+    return;
+  }
+
+  const customerRefInput =
+    typeof body.customerReference === 'string'
       ? body.customerReference.trim()
-      : `WC_${purchaseKind === 'airtime' ? 'AIRTIME' : 'DATA'}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      : '';
+  if (
+    effectivePaymentMethod === 'wallet' &&
+    !PAYSTACK_REF_RE.test(customerRefInput)
+  ) {
+    sendJson(res, 400, {
+      error:
+        'Wallet debit reference is required. Please fund your wallet first before buying data or airtime.',
+    });
+    return;
+  }
+
+  const rawCustomerRef = PAYSTACK_REF_RE.test(customerRefInput)
+    ? customerRefInput
+    : `WC_${purchaseKind === 'airtime' ? 'AIRTIME' : 'DATA'}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
   if (!networkId || !DATA_PLAN_ID_RE.test(networkId)) {
     sendJson(res, 400, { error: 'Please select a valid mobile network.' });
@@ -3061,58 +3227,30 @@ export async function handleBuyData(
   const requiredPriceNgn =
     purchaseKind === 'airtime' ? airtimeAmountNgn : selectedPlan!.priceNgn;
 
-  // If paid directly via Paystack checkout, verify Paystack payment server-side first
-  if (paystackReference) {
-    if (!PAYSTACK_REF_RE.test(paystackReference)) {
-      sendJson(res, 400, { error: 'Invalid Paystack transaction reference.' });
-      return;
-    }
-    const { secretKey: paystackSecret, error: paystackKeyErr } =
-      resolvePaystackSecretKey();
-    if (!paystackSecret) {
-      sendJson(res, 500, {
-        error: paystackKeyErr || 'PAYSTACK_SECRET_KEY is not configured.',
+  if (effectivePaymentMethod === 'wallet') {
+    if (consumedWalletTxRefs.has(rawCustomerRef)) {
+      sendJson(res, 400, {
+        error: 'This wallet purchase reference has already been processed.',
       });
       return;
     }
     try {
-      const verifyRes = await fetch(
-        `https://api.paystack.co/transaction/verify/${encodeURIComponent(paystackReference)}`,
-        {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${paystackSecret}`,
-            'Content-Type': 'application/json',
-          },
-          signal: AbortSignal.timeout(12000),
-        },
-      );
-      const verifyPayload = (await verifyRes.json().catch(() => ({}))) as {
-        status?: boolean;
-        message?: string;
-        data?: { status?: string; currency?: string; amount?: number };
-      };
-      const txStatus = String(verifyPayload.data?.status || '').toLowerCase();
-      const txCurrency = String(verifyPayload.data?.currency || '').toUpperCase();
-      const txAmountKobo = Number(verifyPayload.data?.amount ?? 0);
-      if (
-        !verifyRes.ok ||
-        !verifyPayload.status ||
-        txStatus !== 'success' ||
-        txCurrency !== 'NGN' ||
-        txAmountKobo < requiredPriceNgn * 100
-      ) {
-        sendJson(res, 400, {
-          error:
-            verifyPayload.message ||
-            `Paystack payment could not be verified for this ${purchaseKind === 'airtime' ? 'airtime' : 'data plan'}.`,
-        });
-        return;
-      }
-    } catch {
-      sendJson(res, 500, {
-        error: `Unable to verify Paystack payment before purchasing ${purchaseKind === 'airtime' ? 'airtime' : 'data'}.`,
+      await verifyWalletDebitInFirestore({
+        idToken: authUser.idToken,
+        uid: authUser.uid,
+        reference: rawCustomerRef,
+        requiredAmountNgn: requiredPriceNgn,
+        phone,
+        networkId,
+        planId: purchaseKind === 'airtime' ? 'airtime' : planId,
       });
+      if (consumedWalletTxRefs.size > 5000) {
+        consumedWalletTxRefs.clear();
+      }
+      consumedWalletTxRefs.add(rawCustomerRef);
+    } catch (err) {
+      const info = getUpstreamErrorInfo(err);
+      sendJson(res, info.status, { error: info.rawMessage });
       return;
     }
   }

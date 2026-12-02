@@ -19,7 +19,7 @@ function createFirestoreDb() {
     return initializeFirestore(
       app,
       {
-        experimentalAutoDetectLongPolling: true,
+        experimentalForceLongPolling: true,
         localCache: persistentLocalCache({
           tabManager: persistentMultipleTabManager(),
         }),
@@ -31,7 +31,7 @@ function createFirestoreDb() {
       return initializeFirestore(
         app,
         {
-          experimentalAutoDetectLongPolling: true,
+          experimentalForceLongPolling: true,
           localCache: memoryLocalCache(),
         },
         firebaseConfig.firestoreDatabaseId,
@@ -99,24 +99,30 @@ export function handleFirestoreError(
 }
 
 async function testConnection() {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      error.message.includes('the client is offline')
-    ) {
-      await new Promise((resolve) => window.setTimeout(resolve, 2500));
-      try {
-        await getDocFromServer(doc(db, 'test', 'connection'));
-      } catch (retryError) {
-        if (
-          retryError instanceof Error &&
-          retryError.message.includes('the client is offline') &&
-          (typeof navigator === 'undefined' || navigator.onLine)
-        ) {
-          console.error('Please check your Firebase configuration.');
-        }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return;
+  }
+  const delays = [0, 2000, 4500];
+  for (let i = 0; i < delays.length; i += 1) {
+    if (delays[i] > 0) {
+      await new Promise((resolve) => window.setTimeout(resolve, delays[i]));
+    }
+    try {
+      await getDocFromServer(doc(db, 'test', 'connection'));
+      return;
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      const isOfflineErr =
+        msg.includes('the client is offline') || msg.includes('unavailable');
+      if (!isOfflineErr) {
+        // Reached Firestore backend (e.g., permission-denied on test/connection) -> healthy connection.
+        return;
+      }
+      if (
+        i === delays.length - 1 &&
+        (typeof navigator === 'undefined' || navigator.onLine)
+      ) {
+        console.error('Please check your Firebase configuration.');
       }
     }
   }
