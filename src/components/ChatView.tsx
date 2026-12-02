@@ -32,6 +32,7 @@ import {
   Phone,
   Plus,
   ReceiptText,
+  RotateCcw,
   Search,
   Send,
   Share2,
@@ -83,6 +84,7 @@ import {
   ChatMediaPayload,
   completePaystackChannelJoin,
   compressReceiptImage,
+  createChatDocId,
   formatFirestoreTime,
   formatNgnChannelPriceLabel,
   markDirectMessagesRead,
@@ -101,9 +103,11 @@ import {
   MAX_CHANNEL_STORAGE_BYTES,
   MAX_CHANNEL_VIDEO_SECONDS,
   MAX_CHAT_VIDEO_SECONDS,
+  maybeCompressChatVideo,
+  prepareChatVideoMetadata,
+  PreparedChatVideoMeta,
   processImageForPost,
   ProcessedPostMedia,
-  processVideoForUpload,
   uploadChatOrChannelMedia,
 } from '../lib/mediaPosts';
 import {
@@ -154,6 +158,64 @@ interface FirestoreThreadMsg extends ChatMessage {
   ms: number;
 }
 
+type PendingComposerAttachment =
+  | {
+      kind: 'image';
+      processed: ProcessedPostMedia;
+      previewUrl: string;
+      sizeBytes: number;
+    }
+  | {
+      kind: 'video';
+      meta: PreparedChatVideoMeta;
+      previewUrl: string;
+      sizeBytes: number;
+    };
+
+interface PendingOutgoingMessage {
+  id: string;
+  roomKey: string;
+  kind: 'dm' | 'group' | 'channel';
+  targetId: string;
+  authorName: string;
+  text: string;
+  messageType: 'text' | 'voice' | 'image' | 'video';
+  audioData?: string;
+  audioDuration?: number;
+  localMediaUrl?: string;
+  mediaPoster?: string;
+  mediaDuration?: number;
+  mediaWidth?: number;
+  mediaHeight?: number;
+  mediaSizeBytes?: number;
+  timestamp: string;
+  ms: number;
+  stage: 'preparing' | 'uploading' | 'sending' | 'failed';
+  progressPct: number | null;
+  errorText?: string;
+  retryJob?: {
+    voice?: VoiceNotePayload;
+    attachment?: PendingComposerAttachment;
+    scopeAllowedUids?: string[];
+    isPublicChannel?: boolean;
+    knownThreadExists?: boolean;
+    knownGroupMeta?: { memberIds: string[]; messageSeq: number };
+    knownChannelMeta?: {
+      isVip: boolean;
+      vipMemberIds?: string[];
+      messageSeq: number;
+    };
+  };
+  abortController?: AbortController;
+}
+
+function getConversationRoomKey(conv: ActiveConversation): string {
+  if (conv.kind === 'dm') return `dm_${conv.userId}`;
+  if (conv.kind === 'group') return `group_${conv.groupId}`;
+  if (conv.kind === 'channel') return `channel_${conv.channelId}`;
+  return 'deep_think';
+}
+
 export function ChatView({
   users,
   currentUser,
@@ -184,23 +246,16 @@ export function ChatView({
 
   const [input, setInput] = useState('');
   const [thinking, setThinking] = useState(false);
-  const [sending, setSending] = useState(false);
 
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
-  const [pendingMedia, setPendingMedia] = useState<ProcessedPostMedia | null>(
-    null,
-  );
-  const [pendingMediaPreviewUrl, setPendingMediaPreviewUrl] = useState<
-    string | null
-  >(null);
+  const [pendingAttachment, setPendingAttachment] =
+    useState<PendingComposerAttachment | null>(null);
   const [processingMedia, setProcessingMedia] = useState(false);
-  const [mediaCompressProgress, setMediaCompressProgress] = useState<
-    number | null
-  >(null);
-  const [mediaUploadProgress, setMediaUploadProgress] = useState<number | null>(
-    null,
-  );
   const [mediaError, setMediaError] = useState<string | null>(null);
+  const [pendingOutgoing, setPendingOutgoing] = useState<
+    PendingOutgoingMessage[]
+  >([]);
+  const pendingOutgoingRef = useRef<PendingOutgoingMessage[]>([]);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -379,6 +434,7 @@ export function ChatView({
     const parseDoc = (
       id: string,
       data: Record<string, unknown>,
+      pending: boolean,
     ): FirestoreThreadMsg => {
       const ts = data.createdAt;
       const date = ts instanceof Timestamp ? ts.toDate() : new Date();
@@ -394,6 +450,7 @@ export function ChatView({
         sender: data.senderId === currentUserId ? 'me' : 'them',
         text: String(data.text ?? ''),
         read: Boolean(data.read),
+        pending,
         messageType,
         audioData:
           typeof data.audioData === 'string' ? data.audioData : undefined,
@@ -437,7 +494,10 @@ export function ChatView({
       (snap) => {
         const next = new Map<string, FirestoreThreadMsg>();
         for (const d of snap.docs) {
-          next.set(d.id, parseDoc(d.id, d.data()));
+          next.set(
+            d.id,
+            parseDoc(d.id, d.data(), d.metadata.hasPendingWrites),
+          );
         }
         sentMap = next;
         syncMerged();
@@ -455,7 +515,10 @@ export function ChatView({
       (snap) => {
         const next = new Map<string, FirestoreThreadMsg>();
         for (const d of snap.docs) {
-          next.set(d.id, parseDoc(d.id, d.data()));
+          next.set(
+            d.id,
+            parseDoc(d.id, d.data(), d.metadata.hasPendingWrites),
+          );
         }
         receivedMap = next;
         syncMerged();
@@ -543,6 +606,7 @@ export function ChatView({
               minute: '2-digit',
             }),
             ms: date.getTime(),
+            pending: d.metadata.hasPendingWrites,
           };
         });
         list.sort((a, b) => a.ms - b.ms);
@@ -1224,6 +1288,188 @@ export function ChatView({
     );
   };
 
+  const renderPendingOutgoingItem = (
+    item: PendingOutgoingMessage,
+    layout: 'bubble' | 'card',
+  ) => {
+    const isMedia =
+      item.messageType === 'image' || item.messageType === 'video';
+    const isFailed = item.stage === 'failed';
+    const isUploading =
+      item.stage === 'preparing' || item.stage === 'uploading';
+    const pct = Math.max(0, Math.min(100, item.progressPct ?? 0));
+    const sizeMbLabel =
+      item.mediaSizeBytes && item.mediaSizeBytes > 0
+        ? item.mediaSizeBytes >= 1024 * 1024
+          ? `${(item.mediaSizeBytes / (1024 * 1024)).toFixed(1)} MB`
+          : `${Math.max(1, Math.round(item.mediaSizeBytes / 1024))} KB`
+        : null;
+
+    const mediaPreviewNode = isMedia ? (
+      <div className="relative overflow-hidden rounded-xl bg-slate-900">
+        {item.messageType === 'video' ? (
+          item.localMediaUrl ? (
+            <video
+              src={item.localMediaUrl}
+              poster={item.mediaPoster}
+              controls={!isUploading}
+              playsInline
+              preload="metadata"
+              className="w-full max-h-72 object-contain bg-black"
+            />
+          ) : item.mediaPoster ? (
+            <img
+              src={item.mediaPoster}
+              alt={item.text || t.chatVideoLabel}
+              className="w-full max-h-72 object-cover"
+            />
+          ) : (
+            <div className="w-full h-44 flex items-center justify-center text-slate-300">
+              <Film className="w-8 h-8" />
+            </div>
+          )
+        ) : item.localMediaUrl ? (
+          <img
+            src={item.localMediaUrl}
+            alt={item.text || t.chatPhotoLabel}
+            className="w-full max-h-72 object-cover"
+          />
+        ) : null}
+
+        {isUploading && (
+          <div className="absolute inset-0 bg-slate-950/55 flex flex-col items-center justify-center gap-2 p-3 text-white">
+            <div className="flex items-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span className="text-xs font-semibold tabular-nums">
+                {pct}%
+              </span>
+              {sizeMbLabel && (
+                <span className="text-[11px] text-slate-200 tabular-nums">
+                  ({sizeMbLabel})
+                </span>
+              )}
+            </div>
+            <div className="w-36 max-w-full h-1.5 rounded-full bg-white/25 overflow-hidden">
+              <div
+                className="h-full bg-emerald-400 transition-all duration-150"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => removePendingOutgoing(item.id, true)}
+              className="inline-flex items-center gap-1 rounded-full bg-black/55 hover:bg-black/75 px-2.5 py-1 text-[11px] font-medium text-white"
+            >
+              <X className="w-3 h-3" />
+              <span>{t.msgCancelSendBtn}</span>
+            </button>
+          </div>
+        )}
+      </div>
+    ) : null;
+
+    const statusFooter = (
+      <div className="mt-1 px-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-400 tabular-nums">
+        {layout === 'card' && (
+          <span>
+            {item.authorName} · {item.timestamp}
+          </span>
+        )}
+        {layout === 'bubble' && <span>{item.timestamp}</span>}
+        {isFailed ? (
+          <span className="inline-flex items-center gap-2 text-rose-600 dark:text-rose-400">
+            <span className="inline-flex items-center gap-1 font-medium">
+              <AlertTriangle className="w-3.5 h-3.5" />
+              <span>{item.errorText || t.msgFailedLabel}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => void runOutgoingJob(item)}
+              className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>{t.msgRetryBtn}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => removePendingOutgoing(item.id, true)}
+              className="inline-flex items-center gap-1 font-semibold text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 hover:underline"
+            >
+              <X className="w-3 h-3" />
+              <span>{t.msgCancelSendBtn}</span>
+            </button>
+          </span>
+        ) : (
+          <span
+            title={t.msgSendingLabel}
+            aria-label={t.msgSendingLabel}
+            className="text-slate-400 inline-flex items-center gap-1"
+          >
+            <Clock className="w-3.5 h-3.5" />
+          </span>
+        )}
+      </div>
+    );
+
+    if (layout === 'card') {
+      return (
+        <div
+          key={item.id}
+          className="rounded-2xl p-4 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-2 opacity-95"
+        >
+          {item.messageType === 'voice' && item.audioData ? (
+            <VoiceNotePlayer
+              src={item.audioData}
+              durationSec={item.audioDuration}
+              label={t.voiceMessageLabel}
+            />
+          ) : (
+            <>
+              {mediaPreviewNode}
+              {item.text.trim() && (
+                <p className="text-sm text-slate-800 dark:text-slate-100 leading-relaxed whitespace-pre-wrap break-words">
+                  {item.text}
+                </p>
+              )}
+            </>
+          )}
+          {statusFooter}
+        </div>
+      );
+    }
+
+    return (
+      <div key={item.id} className="flex flex-col items-end">
+        <div
+          className={`max-w-[85%] rounded-2xl ${
+            isMedia ? 'p-2 space-y-2' : 'px-4 py-2.5'
+          } text-sm leading-relaxed whitespace-pre-wrap break-words ${
+            isFailed
+              ? 'bg-rose-600/90 text-white'
+              : 'bg-emerald-600/90 text-white'
+          }`}
+        >
+          {item.messageType === 'voice' && item.audioData ? (
+            <VoiceNotePlayer
+              src={item.audioData}
+              durationSec={item.audioDuration}
+              isMe
+              label={t.voiceMessageLabel}
+            />
+          ) : isMedia ? (
+            <>
+              {mediaPreviewNode}
+              {item.text.trim() && <p className="px-2 pb-1">{item.text}</p>}
+            </>
+          ) : (
+            item.text
+          )}
+        </div>
+        {statusFooter}
+      </div>
+    );
+  };
+
   // Listen to Channel Broadcast Posts
   useEffect(() => {
     if (
@@ -1309,6 +1555,7 @@ export function ChatView({
               minute: '2-digit',
             }),
             ms: date.getTime(),
+            pending: d.metadata.hasPendingWrites,
           };
         });
         list.sort((a, b) => a.ms - b.ms);
@@ -1442,6 +1689,61 @@ export function ChatView({
     return maxMs;
   }, [groupReadReceipts, currentUserId]);
 
+  const activeRoomKey = getConversationRoomKey(activeConversation);
+
+  const committedMessageIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (activeConversation.kind === 'dm') {
+      for (const m of dmMessages) ids.add(m.id);
+    } else if (activeConversation.kind === 'group') {
+      for (const m of groupMessages) ids.add(m.id);
+    } else if (activeConversation.kind === 'channel') {
+      for (const p of channelPosts) ids.add(p.id);
+    }
+    return ids;
+  }, [activeConversation.kind, dmMessages, groupMessages, channelPosts]);
+
+  const activePendingOutgoing = useMemo(
+    () =>
+      pendingOutgoing.filter(
+        (item) =>
+          item.roomKey === activeRoomKey && !committedMessageIds.has(item.id),
+      ),
+    [pendingOutgoing, activeRoomKey, committedMessageIds],
+  );
+
+  useEffect(() => {
+    pendingOutgoingRef.current = pendingOutgoing;
+  }, [pendingOutgoing]);
+
+  // Clean up confirmed optimistic items once Firestore snapshot includes them
+  useEffect(() => {
+    setPendingOutgoing((prev) => {
+      const next = prev.filter((item) => {
+        if (item.roomKey !== activeRoomKey) return true;
+        if (committedMessageIds.has(item.id)) {
+          if (item.localMediaUrl) {
+            URL.revokeObjectURL(item.localMediaUrl);
+          }
+          return false;
+        }
+        return true;
+      });
+      return next.length === prev.length ? prev : next;
+    });
+  }, [activeRoomKey, committedMessageIds]);
+
+  useEffect(() => {
+    return () => {
+      for (const item of pendingOutgoingRef.current) {
+        item.abortController?.abort();
+        if (item.localMediaUrl) {
+          URL.revokeObjectURL(item.localMediaUrl);
+        }
+      }
+    };
+  }, []);
+
   useEffect(() => {
     const el = messagesViewportRef.current;
     if (!el) return;
@@ -1451,6 +1753,7 @@ export function ChatView({
     dmMessages.length,
     groupMessages.length,
     channelPosts.length,
+    activePendingOutgoing.length,
     activeConversation,
     mobileThreadOpen,
   ]);
@@ -1529,11 +1832,8 @@ export function ChatView({
   useEffect(() => {
     setAttachMenuOpen(false);
     setMediaError(null);
-    setMediaCompressProgress(null);
-    setMediaUploadProgress(null);
-    setPendingMedia(null);
-    setPendingMediaPreviewUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
+    setPendingAttachment((prev) => {
+      if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
       return null;
     });
     return () => {
@@ -1548,48 +1848,245 @@ export function ChatView({
     };
   }, [activeConversation]);
 
-  useEffect(() => {
-    return () => {
-      if (pendingMediaPreviewUrl) {
-        URL.revokeObjectURL(pendingMediaPreviewUrl);
-      }
-    };
-  }, [pendingMediaPreviewUrl]);
+  const patchPendingOutgoing = (
+    id: string,
+    updater: (item: PendingOutgoingMessage) => PendingOutgoingMessage,
+  ) => {
+    setPendingOutgoing((prev) =>
+      prev.map((item) => (item.id === id ? updater(item) : item)),
+    );
+  };
 
-  const sendVoicePayload = async (voice: VoiceNotePayload) => {
-    setSending(true);
+  const removePendingOutgoing = (id: string, abortIfRunning = false) => {
+    setPendingOutgoing((prev) => {
+      const target = prev.find((item) => item.id === id);
+      if (abortIfRunning) {
+        target?.abortController?.abort();
+      }
+      if (target?.localMediaUrl) {
+        URL.revokeObjectURL(target.localMediaUrl);
+      }
+      return prev.filter((item) => item.id !== id);
+    });
+  };
+
+  const runOutgoingJob = async (item: PendingOutgoingMessage) => {
+    const { id, kind, targetId, authorName, text, retryJob } = item;
+    if (!retryJob) return;
+
+    const controller = new AbortController();
+    patchPendingOutgoing(id, (curr) => ({
+      ...curr,
+      abortController: controller,
+      errorText: undefined,
+    }));
+
     try {
-      if (activeConversation.kind === 'dm' && activePeer) {
+      let mediaPayload: ChatMediaPayload | undefined;
+      if (retryJob.attachment) {
+        let readyMedia: ProcessedPostMedia;
+        if (retryJob.attachment.kind === 'image') {
+          readyMedia = retryJob.attachment.processed;
+        } else {
+          const videoMeta = retryJob.attachment.meta;
+          const willCompress =
+            videoMeta.file.size > 5 * 1024 * 1024 &&
+            videoMeta.durationSec <= 90 &&
+            videoMeta.file.size <= 65 * 1024 * 1024 &&
+            videoMeta.file.size / Math.max(1, videoMeta.durationSec) > 150_000;
+          patchPendingOutgoing(id, (curr) => ({
+            ...curr,
+            stage: willCompress ? 'preparing' : 'uploading',
+            progressPct: willCompress ? 0 : 2,
+          }));
+          readyMedia = await maybeCompressChatVideo({
+            meta: videoMeta,
+            maxBytes: MAX_CHANNEL_STORAGE_BYTES,
+            signal: controller.signal,
+            onProgress: (pct) =>
+              patchPendingOutgoing(id, (curr) => ({
+                ...curr,
+                stage: 'preparing',
+                progressPct: pct,
+              })),
+          });
+        }
+
+        if (controller.signal.aborted) {
+          throw new Error('ABORTED');
+        }
+
+        patchPendingOutgoing(id, (curr) => ({
+          ...curr,
+          stage: 'uploading',
+          progressPct: 3,
+          mediaSizeBytes: readyMedia.blob.size,
+        }));
+
+        const uploaded = await uploadChatOrChannelMedia({
+          authorId: currentUserId,
+          media: readyMedia,
+          scope: kind,
+          visibility: retryJob.isPublicChannel ? 'public' : 'scoped',
+          allowedUids: retryJob.scopeAllowedUids,
+          channelId: kind === 'channel' ? targetId : undefined,
+          signal: controller.signal,
+          onProgress: (pct) =>
+            patchPendingOutgoing(id, (curr) => ({
+              ...curr,
+              stage: 'uploading',
+              progressPct: pct,
+            })),
+        });
+
+        mediaPayload = {
+          mediaId: uploaded.mediaId,
+          mediaUrl: uploaded.mediaUrl,
+          mediaType: readyMedia.mediaType,
+          mediaMimeType: readyMedia.mimeType,
+          mediaPoster: readyMedia.posterDataUrl,
+          mediaDuration: readyMedia.durationSec,
+          mediaWidth: readyMedia.width,
+          mediaHeight: readyMedia.height,
+          fallbackText:
+            readyMedia.mediaType === 'video'
+              ? `${t.chatVideoLabel}${readyMedia.durationSec > 0 ? ` (${formatMediaDuration(readyMedia.durationSec)})` : ''}`
+              : t.chatPhotoLabel,
+        };
+      }
+
+      if (controller.signal.aborted) {
+        throw new Error('ABORTED');
+      }
+
+      patchPendingOutgoing(id, (curr) => ({
+        ...curr,
+        stage: 'sending',
+        progressPct: 100,
+      }));
+
+      if (kind === 'dm') {
         await sendFirestoreDirectMessage({
           senderId: currentUserId,
-          recipientId: activePeer.id,
-          text: voice.fallbackText,
-          voice,
+          recipientId: targetId,
+          text,
+          voice: retryJob.voice,
+          media: mediaPayload,
+          messageId: id,
+          knownThreadExists: retryJob.knownThreadExists,
         });
-      } else if (activeConversation.kind === 'group' && activeGroup) {
+      } else if (kind === 'group') {
         await sendFirestoreGroupMessage({
-          groupId: activeGroup.id,
+          groupId: targetId,
           senderId: currentUserId,
-          senderName: currentUserName,
-          text: voice.fallbackText,
-          voice,
+          senderName: authorName,
+          text,
+          voice: retryJob.voice,
+          media: mediaPayload,
+          messageId: id,
+          knownGroupMeta: retryJob.knownGroupMeta,
         });
-      } else if (
-        activeConversation.kind === 'channel' &&
-        activeChannel &&
-        activeChannel.creatorId === currentUserId
-      ) {
+      } else {
         await publishFirestoreChannelPost({
-          channelId: activeChannel.id,
+          channelId: targetId,
           authorId: currentUserId,
-          authorName: currentUserName,
-          text: voice.fallbackText,
-          voice,
+          authorName,
+          text,
+          voice: retryJob.voice,
+          media: mediaPayload,
+          postId: id,
+          knownChannelMeta: retryJob.knownChannelMeta,
         });
       }
-    } finally {
-      setSending(false);
+
+      removePendingOutgoing(id, false);
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      if (code === 'ABORTED' || controller.signal.aborted) {
+        removePendingOutgoing(id, false);
+        return;
+      }
+      const readableError =
+        code === 'STORAGE_LARGE_VIDEO_BLOCKED'
+          ? t.storageLargeVideoBlockedErr
+          : code === 'VIDEO_TOO_LARGE'
+            ? t.chatVideoTooLargeErr
+            : extractReadableError(err, t.msgFailedLabel);
+      patchPendingOutgoing(id, (curr) => ({
+        ...curr,
+        stage: 'failed',
+        errorText: readableError,
+      }));
     }
+  };
+
+  const enqueueVoicePayload = (voice: VoiceNotePayload) => {
+    const kind = activeConversation.kind;
+    if (kind === 'deep_think') return;
+
+    let targetId = '';
+    let roomKey = '';
+    let knownThreadExists = false;
+    let knownGroupMeta: { memberIds: string[]; messageSeq: number } | undefined;
+    let knownChannelMeta:
+      | { isVip: boolean; vipMemberIds?: string[]; messageSeq: number }
+      | undefined;
+
+    if (kind === 'dm' && activePeer) {
+      targetId = activePeer.id;
+      roomKey = `dm_${activePeer.id}`;
+      knownThreadExists = threadSummaryByPeer.has(activePeer.id);
+    } else if (kind === 'group' && activeGroup) {
+      targetId = activeGroup.id;
+      roomKey = `group_${activeGroup.id}`;
+      knownGroupMeta = {
+        memberIds: activeGroup.memberIds,
+        messageSeq: activeGroup.messageSeq,
+      };
+    } else if (
+      kind === 'channel' &&
+      activeChannel &&
+      activeChannel.creatorId === currentUserId
+    ) {
+      targetId = activeChannel.id;
+      roomKey = `channel_${activeChannel.id}`;
+      knownChannelMeta = {
+        isVip: Boolean(activeChannel.isVip),
+        vipMemberIds: activeChannel.vipMemberIds,
+        messageSeq: activeChannel.messageSeq,
+      };
+    } else {
+      return;
+    }
+
+    const nowDate = new Date();
+    const id = createChatDocId();
+    const optimistic: PendingOutgoingMessage = {
+      id,
+      roomKey,
+      kind,
+      targetId,
+      authorName: currentUserName,
+      text: voice.fallbackText,
+      messageType: 'voice',
+      audioData: voice.audioData,
+      audioDuration: Math.max(0, Math.min(120, Math.round(voice.duration))),
+      timestamp: nowDate.toLocaleTimeString('en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+      ms: nowDate.getTime(),
+      stage: 'sending',
+      progressPct: null,
+      retryJob: {
+        voice,
+        knownThreadExists,
+        knownGroupMeta,
+        knownChannelMeta,
+      },
+    };
+    setPendingOutgoing((prev) => [...prev, optimistic]);
+    void runOutgoingJob(optimistic);
   };
 
   const finishAndSendVoiceRecording = () => {
@@ -1624,7 +2121,7 @@ export function ChatView({
         }
         const mm = Math.floor(durationSec / 60);
         const ss = String(durationSec % 60).padStart(2, '0');
-        void sendVoicePayload({
+        enqueueVoicePayload({
           audioData: result,
           duration: durationSec,
           fallbackText: `${t.voiceMessageLabel} (${mm}:${ss})`,
@@ -1649,7 +2146,7 @@ export function ChatView({
   };
 
   const startVoiceRecording = async () => {
-    if (recording || sending) return;
+    if (recording) return;
     setVoiceError(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -1699,14 +2196,14 @@ export function ChatView({
     }
   };
 
-  const clearPendingMedia = () => {
-    if (pendingMediaPreviewUrl) {
-      URL.revokeObjectURL(pendingMediaPreviewUrl);
-    }
-    setPendingMediaPreviewUrl(null);
-    setPendingMedia(null);
+  const clearPendingAttachment = () => {
+    setPendingAttachment((prev) => {
+      if (prev?.previewUrl) {
+        URL.revokeObjectURL(prev.previewUrl);
+      }
+      return null;
+    });
     setMediaError(null);
-    setMediaCompressProgress(null);
   };
 
   const handlePickChatPhoto = async (
@@ -1715,15 +2212,21 @@ export function ChatView({
     const file = e.target.files?.[0];
     e.target.value = '';
     setAttachMenuOpen(false);
-    if (!file || processingMedia || sending) return;
+    if (!file || processingMedia) return;
     setMediaError(null);
     setProcessingMedia(true);
-    setMediaCompressProgress(null);
     try {
       const processed = await processImageForPost(file);
-      if (pendingMediaPreviewUrl) URL.revokeObjectURL(pendingMediaPreviewUrl);
-      setPendingMedia(processed);
-      setPendingMediaPreviewUrl(URL.createObjectURL(processed.blob));
+      const previewUrl = URL.createObjectURL(processed.blob);
+      setPendingAttachment((prev) => {
+        if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+        return {
+          kind: 'image',
+          processed,
+          previewUrl,
+          sizeBytes: processed.blob.size,
+        };
+      });
     } catch (err) {
       const code = err instanceof Error ? err.message : '';
       if (code === 'VIDEO_TOO_LARGE') {
@@ -1742,7 +2245,7 @@ export function ChatView({
     const file = e.target.files?.[0];
     e.target.value = '';
     setAttachMenuOpen(false);
-    if (!file || processingMedia || sending) return;
+    if (!file || processingMedia) return;
     const isChannelMode = activeConversation.kind === 'channel';
     const maxDurationSec = isChannelMode
       ? MAX_CHANNEL_VIDEO_SECONDS
@@ -1751,17 +2254,22 @@ export function ChatView({
 
     setMediaError(null);
     setProcessingMedia(true);
-    setMediaCompressProgress(null);
     try {
-      const processed = await processVideoForUpload(file, {
+      const meta = await prepareChatVideoMetadata(
+        file,
         maxDurationSec,
         maxBytes,
-        allowRealtimeCompression: true,
-        onCompressProgress: (pct) => setMediaCompressProgress(pct),
+      );
+      const previewUrl = URL.createObjectURL(file);
+      setPendingAttachment((prev) => {
+        if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+        return {
+          kind: 'video',
+          meta,
+          previewUrl,
+          sizeBytes: file.size,
+        };
       });
-      if (pendingMediaPreviewUrl) URL.revokeObjectURL(pendingMediaPreviewUrl);
-      setPendingMedia(processed);
-      setPendingMediaPreviewUrl(URL.createObjectURL(processed.blob));
     } catch (err) {
       const code = err instanceof Error ? err.message : '';
       if (code === 'VIDEO_TOO_LONG') {
@@ -1775,21 +2283,24 @@ export function ChatView({
       }
     } finally {
       setProcessingMedia(false);
-      setMediaCompressProgress(null);
     }
   };
 
-  const handleSend = async (e: React.FormEvent) => {
+  const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = input.trim();
-    if ((!trimmed && !pendingMedia) || thinking || sending || processingMedia) {
+    if (
+      (!trimmed && !pendingAttachment) ||
+      (activeConversation.kind === 'deep_think' && thinking) ||
+      processingMedia
+    ) {
       return;
     }
 
     if (activeConversation.kind === 'deep_think') {
       if (!trimmed) return;
       setInput('');
-      await sendDeepThinkPrompt(trimmed);
+      void sendDeepThinkPrompt(trimmed);
       return;
     }
 
@@ -1797,108 +2308,118 @@ export function ChatView({
       activeConversation.kind === 'channel' &&
       activeChannel &&
       activeChannel.creatorId === currentUserId;
-    const canPostRoom =
-      (activeConversation.kind === 'dm' && activePeer) ||
-      (activeConversation.kind === 'group' && activeGroup) ||
-      canPostChannel;
-    if (!canPostRoom) return;
 
-    setSending(true);
-    setMediaError(null);
-    try {
-      let mediaPayload: ChatMediaPayload | undefined;
-      if (pendingMedia) {
-        setMediaUploadProgress(1);
-        const scope: 'dm' | 'group' | 'channel' =
-          activeConversation.kind === 'dm'
-            ? 'dm'
-            : activeConversation.kind === 'group'
-              ? 'group'
-              : 'channel';
-        const isPublicChannel =
-          scope === 'channel' && activeChannel && !activeChannel.isVip;
-        const allowedUids =
-          scope === 'dm' && activePeer
-            ? [currentUserId, activePeer.id]
-            : scope === 'group' && activeGroup
-              ? Array.from(new Set([currentUserId, ...activeGroup.memberIds]))
-              : scope === 'channel' && activeChannel && activeChannel.isVip
-                ? Array.from(
-                    new Set([
-                      currentUserId,
-                      ...(activeChannel.vipMemberIds ?? []),
-                    ]),
-                  )
-                : undefined;
+    let kind: 'dm' | 'group' | 'channel';
+    let targetId = '';
+    let roomKey = '';
+    let isPublicChannel = false;
+    let scopeAllowedUids: string[] | undefined;
+    let knownThreadExists = false;
+    let knownGroupMeta: { memberIds: string[]; messageSeq: number } | undefined;
+    let knownChannelMeta:
+      | { isVip: boolean; vipMemberIds?: string[]; messageSeq: number }
+      | undefined;
 
-        const uploaded = await uploadChatOrChannelMedia({
-          authorId: currentUserId,
-          media: pendingMedia,
-          scope,
-          visibility: isPublicChannel ? 'public' : 'scoped',
-          allowedUids,
-          channelId: scope === 'channel' ? activeChannel?.id : undefined,
-          onProgress: (pct) => setMediaUploadProgress(pct),
-        });
-
-        mediaPayload = {
-          mediaId: uploaded.mediaId,
-          mediaUrl: uploaded.mediaUrl,
-          mediaType: pendingMedia.mediaType,
-          mediaMimeType: pendingMedia.mimeType,
-          mediaPoster: pendingMedia.posterDataUrl,
-          mediaDuration: pendingMedia.durationSec,
-          mediaWidth: pendingMedia.width,
-          mediaHeight: pendingMedia.height,
-          fallbackText:
-            pendingMedia.mediaType === 'video'
-              ? `${t.chatVideoLabel}${pendingMedia.durationSec > 0 ? ` (${formatMediaDuration(pendingMedia.durationSec)})` : ''}`
-              : t.chatPhotoLabel,
-        };
-      }
-
-      if (activeConversation.kind === 'dm' && activePeer) {
-        await sendFirestoreDirectMessage({
-          senderId: currentUserId,
-          recipientId: activePeer.id,
-          text: trimmed,
-          media: mediaPayload,
-        });
-      } else if (activeConversation.kind === 'group' && activeGroup) {
-        await sendFirestoreGroupMessage({
-          groupId: activeGroup.id,
-          senderId: currentUserId,
-          senderName: currentUserName,
-          text: trimmed,
-          media: mediaPayload,
-        });
-      } else if (canPostChannel && activeChannel) {
-        await publishFirestoreChannelPost({
-          channelId: activeChannel.id,
-          authorId: currentUserId,
-          authorName: currentUserName,
-          text: trimmed,
-          media: mediaPayload,
-        });
-      }
-
-      setInput('');
-      clearPendingMedia();
-    } catch (err) {
-      const code = err instanceof Error ? err.message : '';
-      if (code === 'STORAGE_LARGE_VIDEO_BLOCKED') {
-        setMediaError(t.storageLargeVideoBlockedErr);
-      } else if (code === 'VIDEO_TOO_LARGE') {
-        setMediaError(t.chatVideoTooLargeErr);
-      } else {
-        setMediaError(
-          extractReadableError(err, t.invalidMediaErr),
-        );
-      }
-    } finally {
-      setSending(false);
-      setMediaUploadProgress(null);
+    if (activeConversation.kind === 'dm' && activePeer) {
+      kind = 'dm';
+      targetId = activePeer.id;
+      roomKey = `dm_${activePeer.id}`;
+      scopeAllowedUids = [currentUserId, activePeer.id];
+      knownThreadExists = threadSummaryByPeer.has(activePeer.id);
+    } else if (activeConversation.kind === 'group' && activeGroup) {
+      kind = 'group';
+      targetId = activeGroup.id;
+      roomKey = `group_${activeGroup.id}`;
+      scopeAllowedUids = Array.from(
+        new Set([currentUserId, ...activeGroup.memberIds]),
+      );
+      knownGroupMeta = {
+        memberIds: activeGroup.memberIds,
+        messageSeq: activeGroup.messageSeq,
+      };
+    } else if (canPostChannel && activeChannel) {
+      kind = 'channel';
+      targetId = activeChannel.id;
+      roomKey = `channel_${activeChannel.id}`;
+      isPublicChannel = !activeChannel.isVip;
+      scopeAllowedUids = activeChannel.isVip
+        ? Array.from(
+            new Set([currentUserId, ...(activeChannel.vipMemberIds ?? [])]),
+          )
+        : undefined;
+      knownChannelMeta = {
+        isVip: Boolean(activeChannel.isVip),
+        vipMemberIds: activeChannel.vipMemberIds,
+        messageSeq: activeChannel.messageSeq,
+      };
+    } else {
+      return;
     }
+
+    // Transfer attachment ownership to the optimistic queue without revoking previewUrl
+    const attachmentToSend = pendingAttachment;
+    setInput('');
+    setPendingAttachment(null);
+    setMediaError(null);
+
+    const nowDate = new Date();
+    const id = createChatDocId();
+    const optimistic: PendingOutgoingMessage = {
+      id,
+      roomKey,
+      kind,
+      targetId,
+      authorName: currentUserName,
+      text: trimmed,
+      messageType: attachmentToSend ? attachmentToSend.kind : 'text',
+      localMediaUrl: attachmentToSend?.previewUrl,
+      mediaPoster:
+        attachmentToSend?.kind === 'video'
+          ? attachmentToSend.meta.posterDataUrl
+          : attachmentToSend?.kind === 'image'
+            ? attachmentToSend.processed.posterDataUrl
+            : undefined,
+      mediaDuration:
+        attachmentToSend?.kind === 'video'
+          ? attachmentToSend.meta.durationSec
+          : undefined,
+      mediaWidth:
+        attachmentToSend?.kind === 'video'
+          ? attachmentToSend.meta.width
+          : attachmentToSend?.kind === 'image'
+            ? attachmentToSend.processed.width
+            : undefined,
+      mediaHeight:
+        attachmentToSend?.kind === 'video'
+          ? attachmentToSend.meta.height
+          : attachmentToSend?.kind === 'image'
+            ? attachmentToSend.processed.height
+            : undefined,
+      mediaSizeBytes: attachmentToSend?.sizeBytes,
+      timestamp: nowDate.toLocaleTimeString('en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+      ms: nowDate.getTime(),
+      stage: attachmentToSend
+        ? attachmentToSend.kind === 'video' &&
+          attachmentToSend.meta.file.size > 5 * 1024 * 1024
+          ? 'preparing'
+          : 'uploading'
+        : 'sending',
+      progressPct: attachmentToSend ? 2 : null,
+      retryJob: {
+        attachment: attachmentToSend ?? undefined,
+        scopeAllowedUids,
+        isPublicChannel,
+        knownThreadExists,
+        knownGroupMeta,
+        knownChannelMeta,
+      },
+    };
+
+    setPendingOutgoing((prev) => [...prev, optimistic]);
+    void runOutgoingJob(optimistic);
   };
 
   const q = searchQuery.trim().toLowerCase();
@@ -2919,7 +3440,7 @@ export function ChatView({
 
           {activeConversation.kind === 'dm' && (
             <>
-              {dmMessages.length === 0 ? (
+              {dmMessages.length === 0 && activePendingOutgoing.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center py-12 px-4">
                   <Lock className="w-6 h-6 text-emerald-600 mb-2" />
                   <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
@@ -2930,133 +3451,153 @@ export function ChatView({
                   </p>
                 </div>
               ) : (
-                dmMessages.map((msg) => {
-                  const isMe = msg.sender === 'me';
-                  return (
-                    <div
-                      key={msg.id}
-                      className={`flex flex-col ${
-                        isMe ? 'items-end' : 'items-start'
-                      }`}
-                    >
+                <>
+                  {dmMessages.map((msg) => {
+                    const isMe = msg.sender === 'me';
+                    return (
                       <div
-                        className={`max-w-[85%] rounded-2xl ${
-                          msg.mediaType ? 'p-2 space-y-2' : 'px-4 py-2.5'
-                        } text-sm leading-relaxed whitespace-pre-wrap break-words ${
-                          isMe
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700'
+                        key={msg.id}
+                        className={`flex flex-col ${
+                          isMe ? 'items-end' : 'items-start'
                         }`}
                       >
-                        {msg.audioData ? (
-                          <VoiceNotePlayer
-                            src={msg.audioData}
-                            durationSec={msg.audioDuration}
-                            isMe={isMe}
-                            label={t.voiceMessageLabel}
-                          />
-                        ) : msg.mediaType ? (
-                          <>
-                            <ChatMediaBubble
-                              mediaType={msg.mediaType}
-                              mediaId={msg.mediaId}
-                              mediaUrl={msg.mediaUrl}
-                              mediaMimeType={msg.mediaMimeType}
-                              mediaPoster={msg.mediaPoster}
-                              mediaDuration={msg.mediaDuration}
-                              caption={msg.text}
+                        <div
+                          className={`max-w-[85%] rounded-2xl ${
+                            msg.mediaType ? 'p-2 space-y-2' : 'px-4 py-2.5'
+                          } text-sm leading-relaxed whitespace-pre-wrap break-words ${
+                            isMe
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700'
+                          }`}
+                        >
+                          {msg.audioData ? (
+                            <VoiceNotePlayer
+                              src={msg.audioData}
+                              durationSec={msg.audioDuration}
                               isMe={isMe}
-                              t={t}
+                              label={t.voiceMessageLabel}
                             />
-                            {msg.text.trim() && (
-                              <p className="px-2 pb-1">{msg.text}</p>
-                            )}
-                          </>
-                        ) : (
-                          msg.text
-                        )}
-                      </div>
-                      {!msg.audioData &&
-                        msg.text &&
-                        extractYouTubeVideoIds(msg.text).map((vid) => (
-                          <YouTubeEmbed key={vid} videoId={vid} compact />
-                        ))}
-                      <div className="mt-1 px-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-400 tabular-nums">
-                        <span>{msg.timestamp}</span>
-                        {isMe && (
-                          <span
-                            title={msg.read ? t.msgReadLabel : t.msgSentLabel}
-                            aria-label={msg.read ? t.msgReadLabel : t.msgSentLabel}
-                            className={
-                              msg.read
-                                ? 'text-emerald-600 dark:text-emerald-400'
-                                : 'text-slate-400'
-                            }
-                          >
-                            {msg.read ? (
-                              <CheckCheck className="w-3.5 h-3.5" />
-                            ) : (
-                              <Check className="w-3.5 h-3.5" />
-                            )}
-                          </span>
-                        )}
-                        {msg.audioData ? (
-                          <button
-                            type="button"
-                            disabled={transcribingMsgId === msg.id}
-                            onClick={() =>
-                              void handleTranscribeVoice(msg.id, msg.audioData!)
-                            }
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
-                          >
-                            {transcribingMsgId === msg.id ? (
-                              <Loader2 className="w-3 h-3 animate-spin" />
-                            ) : (
-                              <Captions className="w-3 h-3" />
-                            )}
-                            <span>
-                              {transcribingMsgId === msg.id
-                                ? t.transcribingLabel
-                                : t.transcribeBtn}
+                          ) : msg.mediaType ? (
+                            <>
+                              <ChatMediaBubble
+                                mediaType={msg.mediaType}
+                                mediaId={msg.mediaId}
+                                mediaUrl={msg.mediaUrl}
+                                mediaMimeType={msg.mediaMimeType}
+                                mediaPoster={msg.mediaPoster}
+                                mediaDuration={msg.mediaDuration}
+                                caption={msg.text}
+                                isMe={isMe}
+                                t={t}
+                              />
+                              {msg.text.trim() && (
+                                <p className="px-2 pb-1">{msg.text}</p>
+                              )}
+                            </>
+                          ) : (
+                            msg.text
+                          )}
+                        </div>
+                        {!msg.audioData &&
+                          msg.text &&
+                          extractYouTubeVideoIds(msg.text).map((vid) => (
+                            <YouTubeEmbed key={vid} videoId={vid} compact />
+                          ))}
+                        <div className="mt-1 px-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-400 tabular-nums">
+                          <span>{msg.timestamp}</span>
+                          {isMe && (
+                            <span
+                              title={
+                                msg.pending
+                                  ? t.msgSendingLabel
+                                  : msg.read
+                                    ? t.msgReadLabel
+                                    : t.msgSentLabel
+                              }
+                              aria-label={
+                                msg.pending
+                                  ? t.msgSendingLabel
+                                  : msg.read
+                                    ? t.msgReadLabel
+                                    : t.msgSentLabel
+                              }
+                              className={
+                                msg.read && !msg.pending
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-slate-400'
+                              }
+                            >
+                              {msg.pending ? (
+                                <Clock className="w-3.5 h-3.5" />
+                              ) : msg.read ? (
+                                <CheckCheck className="w-3.5 h-3.5" />
+                              ) : (
+                                <Check className="w-3.5 h-3.5" />
+                              )}
                             </span>
-                          </button>
-                        ) : (
-                          msg.text.trim() && (
+                          )}
+                          {msg.audioData ? (
                             <button
                               type="button"
+                              disabled={transcribingMsgId === msg.id}
                               onClick={() =>
-                                setOpenTranslateMsgId((prev) =>
-                                  prev === msg.id ? null : msg.id,
-                                )
+                                void handleTranscribeVoice(msg.id, msg.audioData!)
                               }
-                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
                             >
-                              <Languages className="w-3 h-3" />
-                              <span>{t.translateBtn}</span>
+                              {transcribingMsgId === msg.id ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Captions className="w-3 h-3" />
+                              )}
+                              <span>
+                                {transcribingMsgId === msg.id
+                                  ? t.transcribingLabel
+                                  : t.transcribeBtn}
+                              </span>
                             </button>
-                          )
-                        )}
-                      </div>
-                      {msg.audioData
-                        ? renderVoiceTranscriptBlock(
-                            msg.id,
-                            isMe ? 'right' : 'left',
-                          )
-                        : renderMessageTranslationBlock(
-                            msg.id,
-                            msg.text,
-                            isMe ? 'right' : 'left',
+                          ) : (
+                            msg.text.trim() && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setOpenTranslateMsgId((prev) =>
+                                    prev === msg.id ? null : msg.id,
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                              >
+                                <Languages className="w-3 h-3" />
+                                <span>{t.translateBtn}</span>
+                              </button>
+                            )
                           )}
-                    </div>
-                  );
-                })
+                        </div>
+                        {msg.audioData
+                          ? renderVoiceTranscriptBlock(
+                              msg.id,
+                              isMe ? 'right' : 'left',
+                            )
+                          : renderMessageTranslationBlock(
+                              msg.id,
+                              msg.text,
+                              isMe ? 'right' : 'left',
+                            )}
+                      </div>
+                    );
+                  })}
+                  {activePendingOutgoing.map((item) =>
+                    renderPendingOutgoingItem(item, 'bubble'),
+                  )}
+                </>
               )}
             </>
           )}
 
           {activeConversation.kind === 'group' && (
             <>
-              {groupMessages.length === 0 ? (
+              {groupMessages.length === 0 &&
+              activePendingOutgoing.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center py-12 px-4">
                   <Users className="w-6 h-6 text-emerald-600 mb-2" />
                   <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
@@ -3067,133 +3608,155 @@ export function ChatView({
                   </p>
                 </div>
               ) : (
-                groupMessages.map((msg) => {
-                  const isMe = msg.senderId === currentUserId;
-                  const isRead =
-                    isMe && msg.ms > 0 && maxOtherGroupReadMs >= msg.ms;
-                  return (
-                    <div
-                      key={msg.id}
-                      className={`flex flex-col ${
-                        isMe ? 'items-end' : 'items-start'
-                      }`}
-                    >
-                      {!isMe && (
-                        <span className="px-1 mb-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                          {msg.senderName}
-                        </span>
-                      )}
+                <>
+                  {groupMessages.map((msg) => {
+                    const isMe = msg.senderId === currentUserId;
+                    const isRead =
+                      isMe &&
+                      !msg.pending &&
+                      msg.ms > 0 &&
+                      maxOtherGroupReadMs >= msg.ms;
+                    return (
                       <div
-                        className={`max-w-[85%] rounded-2xl ${
-                          msg.mediaType ? 'p-2 space-y-2' : 'px-4 py-2.5'
-                        } text-sm leading-relaxed whitespace-pre-wrap break-words ${
-                          isMe
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700'
+                        key={msg.id}
+                        className={`flex flex-col ${
+                          isMe ? 'items-end' : 'items-start'
                         }`}
                       >
-                        {msg.audioData ? (
-                          <VoiceNotePlayer
-                            src={msg.audioData}
-                            durationSec={msg.audioDuration}
-                            isMe={isMe}
-                            label={t.voiceMessageLabel}
-                          />
-                        ) : msg.mediaType ? (
-                          <>
-                            <ChatMediaBubble
-                              mediaType={msg.mediaType}
-                              mediaId={msg.mediaId}
-                              mediaUrl={msg.mediaUrl}
-                              mediaMimeType={msg.mediaMimeType}
-                              mediaPoster={msg.mediaPoster}
-                              mediaDuration={msg.mediaDuration}
-                              caption={msg.text}
-                              isMe={isMe}
-                              t={t}
-                            />
-                            {msg.text.trim() && (
-                              <p className="px-2 pb-1">{msg.text}</p>
-                            )}
-                          </>
-                        ) : (
-                          msg.text
-                        )}
-                      </div>
-                      {!msg.audioData &&
-                        msg.text &&
-                        extractYouTubeVideoIds(msg.text).map((vid) => (
-                          <YouTubeEmbed key={vid} videoId={vid} compact />
-                        ))}
-                      <div className="mt-1 px-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-400 tabular-nums">
-                        <span>{msg.timestamp}</span>
-                        {isMe && (
-                          <span
-                            title={isRead ? t.msgReadLabel : t.msgSentLabel}
-                            aria-label={isRead ? t.msgReadLabel : t.msgSentLabel}
-                            className={
-                              isRead
-                                ? 'text-emerald-600 dark:text-emerald-400'
-                                : 'text-slate-400'
-                            }
-                          >
-                            {isRead ? (
-                              <CheckCheck className="w-3.5 h-3.5" />
-                            ) : (
-                              <Check className="w-3.5 h-3.5" />
-                            )}
+                        {!isMe && (
+                          <span className="px-1 mb-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                            {msg.senderName}
                           </span>
                         )}
-                        {msg.audioData ? (
-                          <button
-                            type="button"
-                            disabled={transcribingMsgId === msg.id}
-                            onClick={() =>
-                              void handleTranscribeVoice(msg.id, msg.audioData!)
-                            }
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
-                          >
-                            {transcribingMsgId === msg.id ? (
-                              <Loader2 className="w-3 h-3 animate-spin" />
-                            ) : (
-                              <Captions className="w-3 h-3" />
-                            )}
-                            <span>
-                              {transcribingMsgId === msg.id
-                                ? t.transcribingLabel
-                                : t.transcribeBtn}
+                        <div
+                          className={`max-w-[85%] rounded-2xl ${
+                            msg.mediaType ? 'p-2 space-y-2' : 'px-4 py-2.5'
+                          } text-sm leading-relaxed whitespace-pre-wrap break-words ${
+                            isMe
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700'
+                          }`}
+                        >
+                          {msg.audioData ? (
+                            <VoiceNotePlayer
+                              src={msg.audioData}
+                              durationSec={msg.audioDuration}
+                              isMe={isMe}
+                              label={t.voiceMessageLabel}
+                            />
+                          ) : msg.mediaType ? (
+                            <>
+                              <ChatMediaBubble
+                                mediaType={msg.mediaType}
+                                mediaId={msg.mediaId}
+                                mediaUrl={msg.mediaUrl}
+                                mediaMimeType={msg.mediaMimeType}
+                                mediaPoster={msg.mediaPoster}
+                                mediaDuration={msg.mediaDuration}
+                                caption={msg.text}
+                                isMe={isMe}
+                                t={t}
+                              />
+                              {msg.text.trim() && (
+                                <p className="px-2 pb-1">{msg.text}</p>
+                              )}
+                            </>
+                          ) : (
+                            msg.text
+                          )}
+                        </div>
+                        {!msg.audioData &&
+                          msg.text &&
+                          extractYouTubeVideoIds(msg.text).map((vid) => (
+                            <YouTubeEmbed key={vid} videoId={vid} compact />
+                          ))}
+                        <div className="mt-1 px-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-400 tabular-nums">
+                          <span>{msg.timestamp}</span>
+                          {isMe && (
+                            <span
+                              title={
+                                msg.pending
+                                  ? t.msgSendingLabel
+                                  : isRead
+                                    ? t.msgReadLabel
+                                    : t.msgSentLabel
+                              }
+                              aria-label={
+                                msg.pending
+                                  ? t.msgSendingLabel
+                                  : isRead
+                                    ? t.msgReadLabel
+                                    : t.msgSentLabel
+                              }
+                              className={
+                                isRead
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-slate-400'
+                              }
+                            >
+                              {msg.pending ? (
+                                <Clock className="w-3.5 h-3.5" />
+                              ) : isRead ? (
+                                <CheckCheck className="w-3.5 h-3.5" />
+                              ) : (
+                                <Check className="w-3.5 h-3.5" />
+                              )}
                             </span>
-                          </button>
-                        ) : (
-                          msg.text.trim() && (
+                          )}
+                          {msg.audioData ? (
                             <button
                               type="button"
+                              disabled={transcribingMsgId === msg.id}
                               onClick={() =>
-                                setOpenTranslateMsgId((prev) =>
-                                  prev === msg.id ? null : msg.id,
-                                )
+                                void handleTranscribeVoice(msg.id, msg.audioData!)
                               }
-                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
                             >
-                              <Languages className="w-3 h-3" />
-                              <span>{t.translateBtn}</span>
+                              {transcribingMsgId === msg.id ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Captions className="w-3 h-3" />
+                              )}
+                              <span>
+                                {transcribingMsgId === msg.id
+                                  ? t.transcribingLabel
+                                  : t.transcribeBtn}
+                              </span>
                             </button>
-                          )
-                        )}
-                      </div>
-                      {msg.audioData
-                        ? renderVoiceTranscriptBlock(
-                            msg.id,
-                            isMe ? 'right' : 'left',
-                          )
-                        : renderMessageTranslationBlock(
-                            msg.id,
-                            msg.text,
-                            isMe ? 'right' : 'left',
+                          ) : (
+                            msg.text.trim() && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setOpenTranslateMsgId((prev) =>
+                                    prev === msg.id ? null : msg.id,
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                              >
+                                <Languages className="w-3 h-3" />
+                                <span>{t.translateBtn}</span>
+                              </button>
+                            )
                           )}
-                    </div>
-                  );
-                })
+                        </div>
+                        {msg.audioData
+                          ? renderVoiceTranscriptBlock(
+                              msg.id,
+                              isMe ? 'right' : 'left',
+                            )
+                          : renderMessageTranslationBlock(
+                              msg.id,
+                              msg.text,
+                              isMe ? 'right' : 'left',
+                            )}
+                      </div>
+                    );
+                  })}
+                  {activePendingOutgoing.map((item) =>
+                    renderPendingOutgoingItem(item, 'bubble'),
+                  )}
+                </>
               )}
             </>
           )}
@@ -3798,7 +4361,8 @@ export function ChatView({
                     </div>
                   )}
 
-                  {channelPosts.length === 0 ? (
+                  {channelPosts.length === 0 &&
+                  activePendingOutgoing.length === 0 ? (
                     <div className="h-full flex flex-col items-center justify-center text-center py-12 px-4">
                       {activeChannel.isVip ? (
                         <Crown className="w-6 h-6 text-amber-600 mb-2" />
@@ -3813,122 +4377,133 @@ export function ChatView({
                       </p>
                     </div>
                   ) : (
-                    channelPosts.map((item) => (
-                      <div
-                        key={item.id}
-                        className="rounded-2xl p-4 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-2"
-                      >
-                        {item.audioData ? (
-                          <VoiceNotePlayer
-                            src={item.audioData}
-                            durationSec={item.audioDuration}
-                            label={t.voiceMessageLabel}
-                          />
-                        ) : (
-                          <>
-                            {item.mediaType && (
-                              <ChatMediaBubble
-                                mediaType={item.mediaType}
-                                mediaId={item.mediaId}
-                                mediaUrl={item.mediaUrl}
-                                mediaMimeType={item.mediaMimeType}
-                                mediaPoster={item.mediaPoster}
-                                mediaDuration={item.mediaDuration}
-                                caption={item.text}
-                                t={t}
-                              />
-                            )}
-                            {item.text.trim() && (
-                              <p className="text-sm text-slate-800 dark:text-slate-100 leading-relaxed whitespace-pre-wrap break-words">
-                                {item.text}
-                              </p>
-                            )}
-                            {item.text &&
-                              extractYouTubeVideoIds(item.text).map((vid) => (
-                                <YouTubeEmbed key={vid} videoId={vid} />
-                              ))}
-                          </>
-                        )}
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 tabular-nums">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span>
-                              {item.authorName} · {item.timestamp}
-                            </span>
-                            {item.audioData ? (
-                              <button
-                                type="button"
-                                disabled={transcribingMsgId === item.id}
-                                onClick={() =>
-                                  void handleTranscribeVoice(
-                                    item.id,
-                                    item.audioData!,
-                                  )
-                                }
-                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
-                              >
-                                {transcribingMsgId === item.id ? (
-                                  <Loader2 className="w-3 h-3 animate-spin" />
-                                ) : (
-                                  <Captions className="w-3 h-3" />
-                                )}
-                                <span>
-                                  {transcribingMsgId === item.id
-                                    ? t.transcribingLabel
-                                    : t.transcribeBtn}
-                                </span>
-                              </button>
-                            ) : (
-                              item.text.trim() && (
+                    <>
+                      {channelPosts.map((item) => (
+                        <div
+                          key={item.id}
+                          className="rounded-2xl p-4 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-2"
+                        >
+                          {item.audioData ? (
+                            <VoiceNotePlayer
+                              src={item.audioData}
+                              durationSec={item.audioDuration}
+                              label={t.voiceMessageLabel}
+                            />
+                          ) : (
+                            <>
+                              {item.mediaType && (
+                                <ChatMediaBubble
+                                  mediaType={item.mediaType}
+                                  mediaId={item.mediaId}
+                                  mediaUrl={item.mediaUrl}
+                                  mediaMimeType={item.mediaMimeType}
+                                  mediaPoster={item.mediaPoster}
+                                  mediaDuration={item.mediaDuration}
+                                  caption={item.text}
+                                  t={t}
+                                />
+                              )}
+                              {item.text.trim() && (
+                                <p className="text-sm text-slate-800 dark:text-slate-100 leading-relaxed whitespace-pre-wrap break-words">
+                                  {item.text}
+                                </p>
+                              )}
+                              {item.text &&
+                                extractYouTubeVideoIds(item.text).map((vid) => (
+                                  <YouTubeEmbed key={vid} videoId={vid} />
+                                ))}
+                            </>
+                          )}
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 tabular-nums">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span>
+                                {item.authorName} · {item.timestamp}
+                              </span>
+                              {item.audioData ? (
                                 <button
                                   type="button"
+                                  disabled={transcribingMsgId === item.id}
                                   onClick={() =>
-                                    setOpenTranslateMsgId((prev) =>
-                                      prev === item.id ? null : item.id,
+                                    void handleTranscribeVoice(
+                                      item.id,
+                                      item.audioData!,
                                     )
                                   }
-                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
                                 >
-                                  <Languages className="w-3 h-3" />
-                                  <span>{t.translateBtn}</span>
+                                  {transcribingMsgId === item.id ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <Captions className="w-3 h-3" />
+                                  )}
+                                  <span>
+                                    {transcribingMsgId === item.id
+                                      ? t.transcribingLabel
+                                      : t.transcribeBtn}
+                                  </span>
                                 </button>
-                              )
+                              ) : (
+                                item.text.trim() && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setOpenTranslateMsgId((prev) =>
+                                        prev === item.id ? null : item.id,
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                                  >
+                                    <Languages className="w-3 h-3" />
+                                    <span>{t.translateBtn}</span>
+                                  </button>
+                                )
+                              )}
+                            </div>
+                            {item.authorId === currentUserId && (
+                              <span
+                                title={
+                                  item.pending
+                                    ? t.msgSendingLabel
+                                    : activeChannel.followersCount > 0
+                                      ? t.msgReadLabel
+                                      : t.msgSentLabel
+                                }
+                                aria-label={
+                                  item.pending
+                                    ? t.msgSendingLabel
+                                    : activeChannel.followersCount > 0
+                                      ? t.msgReadLabel
+                                      : t.msgSentLabel
+                                }
+                                className={
+                                  !item.pending && activeChannel.followersCount > 0
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-slate-400'
+                                }
+                              >
+                                {item.pending ? (
+                                  <Clock className="w-3.5 h-3.5" />
+                                ) : activeChannel.followersCount > 0 ? (
+                                  <CheckCheck className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Check className="w-3.5 h-3.5" />
+                                )}
+                              </span>
                             )}
                           </div>
-                          {item.authorId === currentUserId && (
-                            <span
-                              title={
-                                activeChannel.followersCount > 0
-                                  ? t.msgReadLabel
-                                  : t.msgSentLabel
-                              }
-                              aria-label={
-                                activeChannel.followersCount > 0
-                                  ? t.msgReadLabel
-                                  : t.msgSentLabel
-                              }
-                              className={
-                                activeChannel.followersCount > 0
-                                  ? 'text-emerald-600 dark:text-emerald-400'
-                                  : 'text-slate-400'
-                              }
-                            >
-                              {activeChannel.followersCount > 0 ? (
-                                <CheckCheck className="w-3.5 h-3.5" />
-                              ) : (
-                                <Check className="w-3.5 h-3.5" />
+                          {item.audioData
+                            ? renderVoiceTranscriptBlock(item.id, 'full')
+                            : renderMessageTranslationBlock(
+                                item.id,
+                                item.text,
+                                'full',
                               )}
-                            </span>
-                          )}
                         </div>
-                        {item.audioData
-                          ? renderVoiceTranscriptBlock(item.id, 'full')
-                          : renderMessageTranslationBlock(
-                              item.id,
-                              item.text,
-                              'full',
-                            )}
-                      </div>
-                    ))
+                      ))}
+                      {activePendingOutgoing.map((item) =>
+                        renderPendingOutgoingItem(item, 'card'),
+                      )}
+                    </>
                   )}
                 </>
               )}
@@ -3971,63 +4546,29 @@ export function ChatView({
           </div>
         )}
 
-        {/* Media Processing / Uploading Progress Strip */}
-        {(processingMedia || mediaUploadProgress !== null) && (
-          <div className="px-4 py-2 bg-emerald-50/90 dark:bg-emerald-950/40 border-t border-emerald-200/80 dark:border-emerald-800/60 space-y-1 shrink-0">
-            <div className="flex items-center justify-between text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
-              <span className="inline-flex items-center gap-1.5">
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>
-                  {processingMedia
-                    ? t.compressingVideoLabel
-                    : t.uploadingMediaLabel}
-                </span>
-              </span>
-              <span className="tabular-nums">
-                {processingMedia
-                  ? mediaCompressProgress !== null
-                    ? `${mediaCompressProgress}%`
-                    : ''
-                  : `${mediaUploadProgress ?? 0}%`}
-              </span>
-            </div>
-            {(mediaCompressProgress !== null ||
-              mediaUploadProgress !== null) && (
-              <div className="w-full h-1.5 rounded-full bg-emerald-200/70 dark:bg-emerald-900/60 overflow-hidden">
-                <div
-                  className="h-full bg-emerald-600 transition-all duration-150"
-                  style={{
-                    width: `${Math.min(
-                      100,
-                      Math.max(
-                        4,
-                        processingMedia
-                          ? mediaCompressProgress ?? 10
-                          : mediaUploadProgress ?? 10,
-                      ),
-                    )}%`,
-                  }}
-                />
-              </div>
-            )}
+        {/* Quick Metadata Inspection Strip (~100ms while selecting media) */}
+        {processingMedia && (
+          <div className="px-4 py-2 bg-emerald-50/90 dark:bg-emerald-950/40 border-t border-emerald-200/80 dark:border-emerald-800/60 flex items-center gap-2 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 shrink-0">
+            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+            <span>{t.loadingVideoLabel}</span>
           </div>
         )}
 
         {/* Pending Media Attachment Preview Card */}
-        {pendingMedia && pendingMediaPreviewUrl && !recording && (
+        {pendingAttachment && !recording && (
           <div className="px-3 py-2 border-t border-slate-100 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/95 flex items-center gap-3 shrink-0">
             <div className="relative w-14 h-14 rounded-xl overflow-hidden bg-slate-900 border border-slate-200 dark:border-slate-700 shrink-0">
-              {pendingMedia.mediaType === 'image' ? (
+              {pendingAttachment.kind === 'image' ? (
                 <img
-                  src={pendingMediaPreviewUrl}
+                  src={pendingAttachment.previewUrl}
                   alt={t.chatPhotoLabel}
                   className="w-full h-full object-cover"
                 />
               ) : (
                 <>
-                  {pendingMedia.posterDataUrl ? (
+                  {pendingAttachment.meta.posterDataUrl ? (
                     <img
-                      src={pendingMedia.posterDataUrl}
+                      src={pendingAttachment.meta.posterDataUrl}
                       alt={t.chatVideoLabel}
                       className="w-full h-full object-cover opacity-90"
                     />
@@ -4037,31 +4578,30 @@ export function ChatView({
                     </div>
                   )}
                   <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-slate-950/80 text-white text-[9px] font-bold tabular-nums">
-                    {formatMediaDuration(pendingMedia.durationSec)}
+                    {formatMediaDuration(pendingAttachment.meta.durationSec)}
                   </span>
                 </>
               )}
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
-                {pendingMedia.mediaType === 'image'
+                {pendingAttachment.kind === 'image'
                   ? t.photoBtn
                   : t.chatVideoLabel}
               </p>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                {(pendingMedia.blob.size / (1024 * 1024)).toFixed(1)} MB
-                {pendingMedia.mediaType === 'video' &&
-                pendingMedia.durationSec > 0
-                  ? ` · ${formatMediaDuration(pendingMedia.durationSec)}`
+                {(pendingAttachment.sizeBytes / (1024 * 1024)).toFixed(1)} MB
+                {pendingAttachment.kind === 'video' &&
+                pendingAttachment.meta.durationSec > 0
+                  ? ` · ${formatMediaDuration(pendingAttachment.meta.durationSec)}`
                   : ''}
               </p>
             </div>
             <button
               type="button"
-              onClick={clearPendingMedia}
-              disabled={sending}
+              onClick={clearPendingAttachment}
               aria-label={t.removeMediaBtn}
-              className="min-h-[36px] min-w-[36px] rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center transition-colors disabled:opacity-40 shrink-0"
+              className="min-h-[36px] min-w-[36px] rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center transition-colors shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -4077,7 +4617,7 @@ export function ChatView({
                 <button
                   type="button"
                   onClick={() => imageInputRef.current?.click()}
-                  disabled={processingMedia || sending}
+                  disabled={processingMedia}
                   className="flex-1 min-w-[120px] min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-emerald-400 text-xs font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40"
                 >
                   <ImagePlus className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -4086,7 +4626,7 @@ export function ChatView({
                 <button
                   type="button"
                   onClick={() => videoInputRef.current?.click()}
-                  disabled={processingMedia || sending}
+                  disabled={processingMedia}
                   className="flex-1 min-w-[150px] min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-emerald-400 text-xs font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40"
                 >
                   <Film className="w-4 h-4 text-teal-600 shrink-0" />
@@ -4136,9 +4676,8 @@ export function ChatView({
             <button
               type="button"
               onClick={finishAndSendVoiceRecording}
-              disabled={sending}
               aria-label={t.sendVoiceNote}
-              className="min-h-[44px] min-w-[44px] px-4 rounded-full bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+              className="min-h-[44px] min-w-[44px] px-4 rounded-full bg-emerald-600 text-white hover:bg-emerald-700 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Send className="w-4 h-4" />
               <span className="hidden sm:inline text-sm font-medium">
@@ -4161,7 +4700,7 @@ export function ChatView({
               <button
                 type="button"
                 onClick={() => setAttachMenuOpen((prev) => !prev)}
-                disabled={sending || processingMedia}
+                disabled={processingMedia}
                 aria-label={t.attachMediaBtn}
                 title={
                   activeConversation.kind === 'channel'
@@ -4170,7 +4709,7 @@ export function ChatView({
                 }
                 aria-expanded={attachMenuOpen}
                 className={`min-h-[44px] min-w-[44px] rounded-full transition-colors inline-flex items-center justify-center shrink-0 disabled:opacity-40 ${
-                  attachMenuOpen || pendingMedia
+                  attachMenuOpen || pendingAttachment
                     ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
                     : 'bg-slate-100 dark:bg-slate-800 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/60'
                 }`}
@@ -4192,11 +4731,11 @@ export function ChatView({
               aria-label={t.writeMessagePlaceholder}
               className="flex-1 min-w-0 min-h-[44px] px-3.5 sm:px-4 rounded-full bg-slate-100 dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
-            {activeConversation.kind !== 'deep_think' && !pendingMedia && (
+            {activeConversation.kind !== 'deep_think' && !pendingAttachment && (
               <button
                 type="button"
                 onClick={() => void startVoiceRecording()}
-                disabled={sending || processingMedia}
+                disabled={processingMedia}
                 aria-label={t.voiceMicLabel}
                 title={t.voiceMicLabel}
                 className="min-h-[44px] min-w-[44px] rounded-full bg-slate-100 dark:bg-slate-800 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 disabled:opacity-40 transition-colors inline-flex items-center justify-center shrink-0"
@@ -4207,15 +4746,14 @@ export function ChatView({
             <button
               type="submit"
               disabled={
-                (!input.trim() && !pendingMedia) ||
-                thinking ||
-                sending ||
+                (!input.trim() && !pendingAttachment) ||
+                (activeConversation.kind === 'deep_think' && thinking) ||
                 processingMedia
               }
               aria-label={t.send}
               className="min-h-[44px] min-w-[44px] px-3.5 sm:px-4 rounded-full bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40 disabled:pointer-events-none transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
             >
-              {sending ? (
+              {activeConversation.kind === 'deep_think' && thinking ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
                 <Send className="w-4 h-4" />

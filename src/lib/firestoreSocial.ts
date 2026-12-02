@@ -577,14 +577,28 @@ export async function updateFirestoreProfile(
   }
 }
 
+export function createChatDocId(): string {
+  return doc(collection(db, 'chats')).id;
+}
+
 export async function sendFirestoreDirectMessage(params: {
   senderId: string;
   recipientId: string;
   text: string;
   voice?: VoiceNotePayload;
   media?: ChatMediaPayload;
+  messageId?: string;
+  knownThreadExists?: boolean;
 }): Promise<void> {
-  const { senderId, recipientId, text, voice, media } = params;
+  const {
+    senderId,
+    recipientId,
+    text,
+    voice,
+    media,
+    messageId,
+    knownThreadExists,
+  } = params;
   const effectiveText = (voice ? voice.fallbackText : text).trim().slice(0, 2000);
   if ((!effectiveText && !media) || senderId === recipientId) return;
   if (
@@ -604,14 +618,59 @@ export async function sendFirestoreDirectMessage(params: {
   const sorted = [senderId, recipientId].sort();
   const threadId = `${sorted[0]}_${sorted[1]}`;
   const threadRef = doc(db, 'chats', threadId);
-  const messageRef = doc(collection(db, 'chats', threadId, 'messages'));
+  const messageRef = messageId
+    ? doc(db, 'chats', threadId, 'messages', messageId)
+    : doc(collection(db, 'chats', threadId, 'messages'));
   const threadPath = `chats/${threadId}`;
   const messagePath = `chats/${threadId}/messages/${messageRef.id}`;
 
-  let currentOp: OperationType = OperationType.GET;
-  let currentPath = threadPath;
+  const payload: Record<string, unknown> = {
+    senderId,
+    recipientId,
+    text: effectiveText,
+    read: false,
+    createdAt: serverTimestamp(),
+  };
+  if (voice) {
+    payload.messageType = 'voice';
+    payload.audioData = voice.audioData;
+    payload.audioDuration = Math.max(
+      0,
+      Math.min(120, Math.round(voice.duration)),
+    );
+  } else if (media) {
+    applyChatMediaFields(payload, media, 180);
+  }
+
+  const threadUpdateFields = {
+    lastMessage: threadPreview.slice(0, 1000),
+    lastSenderId: senderId,
+    unreadCountA: senderId === sorted[0] ? 0 : increment(1),
+    unreadCountB: senderId === sorted[1] ? 0 : increment(1),
+    updatedAt: serverTimestamp(),
+  };
+
+  let currentOp: OperationType = OperationType.CREATE;
+  let currentPath = messagePath;
 
   try {
+    if (knownThreadExists) {
+      try {
+        const batch = writeBatch(db);
+        batch.update(threadRef, threadUpdateFields);
+        batch.set(messageRef, payload);
+        await batch.commit();
+        return;
+      } catch (fastErr) {
+        const code = (fastErr as { code?: string })?.code ?? '';
+        if (code !== 'not-found' && code !== 'permission-denied') {
+          throw fastErr;
+        }
+      }
+    }
+
+    currentOp = OperationType.GET;
+    currentPath = threadPath;
     const threadSnap = await retryOnOffline(() => getDoc(threadRef));
     if (!threadSnap.exists()) {
       currentOp = OperationType.CREATE;
@@ -624,37 +683,15 @@ export async function sendFirestoreDirectMessage(params: {
         unreadCountB: senderId === sorted[1] ? 0 : 1,
         updatedAt: serverTimestamp(),
       });
+      currentPath = messagePath;
+      await setDoc(messageRef, payload);
     } else {
       currentOp = OperationType.UPDATE;
-      await updateDoc(threadRef, {
-        lastMessage: threadPreview.slice(0, 1000),
-        lastSenderId: senderId,
-        unreadCountA: senderId === sorted[0] ? 0 : increment(1),
-        unreadCountB: senderId === sorted[1] ? 0 : increment(1),
-        updatedAt: serverTimestamp(),
-      });
+      const batch = writeBatch(db);
+      batch.update(threadRef, threadUpdateFields);
+      batch.set(messageRef, payload);
+      await batch.commit();
     }
-
-    currentOp = OperationType.CREATE;
-    currentPath = messagePath;
-    const payload: Record<string, unknown> = {
-      senderId,
-      recipientId,
-      text: effectiveText,
-      read: false,
-      createdAt: serverTimestamp(),
-    };
-    if (voice) {
-      payload.messageType = 'voice';
-      payload.audioData = voice.audioData;
-      payload.audioDuration = Math.max(
-        0,
-        Math.min(120, Math.round(voice.duration)),
-      );
-    } else if (media) {
-      applyChatMediaFields(payload, media, 180);
-    }
-    await setDoc(messageRef, payload);
   } catch (error) {
     handleFirestoreError(error, currentOp, currentPath);
   }
@@ -802,6 +839,8 @@ export async function sendFirestoreGroupMessage(params: {
   text: string;
   voice?: VoiceNotePayload;
   media?: ChatMediaPayload;
+  messageId?: string;
+  knownGroupMeta?: { memberIds: string[]; messageSeq: number };
 }): Promise<void> {
   const effectiveText = (
     params.voice ? params.voice.fallbackText : params.text
@@ -824,7 +863,9 @@ export async function sendFirestoreGroupMessage(params: {
     : effectiveText;
 
   const groupRef = doc(db, 'groups', params.groupId);
-  const msgRef = doc(collection(db, 'groups', params.groupId, 'messages'));
+  const msgRef = params.messageId
+    ? doc(db, 'groups', params.groupId, 'messages', params.messageId)
+    : doc(collection(db, 'groups', params.groupId, 'messages'));
   const readStateRef = doc(
     db,
     'users',
@@ -841,14 +882,11 @@ export async function sendFirestoreGroupMessage(params: {
   );
   const path = `groups/${params.groupId}/messages/${msgRef.id}`;
 
-  try {
-    const groupSnap = await retryOnOffline(() => getDoc(groupRef));
-    if (!groupSnap.exists()) return;
-    const rawMembers = groupSnap.data().memberIds;
+  const commitWithMeta = async (rawMembers: unknown, rawSeq: unknown) => {
     const visibleTo = Array.isArray(rawMembers)
       ? rawMembers.filter((id): id is string => typeof id === 'string').slice(0, 50)
       : [params.senderId];
-    const nextSeq = Math.max(0, Number(groupSnap.data().messageSeq ?? 0)) + 1;
+    const nextSeq = Math.max(0, Number(rawSeq ?? 0)) + 1;
 
     const batch = writeBatch(db);
     const msgPayload: Record<string, unknown> = {
@@ -890,6 +928,27 @@ export async function sendFirestoreGroupMessage(params: {
       lastReadAt: serverTimestamp(),
     });
     await batch.commit();
+  };
+
+  try {
+    if (params.knownGroupMeta) {
+      try {
+        await commitWithMeta(
+          params.knownGroupMeta.memberIds,
+          params.knownGroupMeta.messageSeq,
+        );
+        return;
+      } catch (fastErr) {
+        const code = (fastErr as { code?: string })?.code ?? '';
+        if (code !== 'permission-denied') {
+          throw fastErr;
+        }
+      }
+    }
+
+    const groupSnap = await retryOnOffline(() => getDoc(groupRef));
+    if (!groupSnap.exists()) return;
+    await commitWithMeta(groupSnap.data().memberIds, groupSnap.data().messageSeq);
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -2287,6 +2346,12 @@ export async function publishFirestoreChannelPost(params: {
   text: string;
   voice?: VoiceNotePayload;
   media?: ChatMediaPayload;
+  postId?: string;
+  knownChannelMeta?: {
+    isVip: boolean;
+    vipMemberIds?: string[];
+    messageSeq: number;
+  };
 }): Promise<void> {
   const effectiveText = (
     params.voice ? params.voice.fallbackText : params.text
@@ -2309,13 +2374,16 @@ export async function publishFirestoreChannelPost(params: {
     : effectiveText;
 
   const channelRef = doc(db, 'channels', params.channelId);
-  const postRef = doc(collection(db, 'channels', params.channelId, 'posts'));
+  const postRef = params.postId
+    ? doc(db, 'channels', params.channelId, 'posts', params.postId)
+    : doc(collection(db, 'channels', params.channelId, 'posts'));
   const path = `channels/${params.channelId}/posts/${postRef.id}`;
 
-  try {
-    const channelSnap = await retryOnOffline(() => getDoc(channelRef));
-    if (!channelSnap.exists()) return;
-    const channelData = channelSnap.data();
+  const commitWithMeta = async (channelData: {
+    isVip?: unknown;
+    vipMemberIds?: unknown;
+    messageSeq?: unknown;
+  }) => {
     const isVip = Boolean(channelData.isVip);
 
     const batch = writeBatch(db);
@@ -2372,6 +2440,24 @@ export async function publishFirestoreChannelPost(params: {
       updatedAt: serverTimestamp(),
     });
     await batch.commit();
+  };
+
+  try {
+    if (params.knownChannelMeta) {
+      try {
+        await commitWithMeta(params.knownChannelMeta);
+        return;
+      } catch (fastErr) {
+        const code = (fastErr as { code?: string })?.code ?? '';
+        if (code !== 'permission-denied') {
+          throw fastErr;
+        }
+      }
+    }
+
+    const channelSnap = await retryOnOffline(() => getDoc(channelRef));
+    if (!channelSnap.exists()) return;
+    await commitWithMeta(channelSnap.data());
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }

@@ -23,12 +23,22 @@ export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const MAX_SCOPED_CHUNK_UPLOAD_BYTES = 200 * 1024 * 1024;
 export const MAX_CHANNEL_STORAGE_BYTES = 200 * 1024 * 1024;
 export const MAX_SCOPED_CHUNKS = 340;
-export const CHUNK_RAW_BYTES = 640_000;
+export const CHUNK_RAW_BYTES = 660_000;
+export const CHAT_VIDEO_COMPRESS_THRESHOLD_BYTES = 5 * 1024 * 1024;
 
 export interface ProcessedPostMedia {
   mediaType: 'image' | 'video';
   mimeType: string;
   blob: Blob;
+  posterDataUrl: string;
+  durationSec: number;
+  width: number;
+  height: number;
+}
+
+export interface PreparedChatVideoMeta {
+  file: File;
+  mimeType: string;
   posterDataUrl: string;
   durationSec: number;
   width: number;
@@ -231,7 +241,11 @@ async function compressShortVideo(
   srcWidth: number,
   srcHeight: number,
   onProgress?: (pct: number) => void,
+  options?: { maxBytes?: number; targetBitrateFloor?: number; signal?: AbortSignal },
 ): Promise<{ blob: Blob; mimeType: string; width: number; height: number }> {
+  if (options?.signal?.aborted) {
+    throw new Error('ABORTED');
+  }
   if (typeof MediaRecorder === 'undefined') {
     throw new Error('VIDEO_TOO_LARGE');
   }
@@ -270,16 +284,27 @@ async function compressShortVideo(
 
   try {
     await new Promise<void>((resolve, reject) => {
+      if (options?.signal?.aborted) {
+        reject(new Error('ABORTED'));
+        return;
+      }
       const timeout = window.setTimeout(
         () => reject(new Error('VIDEO_TOO_LARGE')),
         5000,
       );
+      const onAbort = () => {
+        window.clearTimeout(timeout);
+        reject(new Error('ABORTED'));
+      };
+      options?.signal?.addEventListener('abort', onAbort, { once: true });
       video.oncanplay = () => {
         window.clearTimeout(timeout);
+        options?.signal?.removeEventListener('abort', onAbort);
         resolve();
       };
       video.onerror = () => {
         window.clearTimeout(timeout);
+        options?.signal?.removeEventListener('abort', onAbort);
         reject(new Error('VIDEO_TOO_LARGE'));
       };
     });
@@ -310,9 +335,14 @@ async function compressShortVideo(
     }
 
     const combinedStream = new MediaStream(tracks);
+    const maxAllowedBytes = options?.maxBytes ?? MAX_UPLOAD_BYTES;
+    const budgetBytes = Math.min(maxAllowedBytes, 8_000_000);
     const targetBps = Math.min(
-      950_000,
-      Math.max(350_000, Math.floor((8_000_000 * 8) / Math.max(1, durationSec))),
+      850_000,
+      Math.max(
+        options?.targetBitrateFloor ?? 300_000,
+        Math.floor((budgetBytes * 8) / Math.max(1, durationSec)),
+      ),
     );
     const recorder = new MediaRecorder(combinedStream, {
       mimeType: supportedMime,
@@ -338,6 +368,7 @@ async function compressShortVideo(
 
     let rafId = 0;
     const drawFrame = () => {
+      if (options?.signal?.aborted) return;
       ctx.drawImage(video, 0, 0, outW, outH);
       if (durationSec > 0) {
         onProgress?.(
@@ -358,9 +389,22 @@ async function compressShortVideo(
     }
     rafId = window.requestAnimationFrame(drawFrame);
 
-    await new Promise<void>((resolve) => {
-      video.onended = () => resolve();
-      window.setTimeout(resolve, (durationSec + 2) * 1000);
+    await new Promise<void>((resolve, reject) => {
+      if (options?.signal?.aborted) {
+        reject(new Error('ABORTED'));
+        return;
+      }
+      const timer = window.setTimeout(resolve, (durationSec + 2) * 1000);
+      const onAbort = () => {
+        window.clearTimeout(timer);
+        reject(new Error('ABORTED'));
+      };
+      options?.signal?.addEventListener('abort', onAbort, { once: true });
+      video.onended = () => {
+        window.clearTimeout(timer);
+        options?.signal?.removeEventListener('abort', onAbort);
+        resolve();
+      };
     });
 
     window.cancelAnimationFrame(rafId);
@@ -371,10 +415,14 @@ async function compressShortVideo(
       track.stop();
     }
 
+    if (options?.signal?.aborted) {
+      throw new Error('ABORTED');
+    }
+
     const blob = await donePromise;
     onProgress?.(100);
 
-    if (blob.size <= 0 || blob.size > MAX_UPLOAD_BYTES) {
+    if (blob.size <= 0 || blob.size > maxAllowedBytes) {
       throw new Error('VIDEO_TOO_LARGE');
     }
 
@@ -497,6 +545,158 @@ export async function processVideoForUpload(
   }
 }
 
+export async function prepareChatVideoMetadata(
+  file: File,
+  maxDurationSec: number,
+  maxBytes = MAX_CHANNEL_STORAGE_BYTES,
+): Promise<PreparedChatVideoMeta> {
+  const mimeType = normalizeVideoMimeType(file);
+  if (!mimeType) {
+    throw new Error('INVALID_MEDIA');
+  }
+  if (file.size <= 0) {
+    throw new Error('INVALID_MEDIA');
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const meta = await new Promise<{
+      duration: number;
+      width: number;
+      height: number;
+    }>((resolve, reject) => {
+      const video = document.createElement('video');
+      video.preload = 'metadata';
+      video.muted = true;
+      video.playsInline = true;
+      const timeout = window.setTimeout(
+        () => reject(new Error('INVALID_MEDIA')),
+        8000,
+      );
+      video.onloadedmetadata = () => {
+        window.clearTimeout(timeout);
+        const duration = Number.isFinite(video.duration) ? video.duration : 0;
+        const width = Math.min(4096, Math.max(1, video.videoWidth || 720));
+        const height = Math.min(4096, Math.max(1, video.videoHeight || 1280));
+        video.removeAttribute('src');
+        resolve({ duration, width, height });
+      };
+      video.onerror = () => {
+        window.clearTimeout(timeout);
+        reject(new Error('INVALID_MEDIA'));
+      };
+      video.src = objectUrl;
+    });
+
+    if (meta.duration <= 0) {
+      throw new Error('INVALID_MEDIA');
+    }
+    if (meta.duration > maxDurationSec) {
+      throw new Error('VIDEO_TOO_LONG');
+    }
+    // Allow slightly oversized raw files up to 220MB if short enough to compress cleanly
+    if (file.size > maxBytes && (meta.duration > 90 || file.size > 220 * 1024 * 1024)) {
+      throw new Error('VIDEO_TOO_LARGE');
+    }
+
+    const durationSec = Math.max(
+      1,
+      Math.min(maxDurationSec, Math.round(meta.duration)),
+    );
+    const posterDataUrl = await captureVideoPoster(
+      objectUrl,
+      meta.duration,
+      meta.width,
+      meta.height,
+    );
+
+    return {
+      file,
+      mimeType,
+      posterDataUrl,
+      durationSec,
+      width: meta.width,
+      height: meta.height,
+    };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export async function maybeCompressChatVideo(params: {
+  meta: PreparedChatVideoMeta;
+  maxBytes?: number;
+  onProgress?: (pct: number) => void;
+  signal?: AbortSignal;
+}): Promise<ProcessedPostMedia> {
+  const {
+    meta,
+    maxBytes = MAX_CHANNEL_STORAGE_BYTES,
+    onProgress,
+    signal,
+  } = params;
+  if (signal?.aborted) {
+    throw new Error('ABORTED');
+  }
+
+  const { file, mimeType, posterDataUrl, durationSec, width, height } = meta;
+  const bytesPerSec = file.size / Math.max(1, durationSec);
+  const shouldCompressForSpeed =
+    file.size > CHAT_VIDEO_COMPRESS_THRESHOLD_BYTES &&
+    durationSec <= 90 &&
+    file.size <= 65 * 1024 * 1024 &&
+    bytesPerSec > 150_000;
+
+  if (shouldCompressForSpeed) {
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const compressed = await compressShortVideo(
+        objectUrl,
+        durationSec,
+        width,
+        height,
+        onProgress,
+        { maxBytes, targetBitrateFloor: 280_000, signal },
+      );
+      if (compressed.blob.size > 0 && compressed.blob.size < file.size * 0.85) {
+        return {
+          mediaType: 'video',
+          mimeType: compressed.mimeType,
+          blob: compressed.blob,
+          posterDataUrl,
+          durationSec,
+          width: compressed.width,
+          height: compressed.height,
+        };
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message === 'ABORTED') {
+        throw err;
+      }
+      // Fall back transparently to uploading original file if within limit
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+
+  if (signal?.aborted) {
+    throw new Error('ABORTED');
+  }
+  if (file.size > maxBytes) {
+    throw new Error('VIDEO_TOO_LARGE');
+  }
+
+  return {
+    mediaType: 'video',
+    mimeType,
+    blob: file,
+    posterDataUrl,
+    durationSec,
+    width,
+    height,
+  };
+}
+
 export async function processShortVideoForPost(
   file: File,
   onCompressProgress?: (pct: number) => void,
@@ -518,6 +718,7 @@ export async function uploadPostMedia(params: {
   maxBytes?: number;
   maxChunks?: number;
   onProgress?: (pct: number) => void;
+  signal?: AbortSignal;
 }): Promise<string> {
   const {
     authorId,
@@ -528,7 +729,11 @@ export async function uploadPostMedia(params: {
     maxBytes = MAX_UPLOAD_BYTES,
     maxChunks = 30,
     onProgress,
+    signal,
   } = params;
+  if (signal?.aborted) {
+    throw new Error('ABORTED');
+  }
   const totalBytes = media.blob.size;
   if (totalBytes <= 0 || totalBytes > maxBytes) {
     throw new Error('VIDEO_TOO_LARGE');
@@ -574,43 +779,81 @@ export async function uploadPostMedia(params: {
   }
 
   let completed = 0;
-  const concurrency = chunkCount > 12 ? 6 : 3;
-  for (let i = 0; i < chunkCount; i += concurrency) {
-    const batchCount = Math.min(concurrency, chunkCount - i);
-    const batchIndices = Array.from({ length: batchCount }, (_, k) => i + k);
-    await Promise.all(
-      batchIndices.map(async (index) => {
-        const start = index * CHUNK_RAW_BYTES;
-        const end = Math.min(totalBytes, start + CHUNK_RAW_BYTES);
-        const sliceBuffer = await media.blob.slice(start, end).arrayBuffer();
-        const chunkData = bytesToBase64(new Uint8Array(sliceBuffer));
-        const chunkRef = doc(db, 'media', mediaId, 'chunks', `c_${index}`);
-        const chunkDoc: Record<string, unknown> = {
-          mediaId,
-          authorId,
-          index,
-          data: chunkData,
-          createdAt: serverTimestamp(),
-        };
-        if (safeAllowedUids) {
-          chunkDoc.visibility = 'scoped';
-          chunkDoc.allowedUids = safeAllowedUids;
-        } else {
-          chunkDoc.visibility = 'public';
+  let nextIndex = 0;
+  const concurrency = Math.min(chunkCount, chunkCount > 8 ? 8 : 4);
+
+  const uploadChunkWithRetry = async (index: number) => {
+    const start = index * CHUNK_RAW_BYTES;
+    const end = Math.min(totalBytes, start + CHUNK_RAW_BYTES);
+    const sliceBuffer = await media.blob.slice(start, end).arrayBuffer();
+    const chunkData = bytesToBase64(new Uint8Array(sliceBuffer));
+    const chunkRef = doc(db, 'media', mediaId, 'chunks', `c_${index}`);
+
+    let attempt = 0;
+    while (true) {
+      if (signal?.aborted) {
+        throw new Error('ABORTED');
+      }
+      const chunkDoc: Record<string, unknown> = {
+        mediaId,
+        authorId,
+        index,
+        data: chunkData,
+        createdAt: serverTimestamp(),
+      };
+      if (safeAllowedUids) {
+        chunkDoc.visibility = 'scoped';
+        chunkDoc.allowedUids = safeAllowedUids;
+      } else {
+        chunkDoc.visibility = 'public';
+      }
+      try {
+        await setDoc(chunkRef, chunkDoc);
+        return;
+      } catch (error) {
+        const code = (error as { code?: string })?.code ?? '';
+        if (
+          attempt < 2 &&
+          code !== 'permission-denied' &&
+          !signal?.aborted
+        ) {
+          attempt += 1;
+          await new Promise((r) => window.setTimeout(r, attempt * 400));
+          continue;
         }
-        try {
-          await setDoc(chunkRef, chunkDoc);
-        } catch (error) {
-          handleFirestoreError(
-            error,
-            OperationType.CREATE,
-            `media/${mediaId}/chunks/c_${index}`,
+        handleFirestoreError(
+          error,
+          OperationType.CREATE,
+          `media/${mediaId}/chunks/c_${index}`,
+        );
+      }
+    }
+  };
+
+  try {
+    await Promise.all(
+      Array.from({ length: concurrency }, async () => {
+        while (true) {
+          if (signal?.aborted) {
+            throw new Error('ABORTED');
+          }
+          const idx = nextIndex;
+          nextIndex += 1;
+          if (idx >= chunkCount) break;
+          await uploadChunkWithRetry(idx);
+          completed += 1;
+          onProgress?.(
+            Math.min(99, Math.round(3 + (completed / chunkCount) * 96)),
           );
         }
-        completed += 1;
-        onProgress?.(Math.min(99, Math.round(3 + (completed / chunkCount) * 96)));
       }),
     );
+  } catch (err) {
+    if (signal?.aborted || (err instanceof Error && err.message === 'ABORTED')) {
+      void deletePostMediaBestEffort(mediaId);
+      throw new Error('ABORTED');
+    }
+    throw err;
   }
 
   const cachedBlobUrl = URL.createObjectURL(media.blob);
@@ -696,6 +939,7 @@ export async function uploadChatOrChannelMedia(params: {
   allowedUids?: string[];
   channelId?: string;
   onProgress?: (pct: number) => void;
+  signal?: AbortSignal;
 }): Promise<{ mediaId?: string; mediaUrl?: string }> {
   const {
     authorId,
@@ -705,7 +949,12 @@ export async function uploadChatOrChannelMedia(params: {
     allowedUids,
     channelId,
     onProgress,
+    signal,
   } = params;
+
+  if (signal?.aborted) {
+    throw new Error('ABORTED');
+  }
 
   const storageEnabled =
     import.meta.env.VITE_ENABLE_FIREBASE_STORAGE === 'true';
@@ -742,6 +991,7 @@ export async function uploadChatOrChannelMedia(params: {
     maxBytes: MAX_SCOPED_CHUNK_UPLOAD_BYTES,
     maxChunks: MAX_SCOPED_CHUNKS,
     onProgress,
+    signal,
   });
   return { mediaId };
 }
@@ -765,29 +1015,31 @@ export async function loadPostMediaUrl(
       : fallbackMimeType || 'video/mp4';
     const chunkCount = metaData ? Number(metaData.chunkCount ?? 0) : 0;
 
-    const parts: BlobPart[] = [];
+    let parts: BlobPart[] = [];
     if (chunkCount > 0) {
-      const batchSize = chunkCount > 24 ? 10 : 6;
+      const orderedParts = new Array<BlobPart | null>(chunkCount).fill(null);
+      const concurrency = Math.min(chunkCount, chunkCount > 12 ? 10 : 6);
+      let nextIdx = 0;
       let loaded = 0;
-      for (let i = 0; i < chunkCount; i += batchSize) {
-        const count = Math.min(batchSize, chunkCount - i);
-        const indices = Array.from({ length: count }, (_, k) => i + k);
-        const snaps = await Promise.all(
-          indices.map((idx) =>
-            getDoc(doc(db, 'media', mediaId, 'chunks', `c_${idx}`)),
-          ),
-        );
-        for (const d of snaps) {
-          if (d.exists()) {
-            const raw = String(d.data().data ?? '');
-            if (raw.length > 0) {
-              parts.push(base64ToBytes(raw));
+      await Promise.all(
+        Array.from({ length: concurrency }, async () => {
+          while (true) {
+            const idx = nextIdx;
+            nextIdx += 1;
+            if (idx >= chunkCount) break;
+            const d = await getDoc(doc(db, 'media', mediaId, 'chunks', `c_${idx}`));
+            if (d.exists()) {
+              const raw = String(d.data().data ?? '');
+              if (raw.length > 0) {
+                orderedParts[idx] = base64ToBytes(raw);
+              }
             }
+            loaded += 1;
+            onProgress?.(Math.min(99, Math.round((loaded / chunkCount) * 100)));
           }
-          loaded += 1;
-        }
-        onProgress?.(Math.min(99, Math.round((loaded / chunkCount) * 100)));
-      }
+        }),
+      );
+      parts = orderedParts.filter((p): p is BlobPart => p !== null);
     } else {
       const chunksSnap = await getDocs(
         query(

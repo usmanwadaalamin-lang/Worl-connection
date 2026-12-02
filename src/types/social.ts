@@ -85,6 +85,7 @@ export interface ChatMessage {
   mediaHeight?: number;
   timestamp: string;
   read?: boolean;
+  pending?: boolean;
   error?: string;
 }
 
@@ -131,6 +132,7 @@ export interface GroupMessageItem {
   seq?: number;
   timestamp: string;
   ms: number;
+  pending?: boolean;
 }
 
 export type VipBillingCycle = 'weekly' | 'monthly' | 'once';
@@ -184,6 +186,7 @@ export interface ChannelPostItem {
   visibility?: 'public' | 'vip';
   timestamp: string;
   ms: number;
+  pending?: boolean;
 }
 
 export type ReceiptAiVerdict = 'match' | 'review' | 'mismatch' | 'unavailable';

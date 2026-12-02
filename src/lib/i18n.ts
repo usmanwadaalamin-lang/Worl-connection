@@ -155,8 +155,12 @@ export interface Translations {
   uploadPhotoBtn: string;
   removePhotoBtn: string;
   onlineLabel: string;
+  msgSendingLabel: string;
   msgSentLabel: string;
   msgReadLabel: string;
+  msgFailedLabel: string;
+  msgRetryBtn: string;
+  msgCancelSendBtn: string;
   settingsTitle: string;
   aboutApp: string;
   signOutSub: string;
@@ -663,8 +667,12 @@ const HAUSA: Translations = {
   uploadPhotoBtn: 'Saka Hoto',
   removePhotoBtn: 'Cire',
   onlineLabel: 'Yana kan layi',
+  msgSendingLabel: 'Ana turawa...',
   msgSentLabel: 'An tura',
   msgReadLabel: 'An karanta',
+  msgFailedLabel: 'Bai tafi ba',
+  msgRetryBtn: 'Sake turawa',
+  msgCancelSendBtn: 'Soke',
   settingsTitle: 'Saituna',
   aboutApp: 'Game da Manhaja',
   signOutSub: 'Fita daga asusu',
@@ -1186,8 +1194,12 @@ const ENGLISH: Translations = {
   uploadPhotoBtn: 'Upload Photo',
   removePhotoBtn: 'Remove',
   onlineLabel: 'Online',
+  msgSendingLabel: 'Sending...',
   msgSentLabel: 'Sent',
   msgReadLabel: 'Read',
+  msgFailedLabel: 'Not sent',
+  msgRetryBtn: 'Retry',
+  msgCancelSendBtn: 'Cancel',
   settingsTitle: 'Settings',
   aboutApp: 'About App',
   signOutSub: 'Sign out of your account',
