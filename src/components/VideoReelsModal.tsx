@@ -95,6 +95,8 @@ function CommunityReelSlide({
   const [paused, setPaused] = useState(false);
   const [progressPct, setProgressPct] = useState(0);
   const [liked, setLiked] = useState(post.liked);
+  const [optimisticLiked, setOptimisticLiked] = useState<boolean | null>(null);
+  const [togglingLike, setTogglingLike] = useState(false);
 
   // Live like sync when this slide is active or preloaded
   useEffect(() => {
@@ -104,6 +106,7 @@ function CommunityReelSlide({
       doc(db, 'posts', post.id, 'likes', currentUserId),
       (snap) => {
         setLiked(snap.exists());
+        setOptimisticLiked(null);
       },
       (error) => {
         handleFirestoreError(error, OperationType.GET, likePath);
@@ -165,6 +168,28 @@ function CommunityReelSlide({
       setPaused(true);
     }
   };
+
+  const handleLikeTap = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (togglingLike) return;
+    const currentLiked = optimisticLiked !== null ? optimisticLiked : liked;
+    const nextLiked = !currentLiked;
+    setOptimisticLiked(nextLiked);
+    setTogglingLike(true);
+    try {
+      await onToggleLike(post, currentLiked);
+    } catch {
+      setOptimisticLiked(null);
+    } finally {
+      setTogglingLike(false);
+    }
+  };
+
+  const displayLiked = optimisticLiked !== null ? optimisticLiked : liked;
+  const displayLikesCount =
+    optimisticLiked !== null && optimisticLiked !== liked
+      ? Math.max(0, post.likes + (optimisticLiked ? 1 : -1))
+      : post.likes;
 
   const avatarSrc = author?.avatarUrl || post.authorAvatarUrl;
 
@@ -234,7 +259,7 @@ function CommunityReelSlide({
           type="button"
           onClick={handleTogglePlayPause}
           aria-label="Play video"
-          className="absolute inset-0 flex items-center justify-center bg-black/15 pointer-events-auto"
+          className="absolute inset-0 z-10 flex items-center justify-center bg-black/15 pointer-events-auto"
         >
           <span className="w-16 h-16 rounded-full bg-black/60 backdrop-blur-xs border border-white/20 flex items-center justify-center text-white shadow-xl">
             <Play className="w-8 h-8 fill-current ml-1" />
@@ -243,9 +268,9 @@ function CommunityReelSlide({
       )}
 
       {/* Bottom Gradient + Author Info */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-56 bg-gradient-to-t from-black/90 via-black/45 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-56 bg-gradient-to-t from-black/90 via-black/45 to-transparent" />
 
-      <div className="absolute left-3.5 right-20 bottom-6 z-10 space-y-2 pointer-events-auto">
+      <div className="absolute left-3.5 right-20 bottom-6 z-20 space-y-2 pointer-events-auto">
         <div className="flex items-center gap-2.5">
           <Avatar
             name={post.user}
@@ -278,34 +303,38 @@ function CommunityReelSlide({
       </div>
 
       {/* Right-Side TikTok / Facebook Reels Action Rail */}
-      <div className="absolute right-3 bottom-20 z-20 flex flex-col items-center gap-4">
+      <div className="absolute right-3 bottom-7 z-30 flex flex-col items-center gap-3.5">
         <button
           type="button"
-          onClick={() => void onToggleLike(post, liked)}
-          aria-label={liked ? 'Unlike' : 'Like'}
-          className="flex flex-col items-center gap-1 group"
+          onClick={handleLikeTap}
+          disabled={togglingLike}
+          aria-label={displayLiked ? 'Unlike' : 'Like'}
+          className="flex flex-col items-center gap-1 group cursor-pointer"
         >
           <span
             className={`w-11 h-11 rounded-full flex items-center justify-center backdrop-blur-sm border transition-transform active:scale-90 ${
-              liked
+              displayLiked
                 ? 'bg-rose-600/90 border-rose-400 text-white'
-                : 'bg-black/50 border-white/20 text-white group-hover:bg-black/70'
+                : 'bg-black/55 border-white/25 text-white group-hover:bg-black/75'
             }`}
           >
-            <Heart className={`w-5 h-5 ${liked ? 'fill-current' : ''}`} />
+            <Heart className={`w-5 h-5 ${displayLiked ? 'fill-current' : ''}`} />
           </span>
           <span className="text-[11px] font-bold tabular-nums drop-shadow">
-            {post.likes}
+            {displayLikesCount}
           </span>
         </button>
 
         <button
           type="button"
-          onClick={() => onOpenComments(post)}
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenComments(post);
+          }}
           aria-label={t.commentsTitle}
-          className="flex flex-col items-center gap-1 group"
+          className="flex flex-col items-center gap-1 group cursor-pointer"
         >
-          <span className="w-11 h-11 rounded-full bg-black/50 border border-white/20 text-white flex items-center justify-center backdrop-blur-sm group-hover:bg-black/70 transition-transform active:scale-90">
+          <span className="w-11 h-11 rounded-full bg-black/55 border border-white/25 text-white flex items-center justify-center backdrop-blur-sm group-hover:bg-black/75 transition-transform active:scale-90">
             <MessageCircle className="w-5 h-5" />
           </span>
           <span className="text-[11px] font-bold tabular-nums drop-shadow">
@@ -315,11 +344,14 @@ function CommunityReelSlide({
 
         <button
           type="button"
-          onClick={() => onShare(post)}
+          onClick={(e) => {
+            e.stopPropagation();
+            onShare(post);
+          }}
           aria-label={t.share}
-          className="flex flex-col items-center gap-1 group"
+          className="flex flex-col items-center gap-1 group cursor-pointer"
         >
-          <span className="w-11 h-11 rounded-full bg-black/50 border border-white/20 text-white flex items-center justify-center backdrop-blur-sm group-hover:bg-black/70 transition-transform active:scale-90">
+          <span className="w-11 h-11 rounded-full bg-black/55 border border-white/25 text-white flex items-center justify-center backdrop-blur-sm group-hover:bg-black/75 transition-transform active:scale-90">
             <Share2 className="w-5 h-5" />
           </span>
           <span className="text-[11px] font-bold drop-shadow">{t.share}</span>
@@ -327,11 +359,14 @@ function CommunityReelSlide({
 
         <button
           type="button"
-          onClick={onToggleMute}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleMute();
+          }}
           aria-label={muted ? t.reelsUnmuteBtn : t.reelsMuteBtn}
-          className="flex flex-col items-center gap-1 group"
+          className="flex flex-col items-center gap-1 group cursor-pointer"
         >
-          <span className="w-11 h-11 rounded-full bg-black/50 border border-white/20 text-white flex items-center justify-center backdrop-blur-sm group-hover:bg-black/70">
+          <span className="w-11 h-11 rounded-full bg-black/55 border border-white/25 text-white flex items-center justify-center backdrop-blur-sm group-hover:bg-black/75">
             {muted ? (
               <VolumeX className="w-5 h-5 text-amber-300" />
             ) : (
@@ -343,11 +378,14 @@ function CommunityReelSlide({
         {videoUrl && (
           <button
             type="button"
-            onClick={handleTogglePlayPause}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleTogglePlayPause();
+            }}
             aria-label={paused ? 'Play' : 'Pause'}
-            className="flex flex-col items-center gap-1 group"
+            className="flex flex-col items-center gap-1 group cursor-pointer"
           >
-            <span className="w-10 h-10 rounded-full bg-black/50 border border-white/20 text-white flex items-center justify-center backdrop-blur-sm">
+            <span className="w-10 h-10 rounded-full bg-black/55 border border-white/25 text-white flex items-center justify-center backdrop-blur-sm">
               {paused ? (
                 <Play className="w-4 h-4 fill-current ml-0.5" />
               ) : (
@@ -716,18 +754,42 @@ export function VideoReelsModal({
     >
       {/* Top Overlay Controls */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center justify-between gap-2 px-3.5 pt-3.5 pb-8 bg-gradient-to-b from-black/80 via-black/35 to-transparent">
-        <div className="pointer-events-auto flex items-center gap-2">
+        <div className="pointer-events-auto flex items-center gap-1.5">
           <button
             type="button"
             onClick={onClose}
             aria-label={t.cancel}
-            className="min-h-[40px] min-w-[40px] px-2.5 rounded-full bg-black/55 hover:bg-black/80 border border-white/20 text-white inline-flex items-center justify-center backdrop-blur-xs transition-colors"
+            className="min-h-[38px] min-w-[38px] px-2 rounded-full bg-black/60 hover:bg-black/85 border border-white/20 text-white inline-flex items-center justify-center backdrop-blur-xs transition-colors"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <span className="px-2.5 py-1 rounded-full bg-black/55 border border-white/15 text-xs font-bold tabular-nums backdrop-blur-xs">
+          <span className="px-2.5 py-1 rounded-full bg-black/60 border border-white/15 text-xs font-bold tabular-nums backdrop-blur-xs">
             {activeIndex + 1} / {itemsCount}
           </span>
+          {itemsCount > 1 && (
+            <div className="flex items-center gap-1 ml-0.5">
+              <button
+                type="button"
+                onClick={() => scrollToIndex(activeIndex - 1)}
+                disabled={activeIndex <= 0}
+                aria-label={t.reelsPrevBtn}
+                title={t.reelsPrevBtn}
+                className="w-8 h-8 rounded-full bg-black/60 hover:bg-black/85 border border-white/20 text-white flex items-center justify-center backdrop-blur-xs disabled:opacity-30 transition-all"
+              >
+                <ChevronUp className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToIndex(activeIndex + 1)}
+                disabled={activeIndex >= itemsCount - 1}
+                aria-label={t.reelsNextBtn}
+                title={t.reelsNextBtn}
+                className="w-8 h-8 rounded-full bg-black/60 hover:bg-black/85 border border-white/20 text-white flex items-center justify-center backdrop-blur-xs disabled:opacity-30 transition-all"
+              >
+                <ChevronDown className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </div>
 
         <button
@@ -789,34 +851,6 @@ export function VideoReelsModal({
                 onEndedAdvance={() => scrollToIndex(idx + 1)}
               />
             ))}
-      </div>
-
-      {/* Persistent Quick Up / Down Jump Controls (Works cleanly for YouTube & Desktop too) */}
-      <div
-        className={`absolute right-3 z-20 flex flex-col gap-2 ${
-          feed.kind === 'youtube' ? 'bottom-20' : 'top-1/2 -translate-y-1/2'
-        }`}
-      >
-        <button
-          type="button"
-          onClick={() => scrollToIndex(activeIndex - 1)}
-          disabled={activeIndex <= 0}
-          aria-label={t.reelsPrevBtn}
-          title={t.reelsPrevBtn}
-          className="w-10 h-10 rounded-full bg-black/55 hover:bg-black/80 border border-white/20 text-white flex items-center justify-center backdrop-blur-xs disabled:opacity-30 transition-all"
-        >
-          <ChevronUp className="w-5 h-5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => scrollToIndex(activeIndex + 1)}
-          disabled={activeIndex >= itemsCount - 1}
-          aria-label={t.reelsNextBtn}
-          title={t.reelsNextBtn}
-          className="w-10 h-10 rounded-full bg-black/55 hover:bg-black/80 border border-white/20 text-white flex items-center justify-center backdrop-blur-xs disabled:opacity-30 transition-all"
-        >
-          <ChevronDown className="w-5 h-5" />
-        </button>
       </div>
 
       {/* End of Feed Replay Prompt */}

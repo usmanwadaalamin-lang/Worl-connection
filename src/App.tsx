@@ -1573,10 +1573,62 @@ export default function App() {
   };
 
   const handleShare = (post: Post) => {
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(`${post.user}: ${post.text}`).catch(() => {});
+    const shareUrl = `${window.location.origin}/?post=${encodeURIComponent(post.id)}`;
+    const snippet = post.text.trim();
+    const shareText = snippet
+      ? `${post.user}: ${snippet}`
+      : `${post.user} • World Connection`;
+    const fullText = `${shareText}\n${shareUrl}`;
+
+    const fallbackCopy = () => {
+      let copied = false;
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = fullText;
+        textarea.setAttribute('readonly', '');
+        textarea.className = 'fixed -left-[9999px] top-0 opacity-0 select-text';
+        document.body.appendChild(textarea);
+        textarea.focus({ preventScroll: true });
+        textarea.select();
+        textarea.setSelectionRange(0, fullText.length);
+        copied = document.execCommand('copy');
+        document.body.removeChild(textarea);
+      } catch {
+        copied = false;
+      }
+      if (copied) {
+        setToast(`${t.toastCopiedPrefix} ${post.user}`);
+      }
+    };
+
+    const copyToClipboard = () => {
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard
+          .writeText(fullText)
+          .then(() => setToast(`${t.toastCopiedPrefix} ${post.user}`))
+          .catch(() => fallbackCopy());
+      } else {
+        fallbackCopy();
+      }
+    };
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      navigator
+        .share({
+          title: `${post.user} • World Connection`,
+          text: shareText,
+          url: shareUrl,
+        })
+        .catch((err) => {
+          if (err && typeof err === 'object' && 'name' in err && err.name === 'AbortError') {
+            return;
+          }
+          copyToClipboard();
+        });
+      return;
     }
-    setToast(`${t.toastCopiedPrefix} ${post.user}`);
+
+    copyToClipboard();
   };
 
   const handleToggleFollow = async (targetUserId: string) => {
@@ -2295,7 +2347,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-sm font-medium shadow-lg whitespace-nowrap"
+          className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-[70] max-w-[90vw] truncate px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-sm font-medium shadow-lg"
         >
           {toast}
         </div>
