@@ -18,6 +18,7 @@ import {
   YouTubeVideoItem,
 } from '../lib/youtube';
 import { YouTubeEmbed } from './YouTubeEmbed';
+import { VideoReelsModal } from './VideoReelsModal';
 
 interface YouTubeWatchTabProps {
   t: Translations;
@@ -45,6 +46,7 @@ export function YouTubeWatchTab({ t }: YouTubeWatchTabProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeVideo, setActiveVideo] = useState<YouTubeVideoItem | null>(null);
+  const [reelsIndex, setReelsIndex] = useState<number | null>(null);
   const [feedSource, setFeedSource] = useState<'api' | 'rss'>('rss');
 
   const loadFeed = useCallback(
@@ -133,23 +135,35 @@ export function YouTubeWatchTab({ t }: YouTubeWatchTabProps) {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() =>
-              void loadFeed({
-                query: activeQuery,
-                channelId: activeChannelId,
-                bypassCache: true,
-              })
-            }
-            disabled={loading}
-            aria-label={t.ytRefreshBtn}
-            title={t.ytRefreshBtn}
-            className="min-h-[38px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 shrink-0"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span className="hidden sm:inline">{t.ytRefreshBtn}</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {videos.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setReelsIndex(0)}
+                className="min-h-[38px] px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors shrink-0"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>{t.reelsModeBtn}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                void loadFeed({
+                  query: activeQuery,
+                  channelId: activeChannelId,
+                  bypassCache: true,
+                })
+              }
+              disabled={loading}
+              aria-label={t.ytRefreshBtn}
+              title={t.ytRefreshBtn}
+              className="min-h-[38px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">{t.ytRefreshBtn}</span>
+            </button>
+          </div>
         </div>
 
         <form onSubmit={handleSearchSubmit} className="flex items-center gap-2">
@@ -305,14 +319,17 @@ export function YouTubeWatchTab({ t }: YouTubeWatchTabProps) {
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {videos.map((video) => {
+          {videos.map((video, idx) => {
             const isPlaying = activeVideo?.id === video.id;
             const dateLabel = formatVideoDate(video.publishedAt);
             return (
               <button
                 key={video.id}
                 type="button"
-                onClick={() => setActiveVideo(video)}
+                onClick={() => {
+                  setActiveVideo(video);
+                  setReelsIndex(idx);
+                }}
                 className={`text-left bg-white dark:bg-slate-900 border rounded-2xl overflow-hidden transition-all hover:shadow-md group ${
                   isPlaying
                     ? 'border-emerald-500 ring-2 ring-emerald-500/25'
@@ -353,6 +370,19 @@ export function YouTubeWatchTab({ t }: YouTubeWatchTabProps) {
             );
           })}
         </div>
+      )}
+
+      {reelsIndex !== null && videos.length > 0 && (
+        <VideoReelsModal
+          open={true}
+          initialIndex={reelsIndex}
+          t={t}
+          onClose={() => setReelsIndex(null)}
+          feed={{
+            kind: 'youtube',
+            videos,
+          }}
+        />
       )}
     </div>
   );

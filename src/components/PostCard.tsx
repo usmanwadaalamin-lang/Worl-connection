@@ -40,6 +40,7 @@ interface PostCardProps {
   onSaveAnalysis: (postId: string, analysis: string) => Promise<void>;
   onShare: (post: Post) => void;
   onDeletePost?: (post: Post) => Promise<void>;
+  onOpenReels?: (post: Post) => void;
 }
 
 export function PostCard({
@@ -53,6 +54,7 @@ export function PostCard({
   onSaveAnalysis,
   onShare,
   onDeletePost,
+  onOpenReels,
 }: PostCardProps) {
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [comments, setComments] = useState<CommentItem[]>([]);
@@ -179,6 +181,10 @@ export function PostCard({
   };
 
   const handlePlayShortVideo = async () => {
+    if (onOpenReels) {
+      onOpenReels(post);
+      return;
+    }
     if (!post.mediaId || mediaLoading) return;
     setMediaLoading(true);
     setMediaLoadError(false);

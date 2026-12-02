@@ -97,14 +97,25 @@ export function extractYouTubeChannelId(input: string): string | null {
   return null;
 }
 
-export function getYouTubeEmbedUrl(videoId: string, autoplay = false): string {
+export function getYouTubeEmbedUrl(
+  videoId: string,
+  autoplay = false,
+  enableJsApi = false,
+): string {
   if (!VIDEO_ID_RE.test(videoId)) return '';
   const params = new URLSearchParams({
     rel: '0',
     modestbranding: '1',
+    playsinline: '1',
   });
   if (autoplay) {
     params.set('autoplay', '1');
+  }
+  if (enableJsApi) {
+    params.set('enablejsapi', '1');
+    if (typeof window !== 'undefined' && window.location?.origin) {
+      params.set('origin', window.location.origin);
+    }
   }
   return `https://www.youtube.com/embed/${videoId}?${params.toString()}`;
 }

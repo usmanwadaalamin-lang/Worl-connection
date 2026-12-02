@@ -13,6 +13,7 @@ import { ChannelRoom, Post, SponsoredPost, UserProfile } from '../types/social';
 import { Translations } from '../lib/i18n';
 import { Avatar } from './Avatar';
 import { PostCard } from './PostCard';
+import { VideoReelsModal } from './VideoReelsModal';
 import { YouTubeWatchTab } from './YouTubeWatchTab';
 
 interface UpdatesViewProps {
@@ -67,8 +68,10 @@ export function UpdatesView({
     onSubTabChange?.(next);
   };
   const [feedFilter, setFeedFilter] = useState<'all' | 'video' | 'image'>('all');
+  const [reelsIndex, setReelsIndex] = useState<number | null>(null);
   const activeAds = sponsoredPosts.filter((ad) => ad.status === 'active');
-  const videoPostsCount = posts.filter((p) => p.mediaType === 'video').length;
+  const videoPosts = posts.filter((p) => p.mediaType === 'video');
+  const videoPostsCount = videoPosts.length;
   const photoPostsCount = posts.filter((p) => p.mediaType === 'image').length;
   const filteredPosts =
     feedFilter === 'all'
@@ -402,6 +405,21 @@ export function UpdatesView({
           </div>
         </div>
 
+        {videoPostsCount > 0 && (
+          <div className="flex justify-end px-1">
+            <button
+              type="button"
+              onClick={() => setReelsIndex(0)}
+              className="min-h-[36px] px-3.5 rounded-xl bg-gradient-to-r from-rose-600 to-emerald-600 text-white text-xs font-bold shadow-xs hover:opacity-95 transition-opacity inline-flex items-center gap-1.5"
+            >
+              <Video className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {t.reelsModeBtn} ({videoPostsCount})
+              </span>
+            </button>
+          </div>
+        )}
+
         {filteredPosts.length === 0 ? (
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center space-y-3">
             <p className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
@@ -449,6 +467,10 @@ export function UpdatesView({
                   onSaveAnalysis={onSaveAnalysis}
                   onShare={onShare}
                   onDeletePost={onDeletePost}
+                  onOpenReels={(clickedPost) => {
+                    const idx = videoPosts.findIndex((vp) => vp.id === clickedPost.id);
+                    setReelsIndex(idx >= 0 ? idx : 0);
+                  }}
                 />
               );
             })}
@@ -456,6 +478,24 @@ export function UpdatesView({
         )}
       </div>
         </>
+      )}
+
+      {reelsIndex !== null && videoPosts.length > 0 && (
+        <VideoReelsModal
+          open={true}
+          initialIndex={reelsIndex}
+          t={t}
+          onClose={() => setReelsIndex(null)}
+          feed={{
+            kind: 'community',
+            posts: videoPosts,
+            users,
+            currentUserId: currentUser.id,
+            onToggleLike,
+            onAddComment,
+            onShare,
+          }}
+        />
       )}
     </section>
   );

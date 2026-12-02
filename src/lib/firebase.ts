@@ -19,7 +19,7 @@ function createFirestoreDb() {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
+        experimentalAutoDetectLongPolling: true,
         localCache: persistentLocalCache({
           tabManager: persistentMultipleTabManager(),
         }),
@@ -31,7 +31,7 @@ function createFirestoreDb() {
       return initializeFirestore(
         app,
         {
-          experimentalForceLongPolling: true,
+          experimentalAutoDetectLongPolling: true,
           localCache: memoryLocalCache(),
         },
         firebaseConfig.firestoreDatabaseId,
@@ -98,32 +98,117 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+function hasValidFirebaseConfigShape(): boolean {
+  const projectId = String(firebaseConfig.projectId || '').trim();
+  const apiKey = String(firebaseConfig.apiKey || '').trim();
+  const dbId = String(firebaseConfig.firestoreDatabaseId || '').trim();
+  if (!projectId || !apiKey || !dbId) return false;
+  if (projectId === 'remixed-project-id' || apiKey.includes('YOUR_')) {
+    return false;
+  }
+  return true;
+}
+
+async function waitForBootSettle(): Promise<void> {
+  if (typeof window === 'undefined') return;
+
+  const waitLoad =
+    typeof document !== 'undefined' && document.readyState !== 'complete'
+      ? new Promise<void>((resolve) => {
+          const timer = window.setTimeout(resolve, 2500);
+          window.addEventListener(
+            'load',
+            () => {
+              window.clearTimeout(timer);
+              resolve();
+            },
+            { once: true },
+          );
+        })
+      : Promise.resolve();
+
+  const waitAuth = Promise.race([
+    auth.authStateReady().catch(() => undefined),
+    new Promise<void>((resolve) => window.setTimeout(resolve, 2500)),
+  ]);
+
+  await Promise.all([waitLoad, waitAuth]);
+}
+
+async function verifyFirestoreEndpointReachable(): Promise<
+  'reachable' | 'misconfigured' | 'network_error'
+> {
+  if (typeof fetch !== 'function') return 'network_error';
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 8000);
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      firebaseConfig.projectId,
+    )}/databases/${encodeURIComponent(
+      firebaseConfig.firestoreDatabaseId,
+    )}/documents/test/connection?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+    const res = await fetch(url, {
+      method: 'GET',
+      signal: controller.signal,
+    });
+    window.clearTimeout(timer);
+    if (res.status === 200 || res.status === 401 || res.status === 403) {
+      return 'reachable';
+    }
+    if (res.status === 400 || res.status === 404) {
+      return 'misconfigured';
+    }
+    return 'network_error';
+  } catch {
+    return 'network_error';
+  }
+}
+
 async function testConnection() {
+  if (!hasValidFirebaseConfigShape()) {
+    console.error('Please check your Firebase configuration.');
+    return;
+  }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return;
   }
-  const delays = [0, 2000, 4500];
-  for (let i = 0; i < delays.length; i += 1) {
-    if (delays[i] > 0) {
-      await new Promise((resolve) => window.setTimeout(resolve, delays[i]));
-    }
-    try {
-      await getDocFromServer(doc(db, 'test', 'connection'));
+
+  await waitForBootSettle();
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return;
+  }
+
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+    return;
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    const isOfflineErr =
+      msg.includes('the client is offline') || msg.includes('unavailable');
+    if (!isOfflineErr) {
+      // Reached Firestore backend (e.g., permission-denied on test/connection) -> healthy connection.
       return;
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      const isOfflineErr =
-        msg.includes('the client is offline') || msg.includes('unavailable');
-      if (!isOfflineErr) {
-        // Reached Firestore backend (e.g., permission-denied on test/connection) -> healthy connection.
-        return;
+    }
+
+    const endpointStatus = await verifyFirestoreEndpointReachable();
+    if (endpointStatus === 'misconfigured') {
+      console.error('Please check your Firebase configuration.');
+      return;
+    }
+    if (endpointStatus === 'reachable') {
+      // Config is valid and Firestore REST is reachable; retry WebChannel once after a short settle.
+      await new Promise((resolve) => window.setTimeout(resolve, 2000));
+      try {
+        await getDocFromServer(doc(db, 'test', 'connection'));
+      } catch {
+        // Ignore transient WebChannel delay on weak mobile connections; SDK auto-reconnects.
       }
-      if (
-        i === delays.length - 1 &&
-        (typeof navigator === 'undefined' || navigator.onLine)
-      ) {
-        console.error('Please check your Firebase configuration.');
-      }
+      return;
+    }
+
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      console.error('Please check your Firebase configuration.');
     }
   }
 }

@@ -465,6 +465,17 @@ export interface Translations {
   ytApiNotEnabledNotice: string;
   ytApiQuotaNotice: string;
   ytRssModeNotice: string;
+  // Reels / Vertical Swipe Video Player
+  reelsModeBtn: string;
+  reelsAutoNextOn: string;
+  reelsAutoNextOff: string;
+  reelsSwipeHint: string;
+  reelsPrevBtn: string;
+  reelsNextBtn: string;
+  reelsEndReached: string;
+  reelsWatchAgain: string;
+  reelsMuteBtn: string;
+  reelsUnmuteBtn: string;
   // Buy Data (SMEPlug)
   buyDataNavBtn: string;
   buyDataTitle: string;
@@ -993,6 +1004,16 @@ const HAUSA: Translations = {
     'Iyakar neman YouTube API ta cika na dan lokaci — ana amfani da tashoshin RSS kyauta.',
   ytRssModeNotice:
     'Ana nuna sabbin bidiyoyi daga tashoshin RSS kyauta. Hakanan za ka iya liƙa kowane link na YouTube ko Channel ID (UC...).',
+  reelsModeBtn: 'Yanayin Reels',
+  reelsAutoNextOn: 'Canza Kai Tsaye: A Kunne',
+  reelsAutoNextOff: 'Canza Kai Tsaye: A Kashe',
+  reelsSwipeHint: 'Ja sama ko ƙasa don shiga wani bidiyo',
+  reelsPrevBtn: 'Bidiyon Baya',
+  reelsNextBtn: 'Bidiyo Na Gaba',
+  reelsEndReached: 'An gama duka bidiyoyin',
+  reelsWatchAgain: 'Sake Duba Daga Farko',
+  reelsMuteBtn: 'Kashe Ƙara',
+  reelsUnmuteBtn: 'Kunna Ƙara',
   buyDataNavBtn: 'Data & Kati',
   buyDataTitle: 'Sayi Data da Kati (VTU)',
   buyDataSubtitle: 'MTN, Airtel, Glo da 9mobile cikin sauri ta SMEPlug',
@@ -1519,6 +1540,16 @@ const ENGLISH: Translations = {
     'YouTube API daily quota is temporarily reached — showing free, zero-quota RSS channel feeds.',
   ytRssModeNotice:
     'Showing fresh videos from free zero-quota YouTube channel feeds. You can also paste any YouTube link or Channel ID (UC...).',
+  reelsModeBtn: 'Reels Mode',
+  reelsAutoNextOn: 'Auto-Next: On',
+  reelsAutoNextOff: 'Auto-Next: Off',
+  reelsSwipeHint: 'Swipe up or down anytime for next video',
+  reelsPrevBtn: 'Previous video',
+  reelsNextBtn: 'Next video',
+  reelsEndReached: 'You reached the end of the videos',
+  reelsWatchAgain: 'Replay from Start',
+  reelsMuteBtn: 'Mute',
+  reelsUnmuteBtn: 'Unmute',
   buyDataNavBtn: 'Data & Airtime',
   buyDataTitle: 'Buy Data & Airtime',
   buyDataSubtitle: 'Instant MTN, Airtel, Glo & 9mobile bundles & recharge via SMEPlug',
