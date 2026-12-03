@@ -1,6 +1,7 @@
 import { auth } from './firebase';
 import {
   BuyDataReceiptResponse,
+  DataGatewayProvider,
   SmePlugCatalogResponse,
 } from '../types/social';
 
@@ -20,7 +21,7 @@ export function isValidNigerianPhone(raw: string): boolean {
 
 export async function fetchSmePlugCatalog(
   forceRefresh = false,
-  provider?: 'vtpass' | 'smeplug',
+  provider?: DataGatewayProvider,
 ): Promise<SmePlugCatalogResponse> {
   const qs = new URLSearchParams();
   if (forceRefresh) qs.set('refresh', '1');
@@ -45,15 +46,23 @@ export async function fetchSmePlugCatalog(
 
   return {
     configured: Boolean(payload.configured),
+    bilalsadasubConfigured: Boolean(payload.bilalsadasubConfigured),
     vtpassConfigured: Boolean(payload.vtpassConfigured),
     smeplugConfigured: Boolean(payload.smeplugConfigured),
-    provider: payload.provider === 'smeplug' ? 'smeplug' : 'vtpass',
-    source:
-      payload.source === 'vtpass'
-        ? 'vtpass'
-        : payload.source === 'smeplug'
+    provider:
+      payload.provider === 'bilalsadasub'
+        ? 'bilalsadasub'
+        : payload.provider === 'smeplug'
           ? 'smeplug'
-          : 'fallback',
+          : 'vtpass',
+    source:
+      payload.source === 'bilalsadasub'
+        ? 'bilalsadasub'
+        : payload.source === 'vtpass'
+          ? 'vtpass'
+          : payload.source === 'smeplug'
+            ? 'smeplug'
+            : 'fallback',
     warning: typeof payload.warning === 'string' ? payload.warning : undefined,
     networks: Array.isArray(payload.networks) ? payload.networks : [],
     plans: Array.isArray(payload.plans) ? payload.plans : [],
@@ -62,7 +71,7 @@ export async function fetchSmePlugCatalog(
 
 export async function purchaseSmePlugData(params: {
   kind?: 'data' | 'airtime';
-  provider?: 'vtpass' | 'smeplug';
+  provider?: DataGatewayProvider;
   networkId: string;
   planId?: string;
   planToken?: string;
@@ -119,7 +128,7 @@ export async function purchaseSmePlugData(params: {
 }
 
 export async function purchaseSmePlugAirtime(params: {
-  provider?: 'vtpass' | 'smeplug';
+  provider?: DataGatewayProvider;
   networkId: string;
   amountNgn: number;
   phone: string;

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import {
   BuyDataReceiptResponse,
+  DataGatewayProvider,
   DataTransactionItem,
   DataWalletSummary,
   SmePlugDataPlanItem,
@@ -109,7 +110,8 @@ export function BuyDataModal({
 
   const [activeTab, setActiveTab] = useState<'buy' | 'history'>('buy');
   const [serviceType, setServiceType] = useState<'data' | 'airtime'>('data');
-  const [selectedProvider, setSelectedProvider] = useState<'vtpass' | 'smeplug'>('vtpass');
+  const [selectedProvider, setSelectedProvider] = useState<DataGatewayProvider>('bilalsadasub');
+  const [bilalsadasubConfigured, setBilalsadasubConfigured] = useState(false);
   const [vtpassConfigured, setVtpassConfigured] = useState(false);
   const [smeplugConfigured, setSmeplugConfigured] = useState(false);
   const [networks, setNetworks] = useState<SmePlugNetworkItem[]>([]);
@@ -173,7 +175,7 @@ export function BuyDataModal({
   }, [isOpen, userId, pendingTopupStorageKey]);
 
   const loadCatalog = useCallback(
-    async (forceRefresh = false, providerOverride?: 'vtpass' | 'smeplug') => {
+    async (forceRefresh = false, providerOverride?: DataGatewayProvider) => {
       setLoadingCatalog(true);
       setErrorMsg('');
       try {
@@ -181,9 +183,14 @@ export function BuyDataModal({
         setNetworks(data.networks);
         setPlans(data.plans);
         setCatalogConfigured(data.configured);
+        setBilalsadasubConfigured(Boolean(data.bilalsadasubConfigured));
         setVtpassConfigured(Boolean(data.vtpassConfigured));
         setSmeplugConfigured(Boolean(data.smeplugConfigured));
-        if (data.provider === 'vtpass' || data.provider === 'smeplug') {
+        if (
+          data.provider === 'bilalsadasub' ||
+          data.provider === 'vtpass' ||
+          data.provider === 'smeplug'
+        ) {
           setSelectedProvider(data.provider);
         }
         setCatalogWarning(data.warning || '');
@@ -933,62 +940,86 @@ export function BuyDataModal({
                   </button>
                 </div>
 
-                {/* Gateway Switcher when both VTpass & SMEPlug are configured (or always visible to Admin) */}
-                {((vtpassConfigured && smeplugConfigured) || isAdmin) && (
+                {/* Gateway Switcher */}
+                {(([bilalsadasubConfigured, vtpassConfigured, smeplugConfigured].filter(Boolean).length >= 2) || isAdmin) && (
                   <div className="space-y-1.5">
-                    <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/70">
-                      <button
-                        type="button"
-                        disabled={loadingCatalog}
-                        onClick={() => {
-                          if (!vtpassConfigured) {
-                            setErrorMsg(
-                              'VTpass keys (VTPASS_API_KEY & VTPASS_SECRET_KEY) are not active on this server yet. Add them in Vercel Environment Variables and Redeploy.',
-                            );
-                            return;
-                          }
-                          if (selectedProvider === 'vtpass') return;
-                          setSelectedProvider('vtpass');
-                          setSelectedPlanType('ALL');
-                          void loadCatalog(false, 'vtpass');
-                        }}
-                        className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-bold transition-all ${
-                          selectedProvider === 'vtpass' && vtpassConfigured
-                            ? 'bg-emerald-600 text-white shadow-sm'
-                            : 'text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40'
-                        }`}
-                      >
-                        Instant Direct (VTpass)
-                      </button>
-                      <button
-                        type="button"
-                        disabled={loadingCatalog}
-                        onClick={() => {
-                          if (!smeplugConfigured) {
-                            setErrorMsg(
-                              'SMEPLUG_API_KEY is not active on this server.',
-                            );
-                            return;
-                          }
-                          if (selectedProvider === 'smeplug') return;
-                          setSelectedProvider('smeplug');
-                          setSelectedPlanType('ALL');
-                          void loadCatalog(false, 'smeplug');
-                        }}
-                        className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-bold transition-all ${
-                          selectedProvider === 'smeplug' || !vtpassConfigured
-                            ? 'bg-emerald-600 text-white shadow-sm'
-                            : 'text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40'
-                        }`}
-                      >
-                        Wholesale (SMEPlug)
-                      </button>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 p-1 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/70">
+                      {(bilalsadasubConfigured || isAdmin) && (
+                        <button
+                          type="button"
+                          disabled={loadingCatalog}
+                          onClick={() => {
+                            if (!bilalsadasubConfigured) {
+                              setErrorMsg(
+                                'BilalSadaSub key (BILALSADASUB_API_KEY) is not active on this server yet. Add it in Vercel Environment Variables and Redeploy.',
+                              );
+                              return;
+                            }
+                            if (selectedProvider === 'bilalsadasub') return;
+                            setSelectedProvider('bilalsadasub');
+                            setSelectedPlanType('ALL');
+                            void loadCatalog(false, 'bilalsadasub');
+                          }}
+                          className={`min-h-[34px] px-2 rounded-lg text-[11px] font-bold transition-all ${
+                            selectedProvider === 'bilalsadasub' && bilalsadasubConfigured
+                              ? 'bg-emerald-600 text-white shadow-sm'
+                              : 'text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40'
+                          }`}
+                        >
+                          Instant (BilalSub)
+                        </button>
+                      )}
+                      {(vtpassConfigured || isAdmin) && (
+                        <button
+                          type="button"
+                          disabled={loadingCatalog}
+                          onClick={() => {
+                            if (!vtpassConfigured) {
+                              setErrorMsg(
+                                'VTpass keys (VTPASS_API_KEY & VTPASS_SECRET_KEY) are not active on this server yet.',
+                              );
+                              return;
+                            }
+                            if (selectedProvider === 'vtpass') return;
+                            setSelectedProvider('vtpass');
+                            setSelectedPlanType('ALL');
+                            void loadCatalog(false, 'vtpass');
+                          }}
+                          className={`min-h-[34px] px-2 rounded-lg text-[11px] font-bold transition-all ${
+                            selectedProvider === 'vtpass' && vtpassConfigured
+                              ? 'bg-emerald-600 text-white shadow-sm'
+                              : 'text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40'
+                          }`}
+                        >
+                          Direct (VTpass)
+                        </button>
+                      )}
+                      {(smeplugConfigured || isAdmin) && (
+                        <button
+                          type="button"
+                          disabled={loadingCatalog}
+                          onClick={() => {
+                            if (!smeplugConfigured) {
+                              setErrorMsg(
+                                'SMEPLUG_API_KEY is not active on this server.',
+                              );
+                              return;
+                            }
+                            if (selectedProvider === 'smeplug') return;
+                            setSelectedProvider('smeplug');
+                            setSelectedPlanType('ALL');
+                            void loadCatalog(false, 'smeplug');
+                          }}
+                          className={`min-h-[34px] px-2 rounded-lg text-[11px] font-bold transition-all ${
+                            selectedProvider === 'smeplug' && smeplugConfigured
+                              ? 'bg-emerald-600 text-white shadow-sm'
+                              : 'text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40'
+                          }`}
+                        >
+                          Wholesale (SMEPlug)
+                        </button>
+                      )}
                     </div>
-                    {isAdmin && !vtpassConfigured && (
-                      <p className="text-[11px] text-amber-700 dark:text-amber-300 px-1">
-                        VTpass keys are not active on this deployment yet — add VTPASS_API_KEY & VTPASS_SECRET_KEY in Vercel and click Redeploy.
-                      </p>
-                    )}
                   </div>
                 )}
 
@@ -1233,9 +1264,11 @@ export function BuyDataModal({
                     />
                     <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
                     <span className="font-medium">
-                      {selectedProvider === 'vtpass'
-                        ? 'Use VTpass merchant balance directly (Admin — skips user wallet)'
-                        : t.adminDirectSmePlugToggle}
+                      {selectedProvider === 'bilalsadasub'
+                        ? 'Use BilalSadaSub wallet directly (Admin — skips user wallet)'
+                        : selectedProvider === 'vtpass'
+                          ? 'Use VTpass merchant balance directly (Admin — skips user wallet)'
+                          : t.adminDirectSmePlugToggle}
                     </span>
                   </label>
                 )}

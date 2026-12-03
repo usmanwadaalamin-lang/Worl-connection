@@ -311,6 +311,8 @@ export interface SmePlugNetworkItem {
   name: string;
 }
 
+export type DataGatewayProvider = 'bilalsadasub' | 'vtpass' | 'smeplug';
+
 export interface SmePlugDataPlanItem {
   planId: string;
   networkId: string;
@@ -323,15 +325,16 @@ export interface SmePlugDataPlanItem {
   profitNgn?: number;
   validity: string;
   planToken?: string;
-  provider?: 'smeplug' | 'vtpass';
+  provider?: DataGatewayProvider;
 }
 
 export interface SmePlugCatalogResponse {
   configured: boolean;
+  bilalsadasubConfigured?: boolean;
   vtpassConfigured?: boolean;
   smeplugConfigured?: boolean;
-  provider?: 'vtpass' | 'smeplug';
-  source: 'smeplug' | 'vtpass' | 'fallback';
+  provider?: DataGatewayProvider;
+  source: 'bilalsadasub' | 'smeplug' | 'vtpass' | 'fallback';
   warning?: string;
   networks: SmePlugNetworkItem[];
   plans: SmePlugDataPlanItem[];
@@ -340,7 +343,7 @@ export interface SmePlugCatalogResponse {
 export interface BuyDataReceiptResponse {
   ok: boolean;
   kind?: 'data' | 'airtime';
-  provider?: 'vtpass' | 'smeplug';
+  provider?: DataGatewayProvider;
   reference: string;
   providerReference: string;
   status: 'success' | 'processing' | 'failed';

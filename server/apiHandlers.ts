@@ -2340,7 +2340,7 @@ export interface SmePlugDataPlanItem {
   profitNgn?: number;
   validity: string;
   planToken?: string;
-  provider?: 'smeplug' | 'vtpass';
+  provider?: 'smeplug' | 'vtpass' | 'bilalsadasub';
   serviceId?: string;
   variationCode?: string;
 }
@@ -2434,6 +2434,15 @@ let cachedVtpassDataCatalog: {
   fetchedAt: number;
 } | null = null;
 let inflightVtpassDataCatalog: Promise<{
+  networks: SmePlugNetworkItem[];
+  plans: SmePlugDataPlanItem[];
+}> | null = null;
+let cachedBilalsadasubCatalog: {
+  networks: SmePlugNetworkItem[];
+  plans: SmePlugDataPlanItem[];
+  fetchedAt: number;
+} | null = null;
+let inflightBilalsadasubCatalog: Promise<{
   networks: SmePlugNetworkItem[];
   plans: SmePlugDataPlanItem[];
 }> | null = null;
@@ -3296,7 +3305,12 @@ function signSmePlugPlanToken(
       pr: Math.round(plan.priceNgn),
       wp: Math.round(plan.wholesalePriceNgn ?? plan.priceNgn),
       v: plan.validity,
-      pv: plan.provider === 'vtpass' ? 'vtpass' : 'smeplug',
+      pv:
+        plan.provider === 'vtpass'
+          ? 'vtpass'
+          : plan.provider === 'bilalsadasub'
+            ? 'bilalsadasub'
+            : 'smeplug',
       sid: plan.serviceId || '',
       vc: plan.variationCode || '',
       exp: Date.now() + 24 * 60 * 60 * 1000,
@@ -3358,7 +3372,7 @@ function verifySmePlugPlanToken(
       pr?: number;
       wp?: number;
       v?: string;
-      pv?: 'vtpass' | 'smeplug';
+      pv?: 'vtpass' | 'smeplug' | 'bilalsadasub';
       sid?: string;
       vc?: string;
       exp?: number;
@@ -3385,13 +3399,223 @@ function verifySmePlugPlanToken(
         ? Math.round(Number(parsed.wp))
         : Math.round(Number(parsed.pr)),
       validity: parsed.v || '30 Days',
-      provider: parsed.pv === 'vtpass' ? 'vtpass' : 'smeplug',
+      provider:
+        parsed.pv === 'vtpass'
+          ? 'vtpass'
+          : parsed.pv === 'bilalsadasub'
+            ? 'bilalsadasub'
+            : 'smeplug',
       serviceId: parsed.sid || undefined,
       variationCode: parsed.vc || undefined,
     };
   } catch {
     return undefined;
   }
+}
+
+function resolveBilalsadasubApiKey(): string {
+  const raw = (
+    process.env.BILALSADASUB_API_KEY ||
+    process.env.BILALSADASUB_API_TOKEN ||
+    ''
+  )
+    .trim()
+    .replace(/^['"]+|['"]+$/g, '')
+    .trim();
+  const strippedPrefix = raw.startsWith('BILALSADASUB_API_KEY=')
+    ? raw.slice('BILALSADASUB_API_KEY='.length).trim()
+    : raw.startsWith('BILALSADASUB_API_TOKEN=')
+      ? raw.slice('BILALSADASUB_API_TOKEN='.length).trim()
+      : raw;
+  return strippedPrefix
+    .replace(/^Token\s+/i, '')
+    .replace(/^Bearer\s+/i, '')
+    .replace(/^['"]+|['"]+$/g, '')
+    .trim();
+}
+
+function toBilalsadasubNetworkId(appNetworkId: string): number {
+  if (appNetworkId === '1') return 1; // MTN
+  if (appNetworkId === '2') return 2; // Airtel
+  if (appNetworkId === '4') return 3; // Glo (Bilalsadasub = 3)
+  if (appNetworkId === '3') return 4; // 9mobile (Bilalsadasub = 4)
+  return Number(appNetworkId) || 1;
+}
+
+function fromBilalsadasubNetworkName(rawNetwork: unknown): {
+  appNetworkId: string;
+  networkName: string;
+  bilalNetworkId: number;
+} | null {
+  const upper = String(rawNetwork || '').trim().toUpperCase();
+  if (upper === 'MTN' || upper === '1') {
+    return { appNetworkId: '1', networkName: 'MTN', bilalNetworkId: 1 };
+  }
+  if (upper === 'AIRTEL' || upper === '2') {
+    return { appNetworkId: '2', networkName: 'Airtel', bilalNetworkId: 2 };
+  }
+  if (upper === 'GLO' || upper === '3') {
+    return { appNetworkId: '4', networkName: 'Glo', bilalNetworkId: 3 };
+  }
+  if (upper === '9MOBILE' || upper === 'ETISALAT' || upper === '4') {
+    return { appNetworkId: '3', networkName: '9mobile', bilalNetworkId: 4 };
+  }
+  return null;
+}
+
+function toBilalsadasubPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.startsWith('0') && digits.length === 11) {
+    return `234${digits.slice(1)}`;
+  }
+  return digits;
+}
+
+function normalizeBilalPlanType(rawType: string): string {
+  const upper = rawType.trim().toUpperCase();
+  if (upper.includes('SME')) return 'SME';
+  if (upper.includes('COOPERATE') || upper.includes('CORPORATE')) return 'Corporate';
+  if (upper.includes('GIFTING')) return 'Gifting';
+  if (upper.includes('AWOOF')) return 'Awoof';
+  if (upper.includes('NIGHT')) return 'Night';
+  return rawType.trim() || 'Data';
+}
+
+async function fetchBilalsadasubDataCatalog(
+  apiKey: string,
+  forceRefresh = false,
+  timeoutMs = 10000,
+): Promise<{
+  networks: SmePlugNetworkItem[];
+  plans: SmePlugDataPlanItem[];
+}> {
+  if (
+    !forceRefresh &&
+    cachedBilalsadasubCatalog &&
+    Date.now() - cachedBilalsadasubCatalog.fetchedAt < 15 * 60 * 1000
+  ) {
+    return {
+      networks: cachedBilalsadasubCatalog.networks,
+      plans: cachedBilalsadasubCatalog.plans,
+    };
+  }
+
+  if (inflightBilalsadasubCatalog) {
+    return inflightBilalsadasubCatalog;
+  }
+
+  inflightBilalsadasubCatalog = (async () => {
+    try {
+      const res = await fetch('https://bilalsadasub.com/api/v1/plans/data', {
+        method: 'GET',
+        headers: {
+          Authorization: `Token ${apiKey}`,
+          Accept: 'application/json',
+          'User-Agent': 'WorldConnection/1.0',
+        },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+
+      const payload = (await res.json().catch(() => ({}))) as {
+        status?: string;
+        message?: string;
+        data?: Array<{
+          plan_id?: number | string;
+          network?: string | number;
+          plan_name?: string;
+          plan_type?: string;
+          plan_day?: string;
+          amount?: number | string;
+        }>;
+      };
+
+      if (!res.ok || payload.status === 'fail' || !Array.isArray(payload.data)) {
+        throw new Error(
+          payload.message || `BilalSadaSub catalog returned HTTP ${res.status}.`,
+        );
+      }
+
+      const plans: SmePlugDataPlanItem[] = [];
+      const seen = new Set<string>();
+
+      for (const row of payload.data) {
+        const net = fromBilalsadasubNetworkName(row?.network);
+        const rawPlanId = String(row?.plan_id ?? '').trim();
+        const planNameRaw = String(row?.plan_name || '').trim();
+        const planTypeRaw = String(row?.plan_type || 'Data').trim();
+        const planDayRaw = String(row?.plan_day || '30 Days').trim();
+        const amountNum = Math.ceil(Number(row?.amount ?? 0));
+
+        if (
+          !net ||
+          !rawPlanId ||
+          !planNameRaw ||
+          !Number.isFinite(amountNum) ||
+          amountNum <= 0
+        ) {
+          continue;
+        }
+
+        const planId = `bs_${net.appNetworkId}_${rawPlanId}`.slice(0, 64);
+        if (!DATA_PLAN_ID_RE.test(planId)) continue;
+        const dedupeKey = `${net.appNetworkId}:${planId}`;
+        if (seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
+
+        const cleanType = normalizeBilalPlanType(planTypeRaw);
+        const validity = (planDayRaw || extractValidityFromName(planNameRaw)).slice(0, 55);
+        const displayName = `${planNameRaw} [${cleanType}] - ${validity}`
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 95);
+
+        plans.push(
+          applyVtpassRetailMarkup({
+            planId,
+            networkId: net.appNetworkId,
+            networkName: net.networkName,
+            planType: cleanType,
+            dataSize: planNameRaw.slice(0, 60),
+            name: displayName,
+            priceNgn: amountNum,
+            validity,
+            provider: 'bilalsadasub',
+            serviceId: String(net.bilalNetworkId),
+            variationCode: rawPlanId,
+          }),
+        );
+      }
+
+      if (plans.length === 0) {
+        throw new Error('No active BilalSadaSub data plans returned.');
+      }
+
+      plans.sort((a, b) => a.priceNgn - b.priceNgn);
+
+      cachedBilalsadasubCatalog = {
+        networks: [...DEFAULT_SMEPLUG_NETWORKS],
+        plans,
+        fetchedAt: Date.now(),
+      };
+
+      return {
+        networks: [...DEFAULT_SMEPLUG_NETWORKS],
+        plans,
+      };
+    } catch (err) {
+      if (!forceRefresh && cachedBilalsadasubCatalog) {
+        return {
+          networks: cachedBilalsadasubCatalog.networks,
+          plans: cachedBilalsadasubCatalog.plans,
+        };
+      }
+      throw err;
+    } finally {
+      inflightBilalsadasubCatalog = null;
+    }
+  })();
+
+  return inflightBilalsadasubCatalog;
 }
 
 export async function handleDataPlans(
@@ -3425,16 +3649,62 @@ export async function handleDataPlans(
 
   const { apiKey: smePlugKey, error: keyError } = resolveSmePlugApiKey();
   const vtpass = resolveVtpassKeys();
+  const bilalKey = resolveBilalsadasubApiKey();
+  const bilalsadasubConfigured = Boolean(bilalKey);
   const vtpassConfigured = Boolean(vtpass.apiKey && vtpass.secretKey);
   const smeplugConfigured = Boolean(smePlugKey);
-  const signingKey = vtpass.secretKey || smePlugKey;
+  const signingKey = bilalKey || vtpass.secretKey || smePlugKey;
 
-  const activeProvider: 'vtpass' | 'smeplug' =
-    requestedProvider === 'smeplug' && smeplugConfigured
-      ? 'smeplug'
-      : vtpassConfigured
+  const activeProvider: 'bilalsadasub' | 'vtpass' | 'smeplug' =
+    requestedProvider === 'bilalsadasub' && bilalsadasubConfigured
+      ? 'bilalsadasub'
+      : requestedProvider === 'vtpass' && vtpassConfigured
         ? 'vtpass'
-        : 'smeplug';
+        : requestedProvider === 'smeplug' && smeplugConfigured
+          ? 'smeplug'
+          : bilalsadasubConfigured
+            ? 'bilalsadasub'
+            : vtpassConfigured
+              ? 'vtpass'
+              : 'smeplug';
+
+  if (activeProvider === 'bilalsadasub' && bilalKey) {
+    const bsTimeoutMs = process.env.VERCEL === '1' ? 8000 : 12000;
+    try {
+      const { networks, plans } = await fetchBilalsadasubDataCatalog(
+        bilalKey,
+        forceRefresh,
+        bsTimeoutMs,
+      );
+      sendJson(res, 200, {
+        configured: true,
+        bilalsadasubConfigured,
+        vtpassConfigured,
+        smeplugConfigured,
+        provider: 'bilalsadasub',
+        source: 'bilalsadasub',
+        networks,
+        plans: signingKey ? attachSmePlugPlanTokens(plans, signingKey) : plans,
+      });
+      return;
+    } catch (err) {
+      sendJson(res, 200, {
+        configured: true,
+        bilalsadasubConfigured,
+        vtpassConfigured,
+        smeplugConfigured,
+        provider: 'bilalsadasub',
+        source: 'fallback',
+        warning:
+          err instanceof Error && err.message.trim()
+            ? `Could not fetch live BilalSadaSub catalog (${err.message.trim()}). Tap Refresh Plans or switch gateway.`
+            : 'Could not reach BilalSadaSub plans endpoint right now. Tap Refresh Plans or switch gateway.',
+        networks: DEFAULT_SMEPLUG_NETWORKS,
+        plans: [],
+      });
+      return;
+    }
+  }
 
   if (activeProvider === 'vtpass' && vtpassConfigured) {
     const vtTimeoutMs = process.env.VERCEL === '1' ? 7500 : 11000;
@@ -3446,6 +3716,7 @@ export async function handleDataPlans(
       );
       sendJson(res, 200, {
         configured: true,
+        bilalsadasubConfigured,
         vtpassConfigured,
         smeplugConfigured,
         provider: 'vtpass',
@@ -3457,14 +3728,15 @@ export async function handleDataPlans(
     } catch (err) {
       sendJson(res, 200, {
         configured: true,
+        bilalsadasubConfigured,
         vtpassConfigured,
         smeplugConfigured,
         provider: 'vtpass',
         source: 'fallback',
         warning:
           err instanceof Error && err.message.trim()
-            ? `Could not fetch live VTpass catalog (${err.message.trim()}). Tap Refresh Plans or switch to Wholesale (SMEPlug).`
-            : 'Could not reach VTpass plans endpoint right now. Tap Refresh Plans or switch to Wholesale (SMEPlug).',
+            ? `Could not fetch live VTpass catalog (${err.message.trim()}). Tap Refresh Plans or switch gateway.`
+            : 'Could not reach VTpass plans endpoint right now. Tap Refresh Plans or switch gateway.',
         networks: DEFAULT_SMEPLUG_NETWORKS,
         plans: [],
       });
@@ -3475,6 +3747,7 @@ export async function handleDataPlans(
   if (!smePlugKey) {
     sendJson(res, 200, {
       configured: false,
+      bilalsadasubConfigured,
       vtpassConfigured,
       smeplugConfigured: false,
       provider: 'smeplug',
@@ -3500,12 +3773,13 @@ export async function handleDataPlans(
     }));
     sendJson(res, 200, {
       configured: true,
+      bilalsadasubConfigured,
       vtpassConfigured,
       smeplugConfigured,
       provider: 'smeplug',
       source: 'smeplug',
       networks,
-      plans: attachSmePlugPlanTokens(taggedPlans, smePlugKey),
+      plans: attachSmePlugPlanTokens(taggedPlans, signingKey || smePlugKey),
     });
   } catch (err) {
     const taggedFallback = DEFAULT_SMEPLUG_PLANS.map((p) => ({
@@ -3514,6 +3788,7 @@ export async function handleDataPlans(
     }));
     sendJson(res, 200, {
       configured: true,
+      bilalsadasubConfigured,
       vtpassConfigured,
       smeplugConfigured,
       provider: 'smeplug',
@@ -3523,7 +3798,7 @@ export async function handleDataPlans(
           ? `Could not fetch live SMEPlug catalog: ${err.message.trim()}`
           : 'Could not reach SMEPlug plans endpoint; showing standard plans.',
       networks: DEFAULT_SMEPLUG_NETWORKS,
-      plans: attachSmePlugPlanTokens(taggedFallback, smePlugKey),
+      plans: attachSmePlugPlanTokens(taggedFallback, signingKey || smePlugKey),
     });
   }
 }
@@ -3550,13 +3825,15 @@ export async function handleBuyData(
 
   const { apiKey: smePlugKey, error: keyError } = resolveSmePlugApiKey();
   const vtpass = resolveVtpassKeys();
+  const bilalKey = resolveBilalsadasubApiKey();
+  const bilalsadasubConfigured = Boolean(bilalKey);
   const vtpassConfigured = Boolean(vtpass.apiKey && vtpass.secretKey);
 
-  if (!smePlugKey && !vtpassConfigured) {
+  if (!bilalsadasubConfigured && !smePlugKey && !vtpassConfigured) {
     sendJson(res, 500, {
       error:
         keyError ||
-        'Neither VTpass nor SMEPlug keys are configured on the server yet.',
+        'No data provider API keys (BilalSadaSub, VTpass, or SMEPlug) are configured on the server yet.',
     });
     return;
   }
@@ -3579,14 +3856,18 @@ export async function handleBuyData(
     typeof body.planId === 'string' || typeof body.planId === 'number'
       ? String(body.planId).trim()
       : '';
-  const requestedProvider =
-    body.provider === 'vtpass'
-      ? 'vtpass'
-      : body.provider === 'smeplug'
-        ? 'smeplug'
-        : vtpassConfigured
-          ? 'vtpass'
-          : 'smeplug';
+  const requestedProvider: 'bilalsadasub' | 'vtpass' | 'smeplug' =
+    body.provider === 'bilalsadasub'
+      ? 'bilalsadasub'
+      : body.provider === 'vtpass'
+        ? 'vtpass'
+        : body.provider === 'smeplug'
+          ? 'smeplug'
+          : bilalsadasubConfigured
+            ? 'bilalsadasub'
+            : vtpassConfigured
+              ? 'vtpass'
+              : 'smeplug';
   const airtimeAmountNgn = Math.round(
     Number(body.amountNgn ?? body.amount ?? 0),
   );
@@ -3682,6 +3963,17 @@ export async function handleBuyData(
       typeof body.planToken === 'string' ? body.planToken.trim() : '';
 
     if (
+      (requestedProvider === 'bilalsadasub' || planId.startsWith('bs_')) &&
+      cachedBilalsadasubCatalog &&
+      Date.now() - cachedBilalsadasubCatalog.fetchedAt < 15 * 60 * 1000
+    ) {
+      selectedPlan = cachedBilalsadasubCatalog.plans.find(
+        (p) => p.planId === planId && p.networkId === networkId,
+      );
+    }
+
+    if (
+      !selectedPlan &&
       (requestedProvider === 'vtpass' || planId.startsWith('vt_')) &&
       cachedVtpassDataCatalog &&
       Date.now() - cachedVtpassDataCatalog.fetchedAt < 15 * 60 * 1000
@@ -3706,8 +3998,27 @@ export async function handleBuyData(
         planTokenInput,
         planId,
         networkId,
-        [vtpass.secretKey, smePlugKey],
+        [bilalKey, vtpass.secretKey, smePlugKey],
       );
+    }
+
+    if (
+      !selectedPlan &&
+      bilalsadasubConfigured &&
+      (requestedProvider === 'bilalsadasub' || planId.startsWith('bs_'))
+    ) {
+      try {
+        const bsCatalog = await fetchBilalsadasubDataCatalog(
+          bilalKey,
+          false,
+          process.env.VERCEL === '1' ? 8000 : 10000,
+        );
+        selectedPlan = bsCatalog.plans.find(
+          (p) => p.planId === planId && p.networkId === networkId,
+        );
+      } catch {
+        // Ignore and check fallbacks below
+      }
     }
 
     if (
@@ -3729,7 +4040,12 @@ export async function handleBuyData(
       }
     }
 
-    if (!selectedPlan && smePlugKey && !planId.startsWith('vt_')) {
+    if (
+      !selectedPlan &&
+      smePlugKey &&
+      !planId.startsWith('vt_') &&
+      !planId.startsWith('bs_')
+    ) {
       const lookupTimeoutMs = process.env.VERCEL === '1' ? 7000 : 22000;
       try {
         const catalog = await fetchLiveSmePlugCatalog(
@@ -3745,7 +4061,7 @@ export async function handleBuyData(
       }
     }
 
-    if (!selectedPlan && !planId.startsWith('vt_')) {
+    if (!selectedPlan && !planId.startsWith('vt_') && !planId.startsWith('bs_')) {
       selectedPlan = DEFAULT_SMEPLUG_PLANS.find(
         (p) => p.planId === planId && p.networkId === networkId,
       );
@@ -3760,15 +4076,25 @@ export async function handleBuyData(
     }
   }
 
-  const effectiveProvider: 'vtpass' | 'smeplug' =
+  const effectiveProvider: 'bilalsadasub' | 'vtpass' | 'smeplug' =
     purchaseKind === 'airtime'
-      ? requestedProvider === 'vtpass' && vtpassConfigured
-        ? 'vtpass'
-        : 'smeplug'
-      : selectedPlan?.provider === 'vtpass' || planId.startsWith('vt_')
-        ? 'vtpass'
-        : 'smeplug';
+      ? requestedProvider === 'bilalsadasub' && bilalsadasubConfigured
+        ? 'bilalsadasub'
+        : requestedProvider === 'vtpass' && vtpassConfigured
+          ? 'vtpass'
+          : 'smeplug'
+      : selectedPlan?.provider === 'bilalsadasub' || planId.startsWith('bs_')
+        ? 'bilalsadasub'
+        : selectedPlan?.provider === 'vtpass' || planId.startsWith('vt_')
+          ? 'vtpass'
+          : 'smeplug';
 
+  if (effectiveProvider === 'bilalsadasub' && !bilalsadasubConfigured) {
+    sendJson(res, 500, {
+      error: 'BILALSADASUB_API_KEY is not configured on the server yet.',
+    });
+    return;
+  }
   if (effectiveProvider === 'vtpass' && !vtpassConfigured) {
     sendJson(res, 500, {
       error: 'VTpass keys are not configured on the server yet.',
@@ -3809,6 +4135,143 @@ export async function handleBuyData(
     } catch (err) {
       const info = getUpstreamErrorInfo(err);
       sendJson(res, info.status, { error: info.rawMessage });
+      return;
+    }
+  }
+
+  if (effectiveProvider === 'bilalsadasub') {
+    const bilalNetworkId =
+      purchaseKind === 'data' && selectedPlan?.serviceId
+        ? Number(selectedPlan.serviceId) || toBilalsadasubNetworkId(networkId)
+        : toBilalsadasubNetworkId(networkId);
+    const bilalPhone = toBilalsadasubPhone(phone);
+    const bilalEndpoint =
+      purchaseKind === 'airtime'
+        ? 'https://bilalsadasub.com/api/topup'
+        : 'https://bilalsadasub.com/api/data';
+    const bilalDataPlanId =
+      purchaseKind === 'data'
+        ? Number(
+            selectedPlan!.variationCode ||
+              planId.replace(new RegExp(`^bs_${networkId}_`), ''),
+          )
+        : 0;
+
+    if (purchaseKind === 'data' && (!Number.isFinite(bilalDataPlanId) || bilalDataPlanId <= 0)) {
+      sendJson(res, 400, { error: 'Invalid BilalSadaSub plan ID selected.' });
+      return;
+    }
+
+    const bilalBody =
+      purchaseKind === 'airtime'
+        ? {
+            network: bilalNetworkId,
+            phone: bilalPhone,
+            plan_type: 'VTU',
+            amount: airtimeAmountNgn,
+            bypass: false,
+            'request-id': rawCustomerRef,
+          }
+        : {
+            network: bilalNetworkId,
+            phone: bilalPhone,
+            data_plan: bilalDataPlanId,
+            bypass: false,
+            'request-id': rawCustomerRef,
+          };
+
+    try {
+      const bsRes = await fetch(bilalEndpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: `Token ${bilalKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'User-Agent': 'WorldConnection/1.0',
+        },
+        body: JSON.stringify(bilalBody),
+        signal: AbortSignal.timeout(22000),
+      });
+
+      const bsPayload = (await bsRes.json().catch(() => ({}))) as {
+        status?: string;
+        message?: string;
+        'request-id'?: string;
+        network?: string;
+        dataplan?: string;
+        amount?: string | number;
+        newbal?: string | number;
+      };
+
+      const bsStatus = String(bsPayload.status || '').trim().toLowerCase();
+      const isOk = bsRes.ok && (bsStatus === 'success' || bsStatus === 'pending');
+
+      if (!isOk) {
+        const errMsg =
+          (typeof bsPayload.message === 'string' && bsPayload.message.trim()) ||
+          'BilalSadaSub could not process this transaction.';
+        sendJson(res, 400, { error: errMsg });
+        return;
+      }
+
+      const txStatus = bsStatus === 'pending' ? 'processing' : 'success';
+      const providerRef =
+        (typeof bsPayload['request-id'] === 'string' &&
+          bsPayload['request-id'].trim()) ||
+        rawCustomerRef;
+
+      if (purchaseKind === 'airtime') {
+        sendJson(res, 200, {
+          ok: true,
+          kind: 'airtime',
+          provider: 'bilalsadasub',
+          reference: rawCustomerRef,
+          providerReference: providerRef,
+          status: txStatus,
+          providerStatus: bsStatus || 'success',
+          networkId,
+          networkName: resolvedNetworkName,
+          planId: 'airtime',
+          planName: `${resolvedNetworkName} ₦${airtimeAmountNgn.toLocaleString('en-NG')} Airtime`,
+          validity: 'Instant Airtime',
+          phone,
+          amountNgn: airtimeAmountNgn,
+          message:
+            (typeof bsPayload.message === 'string' && bsPayload.message.trim()) ||
+            `₦${airtimeAmountNgn.toLocaleString('en-NG')} ${resolvedNetworkName} airtime sent to ${phone}.`,
+          createdAt: new Date().toISOString(),
+        });
+        return;
+      }
+
+      sendJson(res, 200, {
+        ok: true,
+        kind: 'data',
+        provider: 'bilalsadasub',
+        reference: rawCustomerRef,
+        providerReference: providerRef,
+        status: txStatus,
+        providerStatus: bsStatus || 'success',
+        networkId: selectedPlan!.networkId,
+        networkName: selectedPlan!.networkName,
+        planId: selectedPlan!.planId,
+        planName: selectedPlan!.name,
+        validity: selectedPlan!.validity,
+        phone,
+        amountNgn: selectedPlan!.priceNgn,
+        message:
+          (typeof bsPayload.message === 'string' && bsPayload.message.trim()) ||
+          `${selectedPlan!.dataSize} (${selectedPlan!.networkName}) sent to ${phone}.`,
+        createdAt: new Date().toISOString(),
+      });
+      return;
+    } catch (err) {
+      sendJson(res, 500, {
+        error:
+          err instanceof Error && err.message.trim()
+            ? err.message.trim()
+            : 'Unable to reach BilalSadaSub servers right now.',
+      });
       return;
     }
   }
