@@ -933,43 +933,62 @@ export function BuyDataModal({
                   </button>
                 </div>
 
-                {/* Gateway Switcher when both VTpass & SMEPlug are configured */}
-                {vtpassConfigured && smeplugConfigured && (
-                  <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/70">
-                    <button
-                      type="button"
-                      disabled={loadingCatalog}
-                      onClick={() => {
-                        if (selectedProvider === 'vtpass') return;
-                        setSelectedProvider('vtpass');
-                        setSelectedPlanType('ALL');
-                        void loadCatalog(false, 'vtpass');
-                      }}
-                      className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-bold transition-all ${
-                        selectedProvider === 'vtpass'
-                          ? 'bg-emerald-600 text-white shadow-sm'
-                          : 'text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40'
-                      }`}
-                    >
-                      Instant Direct (VTpass)
-                    </button>
-                    <button
-                      type="button"
-                      disabled={loadingCatalog}
-                      onClick={() => {
-                        if (selectedProvider === 'smeplug') return;
-                        setSelectedProvider('smeplug');
-                        setSelectedPlanType('ALL');
-                        void loadCatalog(false, 'smeplug');
-                      }}
-                      className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-bold transition-all ${
-                        selectedProvider === 'smeplug'
-                          ? 'bg-emerald-600 text-white shadow-sm'
-                          : 'text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40'
-                      }`}
-                    >
-                      Wholesale (SMEPlug)
-                    </button>
+                {/* Gateway Switcher when both VTpass & SMEPlug are configured (or always visible to Admin) */}
+                {((vtpassConfigured && smeplugConfigured) || isAdmin) && (
+                  <div className="space-y-1.5">
+                    <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/70">
+                      <button
+                        type="button"
+                        disabled={loadingCatalog}
+                        onClick={() => {
+                          if (!vtpassConfigured) {
+                            setErrorMsg(
+                              'VTpass keys (VTPASS_API_KEY & VTPASS_SECRET_KEY) are not active on this server yet. Add them in Vercel Environment Variables and Redeploy.',
+                            );
+                            return;
+                          }
+                          if (selectedProvider === 'vtpass') return;
+                          setSelectedProvider('vtpass');
+                          setSelectedPlanType('ALL');
+                          void loadCatalog(false, 'vtpass');
+                        }}
+                        className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-bold transition-all ${
+                          selectedProvider === 'vtpass' && vtpassConfigured
+                            ? 'bg-emerald-600 text-white shadow-sm'
+                            : 'text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40'
+                        }`}
+                      >
+                        Instant Direct (VTpass)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={loadingCatalog}
+                        onClick={() => {
+                          if (!smeplugConfigured) {
+                            setErrorMsg(
+                              'SMEPLUG_API_KEY is not active on this server.',
+                            );
+                            return;
+                          }
+                          if (selectedProvider === 'smeplug') return;
+                          setSelectedProvider('smeplug');
+                          setSelectedPlanType('ALL');
+                          void loadCatalog(false, 'smeplug');
+                        }}
+                        className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-bold transition-all ${
+                          selectedProvider === 'smeplug' || !vtpassConfigured
+                            ? 'bg-emerald-600 text-white shadow-sm'
+                            : 'text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40'
+                        }`}
+                      >
+                        Wholesale (SMEPlug)
+                      </button>
+                    </div>
+                    {isAdmin && !vtpassConfigured && (
+                      <p className="text-[11px] text-amber-700 dark:text-amber-300 px-1">
+                        VTpass keys are not active on this deployment yet — add VTPASS_API_KEY & VTPASS_SECRET_KEY in Vercel and click Redeploy.
+                      </p>
+                    )}
                   </div>
                 )}
 

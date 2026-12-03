@@ -3113,6 +3113,7 @@ function extractVtpassPlanType(name: string): string {
 async function fetchVtpassDataCatalog(
   forceRefresh = false,
   timeoutMs = 10000,
+  vtpassKeys?: { apiKey?: string; secretKey?: string },
 ): Promise<{
   networks: SmePlugNetworkItem[];
   plans: SmePlugDataPlanItem[];
@@ -3134,7 +3135,14 @@ async function fetchVtpassDataCatalog(
 
   inflightVtpassDataCatalog = (async () => {
     try {
-      const results = await Promise.all(
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+        'User-Agent': 'WorldConnection/1.0',
+      };
+      if (vtpassKeys?.apiKey) headers['api-key'] = vtpassKeys.apiKey;
+      if (vtpassKeys?.secretKey) headers['secret-key'] = vtpassKeys.secretKey;
+
+      const settled = await Promise.allSettled(
         VTPASS_DATA_SERVICES.map(async (svc) => {
           const res = await fetch(
             `https://vtpass.com/api/service-variations?serviceID=${encodeURIComponent(
@@ -3142,9 +3150,13 @@ async function fetchVtpassDataCatalog(
             )}`,
             {
               method: 'GET',
+              headers,
               signal: AbortSignal.timeout(timeoutMs),
             },
           );
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status} for ${svc.networkName}`);
+          }
           const payload = (await res.json().catch(() => ({}))) as {
             response_description?: string;
             content?: {
@@ -3165,6 +3177,32 @@ async function fetchVtpassDataCatalog(
           return { svc, rawList };
         }),
       );
+
+      const results = settled
+        .filter(
+          (
+            r,
+          ): r is PromiseFulfilledResult<{
+            svc: (typeof VTPASS_DATA_SERVICES)[number];
+            rawList: Array<{
+              variation_code?: string;
+              name?: string;
+              variation_amount?: string | number;
+            }>;
+          }> => r.status === 'fulfilled',
+        )
+        .map((r) => r.value);
+
+      if (results.length === 0) {
+        const firstErr = settled.find((r) => r.status === 'rejected') as
+          | PromiseRejectedResult
+          | undefined;
+        throw new Error(
+          firstErr?.reason instanceof Error && firstErr.reason.message
+            ? firstErr.reason.message
+            : 'Unable to reach VTpass catalog endpoints.',
+        );
+      }
 
       const plans: SmePlugDataPlanItem[] = [];
       const seen = new Set<string>();
@@ -3399,10 +3437,12 @@ export async function handleDataPlans(
         : 'smeplug';
 
   if (activeProvider === 'vtpass' && vtpassConfigured) {
+    const vtTimeoutMs = process.env.VERCEL === '1' ? 7500 : 11000;
     try {
       const { networks, plans } = await fetchVtpassDataCatalog(
         forceRefresh,
-        9000,
+        vtTimeoutMs,
+        vtpass,
       );
       sendJson(res, 200, {
         configured: true,
@@ -3415,23 +3455,20 @@ export async function handleDataPlans(
       });
       return;
     } catch (err) {
-      if (!smeplugConfigured) {
-        sendJson(res, 200, {
-          configured: true,
-          vtpassConfigured,
-          smeplugConfigured,
-          provider: 'vtpass',
-          source: 'fallback',
-          warning:
-            err instanceof Error && err.message.trim()
-              ? `Could not fetch live VTpass catalog: ${err.message.trim()}`
-              : 'Could not reach VTpass plans endpoint right now.',
-          networks: DEFAULT_SMEPLUG_NETWORKS,
-          plans: [],
-        });
-        return;
-      }
-      // Fall through to SMEPlug if VTpass catalog fetch failed and SMEPlug is configured
+      sendJson(res, 200, {
+        configured: true,
+        vtpassConfigured,
+        smeplugConfigured,
+        provider: 'vtpass',
+        source: 'fallback',
+        warning:
+          err instanceof Error && err.message.trim()
+            ? `Could not fetch live VTpass catalog (${err.message.trim()}). Tap Refresh Plans or switch to Wholesale (SMEPlug).`
+            : 'Could not reach VTpass plans endpoint right now. Tap Refresh Plans or switch to Wholesale (SMEPlug).',
+        networks: DEFAULT_SMEPLUG_NETWORKS,
+        plans: [],
+      });
+      return;
     }
   }
 
@@ -3679,7 +3716,11 @@ export async function handleBuyData(
       (requestedProvider === 'vtpass' || planId.startsWith('vt_'))
     ) {
       try {
-        const vtCatalog = await fetchVtpassDataCatalog(false, 9000);
+        const vtCatalog = await fetchVtpassDataCatalog(
+          false,
+          process.env.VERCEL === '1' ? 7500 : 9000,
+          vtpass,
+        );
         selectedPlan = vtCatalog.plans.find(
           (p) => p.planId === planId && p.networkId === networkId,
         );
