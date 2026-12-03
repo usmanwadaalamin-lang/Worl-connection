@@ -15,11 +15,20 @@ import firebaseConfig from '../../firebase-applet-config.json';
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 
 function createFirestoreDb() {
+  const networkSettings =
+    typeof window !== 'undefined'
+      ? {
+          experimentalForceLongPolling: true,
+          experimentalLongPollingOptions: { timeoutSeconds: 20 },
+          ignoreUndefinedProperties: true,
+        }
+      : { ignoreUndefinedProperties: true };
+
   try {
     return initializeFirestore(
       app,
       {
-        experimentalAutoDetectLongPolling: true,
+        ...networkSettings,
         localCache: persistentLocalCache({
           tabManager: persistentMultipleTabManager(),
         }),
@@ -31,7 +40,7 @@ function createFirestoreDb() {
       return initializeFirestore(
         app,
         {
-          experimentalAutoDetectLongPolling: true,
+          ...networkSettings,
           localCache: memoryLocalCache(),
         },
         firebaseConfig.firestoreDatabaseId,
