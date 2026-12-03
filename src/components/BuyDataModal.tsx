@@ -488,6 +488,7 @@ export function BuyDataModal({
               kind: 'data',
               networkId: purchaseNetworkId,
               planId: selectedPlan!.planId,
+              planToken: selectedPlan!.planToken,
               phone: normalizedPhone,
               customerReference: debitedWalletTxId || customerReference,
               paymentMethod: mode,
@@ -524,6 +525,10 @@ export function BuyDataModal({
         err instanceof Error && err.message.trim()
           ? err.message.trim()
           : 'Unable to complete purchase right now.';
+
+      if (/unavailable or outdated/i.test(rawMessage)) {
+        void loadCatalog(true);
+      }
 
       if (mode === 'wallet' && debitedWalletTxId) {
         const refunded = await refundFailedDataPurchase({

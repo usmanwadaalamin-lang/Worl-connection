@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import dns from 'dns/promises';
 import fs from 'fs';
 import path from 'path';
@@ -2338,6 +2339,7 @@ export interface SmePlugDataPlanItem {
   wholesalePriceNgn?: number;
   profitNgn?: number;
   validity: string;
+  planToken?: string;
 }
 
 const DATA_PROFIT_PER_GB_NGN = 150;
@@ -2384,21 +2386,27 @@ const DEFAULT_SMEPLUG_NETWORKS: SmePlugNetworkItem[] = [
 ];
 
 const DEFAULT_SMEPLUG_PLANS: SmePlugDataPlanItem[] = [
-  { planId: 'mtn-500mb', networkId: '1', networkName: 'MTN', planType: 'SME', dataSize: '500MB', name: 'MTN 500MB SME', priceNgn: 150, validity: '30 days' },
-  { planId: 'mtn-1gb', networkId: '1', networkName: 'MTN', planType: 'SME', dataSize: '1GB', name: 'MTN 1GB SME', priceNgn: 280, validity: '30 days' },
-  { planId: 'mtn-2gb', networkId: '1', networkName: 'MTN', planType: 'SME', dataSize: '2GB', name: 'MTN 2GB SME', priceNgn: 560, validity: '30 days' },
-  { planId: 'mtn-5gb', networkId: '1', networkName: 'MTN', planType: 'SME', dataSize: '5GB', name: 'MTN 5GB SME', priceNgn: 1380, validity: '30 days' },
-  { planId: 'mtn-10gb', networkId: '1', networkName: 'MTN', planType: 'CG', dataSize: '10GB', name: 'MTN 10GB Corporate', priceNgn: 2750, validity: '30 days' },
-  { planId: 'airtel-500mb', networkId: '2', networkName: 'Airtel', planType: 'CG', dataSize: '500MB', name: 'Airtel 500MB CG', priceNgn: 150, validity: '30 days' },
-  { planId: 'airtel-1gb', networkId: '2', networkName: 'Airtel', planType: 'CG', dataSize: '1GB', name: 'Airtel 1GB CG', priceNgn: 290, validity: '30 days' },
-  { planId: 'airtel-2gb', networkId: '2', networkName: 'Airtel', planType: 'CG', dataSize: '2GB', name: 'Airtel 2GB CG', priceNgn: 580, validity: '30 days' },
-  { planId: 'airtel-5gb', networkId: '2', networkName: 'Airtel', planType: 'CG', dataSize: '5GB', name: 'Airtel 5GB CG', priceNgn: 1450, validity: '30 days' },
-  { planId: 'glo-1gb', networkId: '4', networkName: 'Glo', planType: 'CG', dataSize: '1GB', name: 'Glo 1GB CG', priceNgn: 270, validity: '30 days' },
-  { planId: 'glo-2gb', networkId: '4', networkName: 'Glo', planType: 'CG', dataSize: '2GB', name: 'Glo 2GB CG', priceNgn: 540, validity: '30 days' },
-  { planId: 'glo-5gb', networkId: '4', networkName: 'Glo', planType: 'CG', dataSize: '5GB', name: 'Glo 5GB CG', priceNgn: 1350, validity: '30 days' },
-  { planId: '9mobile-1gb', networkId: '3', networkName: '9mobile', planType: 'CG', dataSize: '1GB', name: '9mobile 1GB CG', priceNgn: 220, validity: '30 days' },
-  { planId: '9mobile-2gb', networkId: '3', networkName: '9mobile', planType: 'CG', dataSize: '2GB', name: '9mobile 2GB CG', priceNgn: 440, validity: '30 days' },
-  { planId: '9mobile-5gb', networkId: '3', networkName: '9mobile', planType: 'CG', dataSize: '5GB', name: '9mobile 5GB CG', priceNgn: 1100, validity: '30 days' },
+  { planId: '6', networkId: '1', networkName: 'MTN', planType: 'Gifting', dataSize: '75MB Daily Plan [Gifting]', name: '75MB Daily Plan [Gifting]', priceNgn: 73, validity: '1 Day' },
+  { planId: '172', networkId: '1', networkName: 'MTN', planType: 'Data', dataSize: '500MB Share - Monthly', name: '500MB Share - Monthly', priceNgn: 290, validity: '30 Days' },
+  { planId: '510', networkId: '1', networkName: 'MTN', planType: 'Awoof', dataSize: '1GB Monthly Awoof - 30 Days', name: '1GB Monthly Awoof - 30 Days', priceNgn: 220, validity: '30 Days' },
+  { planId: '173', networkId: '1', networkName: 'MTN', planType: 'Data', dataSize: '1GB Share - Monthly', name: '1GB Share - Monthly', priceNgn: 550, validity: '30 Days' },
+  { planId: '174', networkId: '1', networkName: 'MTN', planType: 'Data', dataSize: '2GB Share - Monthly', name: '2GB Share - Monthly', priceNgn: 1090, validity: '30 Days' },
+  { planId: '175', networkId: '1', networkName: 'MTN', planType: 'Data', dataSize: '3GB Share - Monthly', name: '3GB Share - Monthly', priceNgn: 1590, validity: '30 Days' },
+  { planId: '427', networkId: '1', networkName: 'MTN', planType: 'Data', dataSize: '5GB Share - Weekly', name: '5GB Share - Weekly', priceNgn: 2000, validity: '7 Days' },
+  { planId: '320', networkId: '2', networkName: 'Airtel', planType: 'Awoof', dataSize: '150MB - 1 Day [Awoof]', name: '150MB - 1 Day [Awoof]', priceNgn: 60, validity: '1 Day' },
+  { planId: '112', networkId: '2', networkName: 'Airtel', planType: 'Corporate', dataSize: '500MB [Corporate] - 30 Days', name: '500MB [Corporate] - 30 Days', priceNgn: 190, validity: '30 Days' },
+  { planId: '113', networkId: '2', networkName: 'Airtel', planType: 'Corporate', dataSize: '1GB [Corporate] - 30 Days', name: '1GB [Corporate] - 30 Days', priceNgn: 380, validity: '30 Days' },
+  { planId: '114', networkId: '2', networkName: 'Airtel', planType: 'Corporate', dataSize: '2GB [Corporate] - 30 Days', name: '2GB [Corporate] - 30 Days', priceNgn: 760, validity: '30 Days' },
+  { planId: '115', networkId: '2', networkName: 'Airtel', planType: 'Corporate', dataSize: '5GB [Corporate] - 30 Days', name: '5GB [Corporate] - 30 Days', priceNgn: 1900, validity: '30 Days' },
+  { planId: '335', networkId: '4', networkName: 'Glo', planType: 'Night', dataSize: '45 MB incl. 5MB Night Data - 1 Day', name: '45 MB incl. 5MB Night Data - 1 Day', priceNgn: 48, validity: '1 Day' },
+  { planId: '432', networkId: '4', networkName: 'Glo', planType: 'Corporate', dataSize: '500MB [Corporate] - 30 Days', name: '500MB [Corporate] - 30 Days', priceNgn: 210, validity: '30 Days' },
+  { planId: '429', networkId: '4', networkName: 'Glo', planType: 'Corporate', dataSize: '1GB [Corporate] - 7 Days', name: '1GB [Corporate] - 7 Days', priceNgn: 360, validity: '7 Days' },
+  { planId: '431', networkId: '4', networkName: 'Glo', planType: 'Corporate', dataSize: '1GB [Corporate] - 30 Days', name: '1GB [Corporate] - 30 Days', priceNgn: 410, validity: '30 Days' },
+  { planId: '465', networkId: '3', networkName: '9mobile', planType: 'Corporate', dataSize: '500MB [Corporate] - 7 Days', name: '500MB [Corporate] - 7 Days', priceNgn: 240, validity: '7 Days' },
+  { planId: '467', networkId: '3', networkName: '9mobile', planType: 'Corporate', dataSize: '1GB [Corporate] - 30 Days', name: '1GB [Corporate] - 30 Days', priceNgn: 480, validity: '30 Days' },
+  { planId: '466', networkId: '3', networkName: '9mobile', planType: 'Corporate', dataSize: '2GB [Corporate] - 7 Days', name: '2GB [Corporate] - 7 Days', priceNgn: 960, validity: '7 Days' },
+  { planId: '470', networkId: '3', networkName: '9mobile', planType: 'Corporate', dataSize: '3GB [Corporate] - 30 Days', name: '3GB [Corporate] - 30 Days', priceNgn: 1440, validity: '30 Days' },
+  { planId: '473', networkId: '3', networkName: '9mobile', planType: 'Corporate', dataSize: '5GB [Corporate] - 30 Days', name: '5GB [Corporate] - 30 Days', priceNgn: 2400, validity: '30 Days' },
 ].map(applyRetailMarkup);
 
 const DATA_PLAN_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -2901,9 +2909,15 @@ function normalizeSmePlugPlans(
   return plans;
 }
 
+let inflightSmePlugCatalog: Promise<{
+  networks: SmePlugNetworkItem[];
+  plans: SmePlugDataPlanItem[];
+}> | null = null;
+
 async function fetchLiveSmePlugCatalog(
   apiKey: string,
   forceRefresh = false,
+  timeoutMs = 25000,
 ): Promise<{
   networks: SmePlugNetworkItem[];
   plans: SmePlugDataPlanItem[];
@@ -2911,7 +2925,7 @@ async function fetchLiveSmePlugCatalog(
   if (
     !forceRefresh &&
     cachedSmePlugCatalog &&
-    Date.now() - cachedSmePlugCatalog.fetchedAt < 5 * 60 * 1000
+    Date.now() - cachedSmePlugCatalog.fetchedAt < 15 * 60 * 1000
   ) {
     return {
       networks: cachedSmePlugCatalog.networks,
@@ -2919,91 +2933,208 @@ async function fetchLiveSmePlugCatalog(
     };
   }
 
+  if (inflightSmePlugCatalog) {
+    return inflightSmePlugCatalog;
+  }
+
   const headers = {
     Authorization: `Bearer ${apiKey}`,
     'Content-Type': 'application/json',
   };
 
-  const [networksRes, plansRes] = await Promise.all([
-    fetch('https://smeplug.ng/api/v1/networks', {
-      method: 'GET',
-      headers,
-      signal: AbortSignal.timeout(12000),
-    }),
-    fetch('https://smeplug.ng/api/v1/data/plans', {
-      method: 'GET',
-      headers,
-      signal: AbortSignal.timeout(12000),
-    }),
-  ]);
+  inflightSmePlugCatalog = (async () => {
+    try {
+      const [networksRes, plansRes] = await Promise.all([
+        fetch('https://smeplug.ng/api/v1/networks', {
+          method: 'GET',
+          headers,
+          signal: AbortSignal.timeout(Math.min(8000, timeoutMs)),
+        }).catch(() => null),
+        fetch('https://smeplug.ng/api/v1/data/plans', {
+          method: 'GET',
+          headers,
+          signal: AbortSignal.timeout(timeoutMs),
+        }),
+      ]);
 
-  const networksPayload = (await networksRes.json().catch(() => ({}))) as {
-    status?: boolean;
-    message?: string;
-    msg?: string;
-    data?: unknown;
-    networks?: unknown;
-  };
-  const plansPayload = (await plansRes.json().catch(() => ({}))) as {
-    status?: boolean;
-    message?: string;
-    msg?: string;
-    data?: unknown;
-    plans?: unknown;
-  };
+      const networksPayload = networksRes
+        ? ((await networksRes.json().catch(() => ({}))) as {
+            status?: boolean;
+            message?: string;
+            msg?: string;
+            data?: unknown;
+            networks?: unknown;
+          })
+        : {};
+      const plansPayload = (await plansRes.json().catch(() => ({}))) as {
+        status?: boolean;
+        message?: string;
+        msg?: string;
+        data?: unknown;
+        plans?: unknown;
+      };
 
-  if (!plansRes.ok || plansPayload.status === false) {
-    const errDetail =
-      (typeof plansPayload.message === 'string' && plansPayload.message.trim()) ||
-      (typeof plansPayload.msg === 'string' && plansPayload.msg.trim()) ||
-      `SMEPlug returned HTTP ${plansRes.status} while loading data plans.`;
-    throw new Error(errDetail);
-  }
+      if (!plansRes.ok || plansPayload.status === false) {
+        const errDetail =
+          (typeof plansPayload.message === 'string' && plansPayload.message.trim()) ||
+          (typeof plansPayload.msg === 'string' && plansPayload.msg.trim()) ||
+          `SMEPlug returned HTTP ${plansRes.status} while loading data plans.`;
+        throw new Error(errDetail);
+      }
 
-  let networks =
-    networksRes.ok && networksPayload.status !== false
-      ? normalizeSmePlugNetworks(
-          networksPayload.data ?? networksPayload.networks ?? networksPayload,
-        )
-      : [];
-  if (networks.length === 0) {
-    networks = [...DEFAULT_SMEPLUG_NETWORKS];
-  }
-  const networkMap = new Map(networks.map((n) => [n.id, n.name]));
-  const plans = normalizeSmePlugPlans(
-    plansPayload.data ?? plansPayload.plans ?? plansPayload,
-    networkMap,
-  );
+      let networks =
+        networksRes && networksRes.ok && networksPayload.status !== false
+          ? normalizeSmePlugNetworks(
+              networksPayload.data ?? networksPayload.networks ?? networksPayload,
+            )
+          : [];
+      if (networks.length === 0) {
+        networks = [...DEFAULT_SMEPLUG_NETWORKS];
+      }
+      const networkMap = new Map(networks.map((n) => [n.id, n.name]));
+      const plans = normalizeSmePlugPlans(
+        plansPayload.data ?? plansPayload.plans ?? plansPayload,
+        networkMap,
+      );
 
-  if (plans.length === 0) {
-    const shapeHint =
-      plansPayload.data && typeof plansPayload.data === 'object'
-        ? Object.keys(plansPayload.data as Record<string, unknown>)
-            .slice(0, 6)
-            .join(', ')
-        : Object.keys(plansPayload).slice(0, 6).join(', ');
-    throw new Error(
-      shapeHint
-        ? `No active data plans were returned by SMEPlug (keys: ${shapeHint}).`
-        : 'No active data plans were returned by SMEPlug.',
-    );
-  }
+      if (plans.length === 0) {
+        const shapeHint =
+          plansPayload.data && typeof plansPayload.data === 'object'
+            ? Object.keys(plansPayload.data as Record<string, unknown>)
+                .slice(0, 6)
+                .join(', ')
+            : Object.keys(plansPayload).slice(0, 6).join(', ');
+        throw new Error(
+          shapeHint
+            ? `No active data plans were returned by SMEPlug (keys: ${shapeHint}).`
+            : 'No active data plans were returned by SMEPlug.',
+        );
+      }
 
-  // Ensure every network referenced by plans is present in networks list
-  for (const plan of plans) {
-    if (!networkMap.has(plan.networkId)) {
-      networkMap.set(plan.networkId, plan.networkName);
-      networks.push({ id: plan.networkId, name: plan.networkName });
+      // Ensure every network referenced by plans is present in networks list
+      for (const plan of plans) {
+        if (!networkMap.has(plan.networkId)) {
+          networkMap.set(plan.networkId, plan.networkName);
+          networks.push({ id: plan.networkId, name: plan.networkName });
+        }
+      }
+
+      cachedSmePlugCatalog = {
+        networks,
+        plans,
+        fetchedAt: Date.now(),
+      };
+
+      return { networks, plans };
+    } catch (err) {
+      if (!forceRefresh && cachedSmePlugCatalog) {
+        return {
+          networks: cachedSmePlugCatalog.networks,
+          plans: cachedSmePlugCatalog.plans,
+        };
+      }
+      throw err;
+    } finally {
+      inflightSmePlugCatalog = null;
     }
+  })();
+
+  return inflightSmePlugCatalog;
+}
+
+function signSmePlugPlanToken(
+  plan: SmePlugDataPlanItem,
+  apiKey: string,
+): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      p: plan.planId,
+      n: plan.networkId,
+      nn: plan.networkName,
+      pt: plan.planType,
+      ds: plan.dataSize,
+      nm: plan.name,
+      pr: Math.round(plan.priceNgn),
+      v: plan.validity,
+      exp: Date.now() + 24 * 60 * 60 * 1000,
+    }),
+    'utf8',
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', apiKey)
+    .update(payload)
+    .digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function attachSmePlugPlanTokens(
+  plans: SmePlugDataPlanItem[],
+  apiKey: string,
+): SmePlugDataPlanItem[] {
+  return plans.map((plan) => ({
+    ...plan,
+    planToken: signSmePlugPlanToken(plan, apiKey),
+  }));
+}
+
+function verifySmePlugPlanToken(
+  token: string,
+  expectedPlanId: string,
+  expectedNetworkId: string,
+  apiKey: string,
+): SmePlugDataPlanItem | undefined {
+  const parts = token.trim().split('.');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return undefined;
+  const [payloadB64, sigB64] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', apiKey)
+    .update(payloadB64)
+    .digest('base64url');
+  const sigBuf = Buffer.from(sigB64, 'utf8');
+  const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  if (
+    sigBuf.length !== expectedBuf.length ||
+    !crypto.timingSafeEqual(sigBuf, expectedBuf)
+  ) {
+    return undefined;
   }
-
-  cachedSmePlugCatalog = {
-    networks,
-    plans,
-    fetchedAt: Date.now(),
-  };
-
-  return { networks, plans };
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(payloadB64, 'base64url').toString('utf8'),
+    ) as {
+      p?: string;
+      n?: string;
+      nn?: string;
+      pt?: string;
+      ds?: string;
+      nm?: string;
+      pr?: number;
+      v?: string;
+      exp?: number;
+    };
+    if (
+      parsed.p !== expectedPlanId ||
+      parsed.n !== expectedNetworkId ||
+      !Number.isFinite(parsed.pr) ||
+      Number(parsed.pr) <= 0 ||
+      !Number.isFinite(parsed.exp) ||
+      Date.now() > Number(parsed.exp)
+    ) {
+      return undefined;
+    }
+    return {
+      planId: parsed.p,
+      networkId: parsed.n,
+      networkName: parsed.nn || `Network ${parsed.n}`,
+      planType: parsed.pt || 'Data',
+      dataSize: parsed.ds || parsed.nm || parsed.p,
+      name: parsed.nm || parsed.ds || parsed.p,
+      priceNgn: Math.round(Number(parsed.pr)),
+      validity: parsed.v || '30 Days',
+    };
+  } catch {
+    return undefined;
+  }
 }
 
 export async function handleDataPlans(
@@ -3043,16 +3174,19 @@ export async function handleDataPlans(
     return;
   }
 
+  const catalogTimeoutMs = process.env.VERCEL === '1' ? 8500 : 25000;
+
   try {
     const { networks, plans } = await fetchLiveSmePlugCatalog(
       apiKey,
       forceRefresh,
+      catalogTimeoutMs,
     );
     sendJson(res, 200, {
       configured: true,
       source: 'smeplug',
       networks,
-      plans,
+      plans: attachSmePlugPlanTokens(plans, apiKey),
     });
   } catch (err) {
     sendJson(res, 200, {
@@ -3063,7 +3197,7 @@ export async function handleDataPlans(
           ? `Could not fetch live SMEPlug catalog: ${err.message.trim()}`
           : 'Could not reach SMEPlug plans endpoint; showing standard plans.',
       networks: DEFAULT_SMEPLUG_NETWORKS,
-      plans: DEFAULT_SMEPLUG_PLANS,
+      plans: attachSmePlugPlanTokens(DEFAULT_SMEPLUG_PLANS, apiKey),
     });
   }
 }
@@ -3204,12 +3338,45 @@ export async function handleBuyData(
       sendJson(res, 400, { error: 'Please select a valid data plan.' });
       return;
     }
-    try {
-      const catalog = await fetchLiveSmePlugCatalog(apiKey, false);
-      selectedPlan = catalog.plans.find(
+
+    const planTokenInput =
+      typeof body.planToken === 'string' ? body.planToken.trim() : '';
+
+    if (
+      cachedSmePlugCatalog &&
+      Date.now() - cachedSmePlugCatalog.fetchedAt < 15 * 60 * 1000
+    ) {
+      selectedPlan = cachedSmePlugCatalog.plans.find(
         (p) => p.planId === planId && p.networkId === networkId,
       );
-    } catch {
+    }
+
+    if (!selectedPlan && planTokenInput) {
+      selectedPlan = verifySmePlugPlanToken(
+        planTokenInput,
+        planId,
+        networkId,
+        apiKey,
+      );
+    }
+
+    if (!selectedPlan) {
+      const lookupTimeoutMs = process.env.VERCEL === '1' ? 7000 : 22000;
+      try {
+        const catalog = await fetchLiveSmePlugCatalog(
+          apiKey,
+          false,
+          lookupTimeoutMs,
+        );
+        selectedPlan = catalog.plans.find(
+          (p) => p.planId === planId && p.networkId === networkId,
+        );
+      } catch {
+        // Fall through to fallback plan list below
+      }
+    }
+
+    if (!selectedPlan) {
       selectedPlan = DEFAULT_SMEPLUG_PLANS.find(
         (p) => p.planId === planId && p.networkId === networkId,
       );

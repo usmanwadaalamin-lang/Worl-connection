@@ -322,6 +322,7 @@ export interface SmePlugDataPlanItem {
   wholesalePriceNgn?: number;
   profitNgn?: number;
   validity: string;
+  planToken?: string;
 }
 
 export interface SmePlugCatalogResponse {

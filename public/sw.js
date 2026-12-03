@@ -1,5 +1,5 @@
-const CACHE_NAME = 'world-connection-shell-v12';
-const RUNTIME_CACHE_NAME = 'world-connection-runtime-v12';
+const CACHE_NAME = 'world-connection-shell-v13';
+const RUNTIME_CACHE_NAME = 'world-connection-runtime-v13';
 const FONT_CACHE_NAME = 'world-connection-fonts-v1';
 
 const STATIC_SHELL_ASSETS = [

@@ -53,6 +53,7 @@ export async function purchaseSmePlugData(params: {
   kind?: 'data' | 'airtime';
   networkId: string;
   planId?: string;
+  planToken?: string;
   amountNgn?: number;
   phone: string;
   customerReference?: string;
@@ -80,6 +81,7 @@ export async function purchaseSmePlugData(params: {
       kind: params.kind === 'airtime' ? 'airtime' : 'data',
       networkId: params.networkId,
       planId: params.planId,
+      planToken: params.planToken,
       amountNgn: params.amountNgn,
       phone: cleanPhone,
       customerReference: params.customerReference,
