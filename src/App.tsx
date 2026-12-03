@@ -15,6 +15,7 @@ import {
   LogOut,
   MessageSquare,
   Plus,
+  Store,
   Tv,
   User as UserIcon,
   Users,
@@ -34,9 +35,11 @@ import {
   NotificationItem,
   PayoutRequestItem,
   Post,
+  ServiceTabId,
   SponsoredPost,
   TabId,
   UserProfile,
+  VerifiedBadgeItem,
 } from './types/social';
 import { auth, db, handleFirestoreError, OperationType } from './lib/firebase';
 import {
@@ -69,6 +72,7 @@ import {
   updateFirestoreProfile,
   updateUserPresence,
 } from './lib/firestoreSocial';
+import { subscribeActiveVerifiedBadges } from './lib/firestoreServices';
 import {
   parsePendingRoomInviteFromUrl,
   PendingRoomInvite,
@@ -95,6 +99,7 @@ import { LanguageSwitcher } from './components/LanguageSwitcher';
 import { LegalDocKind, LegalPage } from './components/LegalPage';
 import { PWAInstallBanner } from './components/PWAInstallBanner';
 import { NotificationPromptBanner } from './components/NotificationPromptBanner';
+import { ServicesHubModal } from './components/ServicesHubModal';
 
 const SETTINGS_STORAGE_KEY = 'al_amana_settings_v2';
 
@@ -200,6 +205,12 @@ export default function App() {
   const [mobileThreadOpen, setMobileThreadOpen] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
   const [buyDataModalOpen, setBuyDataModalOpen] = useState(false);
+  const [buyDataInitialFund, setBuyDataInitialFund] = useState(false);
+  const [servicesHubOpen, setServicesHubOpen] = useState(false);
+  const [activeServiceTab, setActiveServiceTab] = useState<ServiceTabId>('bills');
+  const [verifiedBadges, setVerifiedBadges] = useState<
+    Record<string, VerifiedBadgeItem>
+  >({});
   const [composerMediaPick, setComposerMediaPick] = useState<
     'image' | 'video' | null
   >(null);
@@ -912,6 +923,7 @@ export default function App() {
       uid,
       setDataTransactions,
     );
+    const unsubVerifiedBadges = subscribeActiveVerifiedBadges(setVerifiedBadges);
 
     return () => {
       unsubUsers();
@@ -930,6 +942,7 @@ export default function App() {
       if (unsubAdminPayouts) unsubAdminPayouts();
       unsubDataWallet();
       unsubDataTransactions();
+      unsubVerifiedBadges();
     };
   }, [authUser, isEmailVerified, isOwnerAdmin]);
 
@@ -1728,7 +1741,24 @@ export default function App() {
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setBuyDataModalOpen(true)}
+              onClick={() => setServicesHubOpen(true)}
+              aria-label={t.servicesHubNavBtn}
+              className={`min-h-[34px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-full text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors border ${
+                servicesHubOpen
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/70 hover:bg-amber-100 dark:hover:bg-amber-900/50'
+              }`}
+            >
+              <Store className="w-3.5 h-3.5" />
+              <span className="hidden min-[380px]:inline">{t.servicesHubNavBtn}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setBuyDataInitialFund(false);
+                setBuyDataModalOpen(true);
+              }}
               aria-label={t.buyDataNavBtn}
               className={`min-h-[34px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-full text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors border ${
                 buyDataModalOpen
@@ -1755,7 +1785,7 @@ export default function App() {
               }`}
             >
               <Tv className="w-3.5 h-3.5" />
-              <span>YouTube</span>
+              <span className="hidden min-[440px]:inline">YouTube</span>
             </button>
 
             <button
@@ -1853,7 +1883,10 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => setBuyDataModalOpen(true)}
+              onClick={() => {
+                setBuyDataInitialFund(false);
+                setBuyDataModalOpen(true);
+              }}
               className={`mt-2 w-full min-h-[42px] px-4 rounded-xl text-sm font-semibold transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap border ${
                 buyDataModalOpen
                   ? 'bg-emerald-600 text-white border-emerald-600'
@@ -1862,6 +1895,19 @@ export default function App() {
             >
               <Wifi className="w-4 h-4" />
               <span>{t.buyDataNavBtn}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setServicesHubOpen(true)}
+              className={`mt-2 w-full min-h-[42px] px-4 rounded-xl text-sm font-semibold transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap border ${
+                servicesHubOpen
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/60 hover:bg-amber-100 dark:hover:bg-amber-900/50'
+              }`}
+            >
+              <Store className="w-4 h-4" />
+              <span>{t.servicesHubNavBtn}</span>
             </button>
 
             <div className="mt-4">
@@ -1990,6 +2036,7 @@ export default function App() {
               onDeletePost={handleDeletePost}
               subTab={updatesSubTab}
               onSubTabChange={setUpdatesSubTab}
+              verifiedBadges={verifiedBadges}
             />
           )}
 
@@ -1998,6 +2045,7 @@ export default function App() {
               groups={groups}
               users={users}
               currentUserId={currentUser.id}
+              verifiedBadges={verifiedBadges}
               t={t}
               onOpenCreateGroup={() => {
                 setEditingGroup(null);
@@ -2053,6 +2101,11 @@ export default function App() {
               onDeletePost={handleDeletePost}
               pwa={pwa}
               notif={webNotif}
+              verifiedBadges={verifiedBadges}
+              onOpenServicesHub={(serviceTab) => {
+                if (serviceTab) setActiveServiceTab(serviceTab);
+                setServicesHubOpen(true);
+              }}
               onShowToast={(msg) => setToast(msg)}
             />
           )}
@@ -2315,13 +2368,40 @@ export default function App() {
       {/* Buy Mobile Data (SMEPlug) Modal */}
       <BuyDataModal
         isOpen={buyDataModalOpen}
+        initialShowFund={buyDataInitialFund}
         userId={currentUser.id}
         userEmail={authUser?.email || ''}
         isAdmin={isOwnerAdmin}
         wallet={dataWallet}
         transactions={dataTransactions}
         t={t}
-        onClose={() => setBuyDataModalOpen(false)}
+        onClose={() => {
+          setBuyDataModalOpen(false);
+          setBuyDataInitialFund(false);
+        }}
+        onToast={(msg) => setToast(msg)}
+      />
+
+      {/* 5-in-1 Services & Marketplace Hub Modal */}
+      <ServicesHubModal
+        isOpen={servicesHubOpen}
+        activeTab={activeServiceTab}
+        onSelectTab={setActiveServiceTab}
+        userId={currentUser.id}
+        userName={currentUser.name}
+        userHandle={currentUser.handle}
+        userEmail={authUser?.email || ''}
+        isAdmin={isOwnerAdmin}
+        language={settings.language}
+        wallet={dataWallet}
+        verifiedBadges={verifiedBadges}
+        t={t}
+        onClose={() => setServicesHubOpen(false)}
+        onOpenFundWallet={() => {
+          setServicesHubOpen(false);
+          setBuyDataInitialFund(true);
+          setBuyDataModalOpen(true);
+        }}
         onToast={(msg) => setToast(msg)}
       />
 

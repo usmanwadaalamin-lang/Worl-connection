@@ -3379,4 +3379,687 @@ export async function handleBuyData(
   }
 }
 
+export interface BillProviderCatalogItem {
+  providerId: string;
+  providerName: string;
+  category: 'electricity' | 'tv' | 'exam';
+  feeNgn: number;
+  packages: Array<{
+    code: string;
+    name: string;
+    amountNgn: number;
+  }>;
+}
+
+const BILLS_CATALOG: BillProviderCatalogItem[] = [
+  {
+    providerId: 'kano-electric',
+    providerName: 'Kano Electric (KEDCO)',
+    category: 'electricity',
+    feeNgn: 100,
+    packages: [
+      { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
+      { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
+    ],
+  },
+  {
+    providerId: 'kaduna-electric',
+    providerName: 'Kaduna Electric (KAEDCO)',
+    category: 'electricity',
+    feeNgn: 100,
+    packages: [
+      { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
+      { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
+    ],
+  },
+  {
+    providerId: 'abuja-electric',
+    providerName: 'Abuja Electric (AEDC)',
+    category: 'electricity',
+    feeNgn: 100,
+    packages: [
+      { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
+      { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
+    ],
+  },
+  {
+    providerId: 'ikeja-electric',
+    providerName: 'Ikeja Electric (IKEDC)',
+    category: 'electricity',
+    feeNgn: 100,
+    packages: [
+      { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
+      { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
+    ],
+  },
+  {
+    providerId: 'eko-electric',
+    providerName: 'Eko Electric (EKEDC)',
+    category: 'electricity',
+    feeNgn: 100,
+    packages: [
+      { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
+      { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
+    ],
+  },
+  {
+    providerId: 'jos-electric',
+    providerName: 'Jos Electric (JEDC)',
+    category: 'electricity',
+    feeNgn: 100,
+    packages: [
+      { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
+      { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
+    ],
+  },
+  {
+    providerId: 'dstv',
+    providerName: 'DStv',
+    category: 'tv',
+    feeNgn: 100,
+    packages: [
+      { code: 'dstv-padi', name: 'DStv Padi (Monthly)', amountNgn: 3600 },
+      { code: 'dstv-yanga', name: 'DStv Yanga (Monthly)', amountNgn: 5100 },
+      { code: 'dstv-confam', name: 'DStv Confam (Monthly)', amountNgn: 9300 },
+      { code: 'dstv-compact', name: 'DStv Compact (Monthly)', amountNgn: 15700 },
+    ],
+  },
+  {
+    providerId: 'gotv',
+    providerName: 'GOtv',
+    category: 'tv',
+    feeNgn: 100,
+    packages: [
+      { code: 'gotv-smallie', name: 'GOtv Smallie (Monthly)', amountNgn: 1575 },
+      { code: 'gotv-jinja', name: 'GOtv Jinja (Monthly)', amountNgn: 3300 },
+      { code: 'gotv-jolli', name: 'GOtv Jolli (Monthly)', amountNgn: 4850 },
+      { code: 'gotv-max', name: 'GOtv Max (Monthly)', amountNgn: 7200 },
+      { code: 'gotv-supa', name: 'GOtv Supa (Monthly)', amountNgn: 9600 },
+    ],
+  },
+  {
+    providerId: 'startimes',
+    providerName: 'StarTimes',
+    category: 'tv',
+    feeNgn: 100,
+    packages: [
+      { code: 'nova', name: 'StarTimes Nova (Monthly)', amountNgn: 1700 },
+      { code: 'basic', name: 'StarTimes Basic (Monthly)', amountNgn: 3300 },
+      { code: 'smart', name: 'StarTimes Smart (Monthly)', amountNgn: 4200 },
+      { code: 'classic', name: 'StarTimes Classic (Monthly)', amountNgn: 5500 },
+    ],
+  },
+  {
+    providerId: 'waec',
+    providerName: 'WAEC Result Checker PIN',
+    category: 'exam',
+    feeNgn: 200,
+    packages: [
+      { code: 'waecdirect', name: 'WAEC Result Checker PIN', amountNgn: 3500 },
+    ],
+  },
+  {
+    providerId: 'jamb',
+    providerName: 'JAMB e-PIN (UTME / DE)',
+    category: 'exam',
+    feeNgn: 200,
+    packages: [
+      { code: 'utme-mock', name: 'JAMB UTME PIN (Without Mock)', amountNgn: 4700 },
+      { code: 'de', name: 'JAMB Direct Entry PIN', amountNgn: 4700 },
+    ],
+  },
+  {
+    providerId: 'neco',
+    providerName: 'NECO Result Token',
+    category: 'exam',
+    feeNgn: 200,
+    packages: [
+      { code: 'neco-token', name: 'NECO Result Checking Token', amountNgn: 1200 },
+    ],
+  },
+];
+
+function resolveVtpassKeys(): { apiKey: string; secretKey: string } {
+  const clean = (raw?: string) =>
+    String(raw || '')
+      .trim()
+      .replace(/^['"]+|['"]+$/g, '')
+      .trim();
+  return {
+    apiKey: clean(process.env.VTPASS_API_KEY),
+    secretKey: clean(process.env.VTPASS_SECRET_KEY),
+  };
+}
+
+async function verifyServicePaymentInFirestore(params: {
+  idToken: string;
+  uid: string;
+  paymentMethod: 'wallet' | 'paystack';
+  paymentRef: string;
+  serviceKey: 'bills' | 'pro_ai';
+  minAmountNgn: number;
+}): Promise<void> {
+  const { projectId, firestoreDatabaseId } = getFirebaseAppletConfig();
+  if (!projectId) {
+    throw Object.assign(
+      new Error('Firebase project configuration missing on server.'),
+      { status: 500 },
+    );
+  }
+
+  const collectionName =
+    params.paymentMethod === 'paystack' ? 'servicePayments' : 'dataTransactions';
+  const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    projectId,
+  )}/databases/${encodeURIComponent(
+    firestoreDatabaseId,
+  )}/documents/${collectionName}/${encodeURIComponent(params.paymentRef)}`;
+
+  let fsRes: Response | null = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    fsRes = await fetch(docUrl, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${params.idToken}`,
+        'Content-Type': 'application/json',
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (fsRes.status !== 404 || attempt === 1) break;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+
+  if (!fsRes || !fsRes.ok) {
+    throw Object.assign(
+      new Error('Payment record could not be verified. Please pay first and retry.'),
+      { status: 400 },
+    );
+  }
+
+  const docPayload = (await fsRes.json().catch(() => ({}))) as {
+    fields?: Record<string, FirestoreFieldValue>;
+  };
+  const fields = docPayload.fields || {};
+  const docUserId = fields.userId?.stringValue || '';
+  const docAmount = Math.round(
+    Number(fields.amountNgn?.integerValue ?? fields.amountNgn?.doubleValue ?? 0),
+  );
+
+  if (params.paymentMethod === 'paystack') {
+    const docService = fields.serviceType?.stringValue || '';
+    const docStatus = fields.status?.stringValue || '';
+    if (
+      docUserId !== params.uid ||
+      docService !== params.serviceKey ||
+      docStatus !== 'success' ||
+      docAmount < params.minAmountNgn
+    ) {
+      throw Object.assign(
+        new Error('Invalid Paystack payment record for this service.'),
+        { status: 400 },
+      );
+    }
+    return;
+  }
+
+  const docType = fields.type?.stringValue || '';
+  const docNetwork = fields.networkId?.stringValue || '';
+  const docStatus = fields.status?.stringValue || '';
+  if (
+    docUserId !== params.uid ||
+    docType !== 'purchase' ||
+    docNetwork !== params.serviceKey ||
+    !(docStatus === 'processing' || docStatus === 'success') ||
+    docAmount < params.minAmountNgn
+  ) {
+    throw Object.assign(
+      new Error('Invalid wallet debit record for this service.'),
+      { status: 400 },
+    );
+  }
+}
+
+export async function handleBills(
+  req: ApiRequestLike | IncomingMessage,
+  res: ApiResponseLike | ServerResponse,
+): Promise<void> {
+  const method = (req.method || 'GET').toUpperCase();
+  if (method === 'OPTIONS') {
+    const anyRes = res as ApiResponseLike;
+    anyRes.statusCode = 204;
+    if (typeof anyRes.status === 'function') anyRes.status(204);
+    if (typeof anyRes.end === 'function') anyRes.end();
+    return;
+  }
+
+  const vtpass = resolveVtpassKeys();
+  const vtpassConfigured = Boolean(vtpass.apiKey && vtpass.secretKey);
+
+  if (method === 'GET') {
+    sendJson(res, 200, {
+      vtpassConfigured,
+      providers: BILLS_CATALOG,
+      fees: {
+        electricity: 100,
+        tv: 100,
+        exam: 200,
+      },
+    });
+    return;
+  }
+
+  if (method !== 'POST') {
+    sendJson(res, 405, { error: 'Method not allowed. Use GET or POST.' });
+    return;
+  }
+
+  let authUser: {
+    uid: string;
+    email: string;
+    emailVerified: boolean;
+    idToken: string;
+  };
+  try {
+    authUser = await verifyFirebaseBearerUser(req);
+  } catch (err) {
+    const info = getUpstreamErrorInfo(err);
+    sendJson(res, info.status, { error: info.rawMessage });
+    return;
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    const info = getUpstreamErrorInfo(err);
+    sendJson(res, info.status, { error: info.rawMessage });
+    return;
+  }
+
+  const action = typeof body.action === 'string' ? body.action.trim() : '';
+  const providerId = typeof body.providerId === 'string' ? body.providerId.trim() : '';
+  const packageCode = typeof body.packageCode === 'string' ? body.packageCode.trim() : '';
+  const accountRef = typeof body.accountRef === 'string' ? body.accountRef.trim() : '';
+  const phone = typeof body.phone === 'string' ? body.phone.replace(/\D/g, '').trim() : '';
+  const provider = BILLS_CATALOG.find((p) => p.providerId === providerId);
+
+  if (!provider) {
+    sendJson(res, 400, { error: 'Please select a valid bill provider.' });
+    return;
+  }
+
+  if (action === 'verify') {
+    if (!accountRef || accountRef.length < 6 || accountRef.length > 40) {
+      sendJson(res, 400, { error: 'Enter a valid meter, smartcard, or profile number.' });
+      return;
+    }
+    if (!vtpassConfigured) {
+      sendJson(res, 200, {
+        verified: false,
+        vtpassConfigured: false,
+        accountRef,
+        message: 'Automatic verification requires VTpass keys; order will be verified by Admin.',
+      });
+      return;
+    }
+
+    try {
+      const verifyRes = await fetch('https://vtpass.com/api/merchant-verify', {
+        method: 'POST',
+        headers: {
+          'api-key': vtpass.apiKey,
+          'secret-key': vtpass.secretKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          serviceID: provider.providerId,
+          billersCode: accountRef,
+          ...(provider.category === 'electricity'
+            ? { type: packageCode === 'postpaid' ? 'postpaid' : 'prepaid' }
+            : {}),
+        }),
+        signal: AbortSignal.timeout(12000),
+      });
+      const vData = (await verifyRes.json().catch(() => ({}))) as {
+        code?: string;
+        content?: {
+          Customer_Name?: string;
+          Address?: string;
+          error?: string;
+        };
+      };
+      if (!verifyRes.ok || vData.content?.error || !vData.content?.Customer_Name) {
+        sendJson(res, 400, {
+          error: vData.content?.error || 'Could not verify this meter or smartcard number.',
+        });
+        return;
+      }
+      sendJson(res, 200, {
+        verified: true,
+        vtpassConfigured: true,
+        customerName: String(vData.content.Customer_Name).trim(),
+        address: typeof vData.content.Address === 'string' ? vData.content.Address.trim() : '',
+      });
+    } catch {
+      sendJson(res, 500, { error: 'Unable to reach VTpass verification service right now.' });
+    }
+    return;
+  }
+
+  if (action !== 'pay') {
+    sendJson(res, 400, { error: 'Unsupported bills action. Use verify or pay.' });
+    return;
+  }
+
+  const paymentMethod = body.paymentMethod === 'paystack' ? 'paystack' : 'wallet';
+  const paymentRef = typeof body.paymentRef === 'string' ? body.paymentRef.trim() : '';
+  const pkg = provider.packages.find((p) => p.code === packageCode);
+  const amountNgn =
+    provider.category === 'electricity'
+      ? Math.round(Number(body.amountNgn ?? 0))
+      : pkg?.amountNgn ?? 0;
+
+  if (!pkg || !Number.isFinite(amountNgn) || amountNgn < 100 || amountNgn > 500000) {
+    sendJson(res, 400, { error: 'Select a valid package or amount (₦100 minimum).' });
+    return;
+  }
+  if (!accountRef || accountRef.length < 6 || accountRef.length > 40) {
+    sendJson(res, 400, { error: 'Enter a valid meter, smartcard, or phone/registration ID.' });
+    return;
+  }
+  if (!PAYSTACK_REF_RE.test(paymentRef)) {
+    sendJson(res, 400, { error: 'Valid payment reference is required.' });
+    return;
+  }
+
+  const totalNgn = amountNgn + provider.feeNgn;
+  if (consumedWalletTxRefs.has(`BILL_${paymentRef}`)) {
+    sendJson(res, 400, { error: 'This bill payment reference has already been processed.' });
+    return;
+  }
+
+  try {
+    await verifyServicePaymentInFirestore({
+      idToken: authUser.idToken,
+      uid: authUser.uid,
+      paymentMethod,
+      paymentRef,
+      serviceKey: 'bills',
+      minAmountNgn: totalNgn,
+    });
+  } catch (err) {
+    const info = getUpstreamErrorInfo(err);
+    sendJson(res, info.status, { error: info.rawMessage });
+    return;
+  }
+
+  if (!vtpassConfigured) {
+    if (consumedWalletTxRefs.size > 5000) consumedWalletTxRefs.clear();
+    consumedWalletTxRefs.add(`BILL_${paymentRef}`);
+    sendJson(res, 200, {
+      ok: true,
+      mode: 'admin_queue',
+      status: 'pending',
+      vtpassConfigured: false,
+      totalNgn,
+      message: 'Payment confirmed. Queued for immediate Admin token/PIN fulfillment.',
+    });
+    return;
+  }
+
+  try {
+    const vtRes = await fetch('https://vtpass.com/api/pay', {
+      method: 'POST',
+      headers: {
+        'api-key': vtpass.apiKey,
+        'secret-key': vtpass.secretKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        request_id: paymentRef,
+        serviceID: provider.providerId,
+        billersCode: accountRef,
+        variation_code: pkg.code,
+        amount: amountNgn,
+        phone: NIGERIAN_PHONE_RE.test(phone) ? phone : '08000000000',
+      }),
+      signal: AbortSignal.timeout(25000),
+    });
+
+    const vtPayload = (await vtRes.json().catch(() => ({}))) as {
+      code?: string;
+      response_description?: string;
+      purchased_code?: string;
+      mainToken?: string;
+      token?: string;
+      pin?: string;
+      cards?: Array<{ pin?: string; serial?: string }>;
+    };
+
+    const deliveredCode =
+      (typeof vtPayload.purchased_code === 'string' && vtPayload.purchased_code.trim()) ||
+      (typeof vtPayload.mainToken === 'string' && vtPayload.mainToken.trim()) ||
+      (typeof vtPayload.token === 'string' && vtPayload.token.trim()) ||
+      (typeof vtPayload.pin === 'string' && vtPayload.pin.trim()) ||
+      (Array.isArray(vtPayload.cards) && vtPayload.cards[0]?.pin
+        ? `PIN: ${vtPayload.cards[0].pin}${vtPayload.cards[0].serial ? ` (S/N: ${vtPayload.cards[0].serial})` : ''}`
+        : '');
+
+    if (!vtRes.ok || (vtPayload.code && vtPayload.code !== '000')) {
+      sendJson(res, 400, {
+        error:
+          vtPayload.response_description ||
+          'VTpass could not complete this bill order.',
+      });
+      return;
+    }
+
+    if (consumedWalletTxRefs.size > 5000) consumedWalletTxRefs.clear();
+    consumedWalletTxRefs.add(`BILL_${paymentRef}`);
+
+    sendJson(res, 200, {
+      ok: true,
+      mode: 'vtpass',
+      status: deliveredCode ? 'delivered' : 'pending',
+      vtpassConfigured: true,
+      tokenOrPin: deliveredCode || 'CONFIRMED-VTPASS',
+      totalNgn,
+      message: vtPayload.response_description || 'Bill payment delivered!',
+    });
+  } catch {
+    sendJson(res, 500, { error: 'Unable to reach VTpass payment endpoint right now.' });
+  }
+}
+
+const PRO_AI_TASK_PRICES: Record<string, number> = {
+  cv: 200,
+  ad_copy: 150,
+  translate_pro: 100,
+  exam_tutor: 150,
+};
+
+async function hasActiveProAiPassInFirestore(params: {
+  idToken: string;
+  uid: string;
+}): Promise<boolean> {
+  const { projectId, firestoreDatabaseId } = getFirebaseAppletConfig();
+  if (!projectId) return false;
+  const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    projectId,
+  )}/databases/${encodeURIComponent(
+    firestoreDatabaseId,
+  )}/documents/proAiPasses/${encodeURIComponent(params.uid)}`;
+
+  try {
+    const res = await fetch(docUrl, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${params.idToken}`,
+        'Content-Type': 'application/json',
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return false;
+    const payload = (await res.json().catch(() => ({}))) as {
+      fields?: Record<string, { timestampValue?: string }>;
+    };
+    const expiresIso = payload.fields?.expiresAt?.timestampValue || '';
+    if (!expiresIso) return false;
+    const expMs = Date.parse(expiresIso);
+    return Number.isFinite(expMs) && expMs > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+export async function handleProAi(
+  req: ApiRequestLike | IncomingMessage,
+  res: ApiResponseLike | ServerResponse,
+): Promise<void> {
+  if (!ensurePostMethod(req, res)) return;
+
+  let authUser: {
+    uid: string;
+    email: string;
+    emailVerified: boolean;
+    idToken: string;
+  };
+  try {
+    authUser = await verifyFirebaseBearerUser(req);
+  } catch (err) {
+    const info = getUpstreamErrorInfo(err);
+    sendJson(res, info.status, { error: info.rawMessage });
+    return;
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    const info = getUpstreamErrorInfo(err);
+    sendJson(res, info.status, { error: info.rawMessage });
+    return;
+  }
+
+  const task = typeof body.task === 'string' ? body.task.trim() : '';
+  const prompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 4000) : '';
+  const language = body.language === 'en' ? 'en' : 'ha';
+  const paymentMethod = body.paymentMethod === 'paystack' ? 'paystack' : 'wallet';
+  const paymentRef = typeof body.paymentRef === 'string' ? body.paymentRef.trim() : '';
+
+  const requiredPrice = PRO_AI_TASK_PRICES[task];
+  if (!requiredPrice) {
+    sendJson(res, 400, { error: 'Select a valid Pro AI service tool.' });
+    return;
+  }
+  if (!prompt || prompt.length < 5) {
+    sendJson(res, 400, { error: 'Please provide details for the AI tool to process.' });
+    return;
+  }
+
+  const isVerifiedAdmin =
+    authUser.email.trim().toLowerCase() === 'usmanwadaalamin@gmail.com' &&
+    authUser.emailVerified;
+
+  let authorizedBy: 'admin' | 'pass' | 'payment' | null = isVerifiedAdmin ? 'admin' : null;
+
+  if (!authorizedBy) {
+    const hasPass = await hasActiveProAiPassInFirestore({
+      idToken: authUser.idToken,
+      uid: authUser.uid,
+    });
+    if (hasPass) {
+      authorizedBy = 'pass';
+    }
+  }
+
+  if (!authorizedBy) {
+    if (!PAYSTACK_REF_RE.test(paymentRef)) {
+      sendJson(res, 400, {
+        error: `Please pay ₦${requiredPrice} from your wallet or activate a 30-day Pro AI Pass first.`,
+      });
+      return;
+    }
+    if (consumedWalletTxRefs.has(`PROAI_${paymentRef}`)) {
+      sendJson(res, 400, {
+        error: 'This Pro AI payment reference has already been used.',
+      });
+      return;
+    }
+    try {
+      await verifyServicePaymentInFirestore({
+        idToken: authUser.idToken,
+        uid: authUser.uid,
+        paymentMethod,
+        paymentRef,
+        serviceKey: 'pro_ai',
+        minAmountNgn: requiredPrice,
+      });
+      authorizedBy = 'payment';
+    } catch (err) {
+      const info = getUpstreamErrorInfo(err);
+      sendJson(res, info.status, { error: info.rawMessage });
+      return;
+    }
+  }
+
+  const ai = createAiClient();
+  if (!ai) {
+    sendJson(res, 500, { error: 'GEMINI_API_KEY is not configured on the server.' });
+    return;
+  }
+
+  const systemPrompts: Record<string, string> = {
+    cv: 'You are an expert Nigerian & international career coach and CV writer. Craft a crisp, ATS-friendly, high-impact CV + Cover Letter from the user details. Format cleanly with headings and bullet points. Match the requested language or default to polished English with Hausa summary tips if helpful.',
+    ad_copy: 'You are a top Nigerian digital marketing copywriter. Write 3 persuasive sales ad variations (WhatsApp status broadcast, short community post, and direct buyer pitch) with clear pricing hooks and strong calls to action. Write in natural Hausa and/or English as appropriate.',
+    translate_pro: 'You are a certified bilingual Hausa ↔ English translator for business, legal, and academic documents. Provide an accurate, natural, culturally respectful translation preserving tone and formatting.',
+    exam_tutor: 'You are an expert WAEC, NECO, and JAMB tutor. Break down the student question step-by-step with clear formulas, examples, common exam pitfalls, and a quick 2-question practice check at the end.',
+  };
+
+  try {
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            {
+              text: `${systemPrompts[task]}\nPreferred UI language: ${language === 'ha' ? 'Hausa (include clear English terms where standard)' : 'English'}.\n\nUser request:\n${prompt}`,
+            },
+          ],
+        },
+      ],
+      config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
+      },
+    });
+
+    const resultText = (response.text || '').trim();
+    if (!resultText) {
+      sendJson(res, 500, { error: 'AI returned an empty response. Please try again.' });
+      return;
+    }
+
+    if (authorizedBy === 'payment' && paymentRef) {
+      if (consumedWalletTxRefs.size > 5000) consumedWalletTxRefs.clear();
+      consumedWalletTxRefs.add(`PROAI_${paymentRef}`);
+    }
+
+    sendJson(res, 200, {
+      ok: true,
+      task,
+      authorizedBy,
+      result: resultText,
+    });
+  } catch (err) {
+    const info = getUpstreamErrorInfo(err);
+    sendJson(res, info.status, {
+      error: isAuthOrKeyError(info.rawMessage)
+        ? 'AI service key could not be verified on the server.'
+        : info.rawMessage,
+    });
+  }
+}
+
+
 

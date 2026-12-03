@@ -12,6 +12,7 @@ import {
   Megaphone,
   Moon,
   Settings,
+  Store,
   Sun,
   Trash2,
   Upload,
@@ -24,7 +25,9 @@ import {
   CreatorEarningsSummary,
   PayoutRequestItem,
   Post,
+  ServiceTabId,
   UserProfile,
+  VerifiedBadgeItem,
 } from '../types/social';
 import { compressAvatarImage } from '../lib/firestoreSocial';
 import { Language, Translations } from '../lib/i18n';
@@ -35,6 +38,7 @@ import { Avatar } from './Avatar';
 import { CreatorEarningsCard } from './CreatorEarningsCard';
 import { PostCard } from './PostCard';
 import { LanguageSwitcher } from './LanguageSwitcher';
+import { VerifiedBadge } from './VerifiedBadge';
 
 interface ProfileViewProps {
   currentUser: UserProfile;
@@ -63,6 +67,8 @@ interface ProfileViewProps {
   onDeletePost?: (post: Post) => Promise<void>;
   pwa?: PWAInstallState;
   notif?: WebNotificationsState;
+  verifiedBadges?: Record<string, VerifiedBadgeItem>;
+  onOpenServicesHub?: (tab?: ServiceTabId) => void;
   onShowToast?: (msg: string) => void;
 }
 
@@ -89,6 +95,8 @@ export function ProfileView({
   onDeletePost,
   pwa,
   notif,
+  verifiedBadges,
+  onOpenServicesHub,
   onShowToast,
 }: ProfileViewProps) {
   const [activeDialog, setActiveDialog] = useState<
@@ -209,8 +217,13 @@ export function ProfileView({
             </button>
           </div>
           <div className="min-w-0 flex-1">
-            <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100 truncate">
-              {currentUser.name}
+            <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100 truncate flex items-center gap-1.5">
+              <span className="truncate">{currentUser.name}</span>
+              <VerifiedBadge
+                verified={Boolean(verifiedBadges?.[currentUser.id])}
+                label={t.verifiedMemberTag}
+                size="md"
+              />
             </h2>
             <p className="text-sm text-slate-500 dark:text-slate-400">
               {currentUser.handle}
@@ -281,6 +294,22 @@ export function ProfileView({
             </span>
             <span className="text-xs text-slate-400">{t.editProfileSub}</span>
           </button>
+
+          {onOpenServicesHub && (
+            <button
+              type="button"
+              onClick={() => onOpenServicesHub('verified')}
+              className="w-full min-h-[48px] px-2 flex items-center justify-between text-sm font-semibold text-emerald-700 dark:text-emerald-400 hover:opacity-85 transition-opacity"
+            >
+              <span className="inline-flex items-center gap-3">
+                <Store className="w-4 h-4" />
+                <span>{t.servicesHubNavBtn}</span>
+              </span>
+              <span className="text-xs text-slate-400">
+                {t.serviceTabBills} · {t.serviceTabEscrow} · {t.serviceTabVerified}
+              </span>
+            </button>
+          )}
 
           {isAdmin && onOpenSponsoredModal && (
             <button
@@ -453,6 +482,7 @@ export function ProfileView({
               key={post.id}
               post={post}
               author={currentUser}
+              authorVerified={Boolean(verifiedBadges?.[currentUser.id])}
               currentUserId={currentUser.id}
               currentUserName={currentUser.name}
               t={t}

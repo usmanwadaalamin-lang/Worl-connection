@@ -9,7 +9,7 @@ import {
   Tv,
   Video,
 } from 'lucide-react';
-import { ChannelRoom, Post, SponsoredPost, UserProfile } from '../types/social';
+import { ChannelRoom, Post, SponsoredPost, UserProfile, VerifiedBadgeItem } from '../types/social';
 import { Translations } from '../lib/i18n';
 import { Avatar } from './Avatar';
 import { PostCard } from './PostCard';
@@ -37,6 +37,7 @@ interface UpdatesViewProps {
   onDeletePost?: (post: Post) => Promise<void>;
   subTab?: 'community' | 'youtube';
   onSubTabChange?: (subTab: 'community' | 'youtube') => void;
+  verifiedBadges?: Record<string, VerifiedBadgeItem>;
 }
 
 export function UpdatesView({
@@ -60,6 +61,7 @@ export function UpdatesView({
   onDeletePost,
   subTab,
   onSubTabChange,
+  verifiedBadges,
 }: UpdatesViewProps) {
   const [internalSubTab, setInternalSubTab] = useState<'community' | 'youtube'>('community');
   const updatesSubTab = subTab ?? internalSubTab;
@@ -459,6 +461,7 @@ export function UpdatesView({
                   key={post.id}
                   post={post}
                   author={author}
+                  authorVerified={Boolean(verifiedBadges?.[post.authorId])}
                   currentUserId={currentUser.id}
                   currentUserName={currentUser.name}
                   t={t}

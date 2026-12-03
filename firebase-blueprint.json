@@ -1619,6 +1619,189 @@
         "status",
         "createdAt"
       ]
+    },
+    "ServicePaymentDoc": {
+      "title": "ServicePaymentDoc",
+      "description": "Verified Paystack payment record for Bills, Pro AI, Escrow, Verified Badge, or Courses.",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceType": { "type": "string", "enum": ["bills", "pro_ai", "escrow", "verified", "course"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "amountNgn": { "type": "integer" },
+        "currency": { "type": "string", "enum": ["NGN"] },
+        "status": { "type": "string", "enum": ["success"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reference", "userId", "serviceType", "targetId", "amountNgn", "currency", "status", "createdAt"]
+    },
+    "BillOrderDoc": {
+      "title": "BillOrderDoc",
+      "description": "Paid utility bill order (Electricity, Cable TV, Exam PIN) with live VTpass or admin token fulfillment.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "enum": ["electricity", "tv", "exam"] },
+        "providerId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "providerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "accountRef": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "customerName": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "packageName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "amountNgn": { "type": "integer" },
+        "feeNgn": { "type": "integer" },
+        "totalNgn": { "type": "integer" },
+        "paymentMethod": { "type": "string", "enum": ["wallet", "paystack"] },
+        "paymentRef": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tokenOrPin": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "status": { "type": "string", "enum": ["pending", "delivered", "refunded"] },
+        "note": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "fulfilledBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "userId", "userName", "category", "providerId", "providerName", "accountRef", "packageName", "amountNgn", "feeNgn", "totalNgn", "paymentMethod", "paymentRef", "status", "createdAt", "updatedAt"]
+    },
+    "ProAiPassDoc": {
+      "title": "ProAiPassDoc",
+      "description": "30-day unlimited Pro AI Assistant subscription pass.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planId": { "type": "string", "enum": ["monthly"] },
+        "paymentMethod": { "type": "string", "enum": ["wallet", "paystack"] },
+        "lastPaymentRef": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "planId", "paymentMethod", "lastPaymentRef", "expiresAt", "createdAt", "updatedAt"]
+    },
+    "VerifiedBadgeDoc": {
+      "title": "VerifiedBadgeDoc",
+      "description": "Active Verified Blue Badge subscription record publicly readable by members.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planId": { "type": "string", "enum": ["monthly", "annual"] },
+        "paymentMethod": { "type": "string", "enum": ["wallet", "paystack"] },
+        "lastPaymentRef": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["active"] },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "planId", "paymentMethod", "lastPaymentRef", "status", "expiresAt", "createdAt", "updatedAt"]
+    },
+    "MarketplaceListingDoc": {
+      "title": "MarketplaceListingDoc",
+      "description": "Product or service listing in the Escrow Marketplace.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sellerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sellerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "sellerHandle": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^@[a-zA-Z0-9_]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "category": { "type": "string", "enum": ["electronics", "fashion", "services", "digital", "other"] },
+        "priceNgn": { "type": "integer" },
+        "location": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "imageUrl": { "type": "string", "minLength": 0, "maxLength": 160000 },
+        "status": { "type": "string", "enum": ["active", "sold", "paused"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["listingId", "sellerId", "sellerName", "sellerHandle", "title", "description", "category", "priceNgn", "location", "status", "createdAt", "updatedAt"]
+    },
+    "EscrowOrderDoc": {
+      "title": "EscrowOrderDoc",
+      "description": "Escrow-protected marketplace purchase with 5% platform fee and 95% seller release.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "listingId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "listingTitle": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "buyerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "sellerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sellerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "grossAmountNgn": { "type": "integer" },
+        "platformFeeNgn": { "type": "integer" },
+        "sellerShareNgn": { "type": "integer" },
+        "paymentMethod": { "type": "string", "enum": ["wallet", "paystack"] },
+        "paymentRef": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deliveryNote": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "disputeReason": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "status": { "type": "string", "enum": ["escrow_held", "shipped", "released", "disputed", "refunded"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "listingId", "listingTitle", "buyerId", "buyerName", "sellerId", "sellerName", "grossAmountNgn", "platformFeeNgn", "sellerShareNgn", "paymentMethod", "paymentRef", "status", "createdAt", "updatedAt"]
+    },
+    "CourseDoc": {
+      "title": "CourseDoc",
+      "description": "Paid skill workshop or course created by a member.",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "creatorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "creatorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "creatorHandle": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^@[a-zA-Z0-9_]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "category": { "type": "string", "enum": ["tech", "business", "language", "skills", "religion", "other"] },
+        "priceNgn": { "type": "integer" },
+        "lessonsCount": { "type": "integer" },
+        "enrolledCount": { "type": "integer" },
+        "lessonIds": { "type": "array", "description": "Ordered list of up to 25 lesson IDs." },
+        "lessonPreviews": { "type": "array", "description": "Bounded syllabus preview labels shown before enrollment." },
+        "coverImageUrl": { "type": "string", "minLength": 0, "maxLength": 160000 },
+        "status": { "type": "string", "enum": ["active", "draft"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["courseId", "creatorId", "creatorName", "creatorHandle", "title", "description", "category", "priceNgn", "lessonsCount", "enrolledCount", "lessonIds", "lessonPreviews", "status", "createdAt", "updatedAt"]
+    },
+    "CourseLessonDoc": {
+      "title": "CourseLessonDoc",
+      "description": "Gated course lesson readable only by creator, admin, or enrolled students.",
+      "type": "object",
+      "properties": {
+        "lessonId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "creatorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderIndex": { "type": "integer" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "content": { "type": "string", "minLength": 10, "maxLength": 6000 },
+        "videoUrl": { "type": "string", "minLength": 0, "maxLength": 512, "pattern": "^(|https?://.*)$" },
+        "durationLabel": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["lessonId", "courseId", "creatorId", "orderIndex", "title", "content", "durationLabel", "createdAt", "updatedAt"]
+    },
+    "CourseEnrollmentDoc": {
+      "title": "CourseEnrollmentDoc",
+      "description": "Paid course enrollment receipt granting access to CourseLessonDoc items with 90/10 split.",
+      "type": "object",
+      "properties": {
+        "enrollmentId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseTitle": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "creatorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "grossAmountNgn": { "type": "integer" },
+        "platformFeeNgn": { "type": "integer" },
+        "creatorShareNgn": { "type": "integer" },
+        "paymentMethod": { "type": "string", "enum": ["wallet", "paystack"] },
+        "paymentRef": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["enrollmentId", "courseId", "courseTitle", "creatorId", "userId", "userName", "grossAmountNgn", "platformFeeNgn", "creatorShareNgn", "paymentMethod", "paymentRef", "createdAt"]
     }
   },
   "firestore": {
@@ -1737,6 +1920,42 @@
     "/dataTransactions/{transactionId}": {
       "schema": { "$ref": "#/entities/DataTransactionDoc" },
       "description": "Verified mobile data/airtime purchase receipts and wallet top-up logs."
+    },
+    "/servicePayments/{paymentId}": {
+      "schema": { "$ref": "#/entities/ServicePaymentDoc" },
+      "description": "Verified Paystack checkout records for Bills, Pro AI, Escrow, Verified Badges, and Courses."
+    },
+    "/billOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/BillOrderDoc" },
+      "description": "Utility bill orders (Electricity, Cable TV, Exam PINs)."
+    },
+    "/proAiPasses/{userId}": {
+      "schema": { "$ref": "#/entities/ProAiPassDoc" },
+      "description": "Per-user 30-day Pro AI Assistant passes."
+    },
+    "/verifiedBadges/{userId}": {
+      "schema": { "$ref": "#/entities/VerifiedBadgeDoc" },
+      "description": "Publicly readable Verified Blue Badge records."
+    },
+    "/marketplaceListings/{listingId}": {
+      "schema": { "$ref": "#/entities/MarketplaceListingDoc" },
+      "description": "Escrow Marketplace product and service listings."
+    },
+    "/escrowOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/EscrowOrderDoc" },
+      "description": "Escrow-protected marketplace orders held until buyer delivery confirmation."
+    },
+    "/courses/{courseId}": {
+      "schema": { "$ref": "#/entities/CourseDoc" },
+      "description": "Paid skill workshops and courses."
+    },
+    "/courses/{courseId}/lessons/{lessonId}": {
+      "schema": { "$ref": "#/entities/CourseLessonDoc" },
+      "description": "Paywall-gated course lessons."
+    },
+    "/courseEnrollments/{enrollmentId}": {
+      "schema": { "$ref": "#/entities/CourseEnrollmentDoc" },
+      "description": "Verified student enrollments unlocking course lessons."
     }
   }
 }

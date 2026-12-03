@@ -3,6 +3,12 @@
   "functions": {
     "api/buy-data.ts": {
       "includeFiles": "firebase-applet-config.json"
+    },
+    "api/bills.ts": {
+      "includeFiles": "firebase-applet-config.json"
+    },
+    "api/pro-ai.ts": {
+      "includeFiles": "firebase-applet-config.json"
     }
   },
   "rewrites": [

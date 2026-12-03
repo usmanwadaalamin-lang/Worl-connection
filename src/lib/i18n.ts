@@ -527,6 +527,82 @@ export interface Translations {
   receiptAirtimeTitle: string;
   buyAnotherAirtimeBtn: string;
   walletRefundedNotice: string;
+  // Paid Services Hub (5-in-1)
+  servicesHubNavBtn: string;
+  servicesHubTitle: string;
+  servicesHubSubtitle: string;
+  serviceTabBills: string;
+  serviceTabProAi: string;
+  serviceTabEscrow: string;
+  serviceTabVerified: string;
+  serviceTabCourses: string;
+  payFromWalletBtn: string;
+  payViaPaystackBtn: string;
+  // Bills & Utilities
+  billsElectricityTab: string;
+  billsTvTab: string;
+  billsExamTab: string;
+  billsProviderLabel: string;
+  billsPackageLabel: string;
+  billsAccountRefLabel: string;
+  billsMeterPlaceholder: string;
+  billsVerifyBtn: string;
+  billsVerifyingBtn: string;
+  billsServiceFeeLabel: string;
+  billsTotalLabel: string;
+  billsQueueNotice: string;
+  billsMyOrdersTitle: string;
+  billsAdminQueueTitle: string;
+  billsTokenLabel: string;
+  billsDeliverBtn: string;
+  billsRefundBtn: string;
+  billsOrderSubmittedToast: string;
+  // Pro AI Assistant
+  proAiTitle: string;
+  proAiSub: string;
+  proAiPassActiveBanner: string;
+  proAiBuyPassBtn: string;
+  proAiTaskCv: string;
+  proAiTaskAd: string;
+  proAiTaskTranslate: string;
+  proAiTaskTutor: string;
+  proAiPromptPlaceholder: string;
+  proAiRunTaskBtn: string;
+  proAiRunningLabel: string;
+  proAiOutputLabel: string;
+  // Verified Blue Badge
+  verifiedBadgeTitle: string;
+  verifiedBadgeSub: string;
+  verifiedActiveLabel: string;
+  verifiedMonthlyPlan: string;
+  verifiedAnnualPlan: string;
+  verifiedGetBtn: string;
+  verifiedMemberTag: string;
+  // Escrow Marketplace
+  escrowTitle: string;
+  escrowSub: string;
+  escrowBrowseTab: string;
+  escrowSellTab: string;
+  escrowOrdersTab: string;
+  escrowBuyProtectedBtn: string;
+  escrowHeldLabel: string;
+  escrowShippedLabel: string;
+  escrowReleasedLabel: string;
+  escrowDisputedLabel: string;
+  escrowRefundedLabel: string;
+  escrowMarkShippedBtn: string;
+  escrowConfirmReleaseBtn: string;
+  escrowDisputeBtn: string;
+  escrowFeeNote: string;
+  // Paid Courses
+  coursesTitle: string;
+  coursesSub: string;
+  coursesBrowseTab: string;
+  coursesCreateTab: string;
+  coursesEnrollBtn: string;
+  coursesEnrolledBadge: string;
+  coursesAddLessonBtn: string;
+  coursesFeeNote: string;
 }
 
 const HAUSA: Translations = {
@@ -1064,6 +1140,76 @@ const HAUSA: Translations = {
   receiptAirtimeTitle: 'An Tura Kati Cikin Nasara!',
   buyAnotherAirtimeBtn: 'Sake Sayen Kati',
   walletRefundedNotice: 'Tura kuɗi bai yiwu ba — an mayar da kuɗinka cikin wallet ɗinka nan take.',
+  servicesHubNavBtn: 'Kasuwa & Ayyuka',
+  servicesHubTitle: 'Kasuwa & Ayyukan Kuɗi',
+  servicesHubSubtitle: 'Biya Wuta, AI na Kuɗi, Kasuwar Escrow, Alamar Tabbatarwa da Ajin Sana’a',
+  serviceTabBills: 'Wuta & TV',
+  serviceTabProAi: 'AI na Kuɗi',
+  serviceTabEscrow: 'Kasuwar Escrow',
+  serviceTabVerified: 'Blue Badge',
+  serviceTabCourses: 'Ajin Koyon Sana’a',
+  payFromWalletBtn: 'Biya Daga Wallet',
+  payViaPaystackBtn: 'Biya Ta Paystack',
+  billsElectricityTab: 'Wuta (NEPA)',
+  billsTvTab: 'Cable TV',
+  billsExamTab: 'Exam PIN',
+  billsProviderLabel: 'Zaɓi Kamfani / Hukuma',
+  billsPackageLabel: 'Zaɓi Tsari (Package)',
+  billsAccountRefLabel: 'Lambar Mita / IUC / Wayar Shaida',
+  billsMeterPlaceholder: 'Shigar da lambar mita ko smartcard...',
+  billsVerifyBtn: 'Duba Suna',
+  billsVerifyingBtn: 'Ana dubawa...',
+  billsServiceFeeLabel: 'Kuɗin Hidima',
+  billsTotalLabel: 'Jimillar Biya',
+  billsQueueNotice: 'Ba a sa VTpass API ba tukuna — duk odar da aka biya tana shiga Admin domin kawo maka Token/PIN kai tsaye ko mayar da kuɗi cikin wallet.',
+  billsMyOrdersTitle: 'Ododin Wuta, TV da Exam ɗinka',
+  billsAdminQueueTitle: 'Oda Masu Jiran Token/PIN (Admin)',
+  billsTokenLabel: 'Token / PIN',
+  billsDeliverBtn: 'Tura Token',
+  billsRefundBtn: 'Mayar Wallet',
+  billsOrderSubmittedToast: 'An karɓi odarka cikin nasara!',
+  proAiTitle: 'Mai Taimakon AI na Kuɗi (Pro)',
+  proAiSub: 'Rubuta CV, Tallan Kasuwa, Fassarar Kasuwanci da Malamin WAEC/JAMB',
+  proAiPassActiveBanner: 'Pass ɗinka na wata 1 yana aiki — yi amfani kyauta!',
+  proAiBuyPassBtn: 'Sayi Pass na Wata 1 (₦1,500)',
+  proAiTaskCv: 'Rubuta CV & Wasika (₦200)',
+  proAiTaskAd: 'Rubuta Tallan Kasuwa (₦150)',
+  proAiTaskTranslate: 'Fassarar Pro EN↔HA (₦100)',
+  proAiTaskTutor: 'Malamin WAEC / JAMB (₦150)',
+  proAiPromptPlaceholder: 'Rubuta bayananka, kayan tallanka, ko tambayar darasi a nan...',
+  proAiRunTaskBtn: 'Fara Aikin AI',
+  proAiRunningLabel: 'Pro AI yana tsarawa...',
+  proAiOutputLabel: 'Sakamakon Pro AI',
+  verifiedBadgeTitle: 'Alamar Tabbatarwa (Verified Blue Badge)',
+  verifiedBadgeSub: 'Sanya alamar gaskiya ta shudi a profile, rubutu, channels da kasuwa',
+  verifiedActiveLabel: 'Shafinka Yana da Alamar Tabbatarwa!',
+  verifiedMonthlyPlan: 'Wata-Wata · ₦1,000 / Kwanaki 30',
+  verifiedAnnualPlan: 'Shekara-Shekara · ₦10,000 / Kwanaki 365 (Ajiye ₦2,000)',
+  verifiedGetBtn: 'Kunna Blue Badge Yanzu',
+  verifiedMemberTag: 'Tabbatacce',
+  escrowTitle: 'Kasuwa Mai Aminci (Escrow)',
+  escrowSub: 'World Connection tana riƙe kuɗin mai saye har sai kaya sun isa hannunsa lafiya',
+  escrowBrowseTab: 'Sayi Kaya',
+  escrowSellTab: 'Saka Talla',
+  escrowOrdersTab: 'Cinikina (Escrow)',
+  escrowBuyProtectedBtn: 'Sayi Cikin Aminci (Escrow)',
+  escrowHeldLabel: 'Kuɗi Yana Cikin Escrow',
+  escrowShippedLabel: 'An Aiko Kaya',
+  escrowReleasedLabel: 'An Saki Kuɗi ga Mai Sayarwa',
+  escrowDisputedLabel: 'Akwai Matsala / Dispute',
+  escrowRefundedLabel: 'An Mayar da Kuɗi',
+  escrowMarkShippedBtn: 'Alama An Aiko Kaya',
+  escrowConfirmReleaseBtn: 'Na Karɓi Kaya — Saki Kuɗi',
+  escrowDisputeBtn: 'Kawo Ƙara (Dispute)',
+  escrowFeeNote: '95% ga mai sayarwa bayan karɓa · 5% kuɗin tsaron Escrow.',
+  coursesTitle: 'Ajin Koyon Sana’a & Ilimi',
+  coursesSub: 'Koyi sana’a ko koyar da darussa masu biyan kuɗi (90% ga malami)',
+  coursesBrowseTab: 'Duba Darussa',
+  coursesCreateTab: 'Buɗe Sabon Aji',
+  coursesEnrollBtn: 'Shiga Aji & Buɗe Darussa',
+  coursesEnrolledBadge: 'An Buɗe Maka Aji',
+  coursesAddLessonBtn: 'Ƙara Darasi',
+  coursesFeeNote: '90% na malami · 10% kuɗin dandalin World Connection.',
 };
 
 const ENGLISH: Translations = {
@@ -1600,6 +1746,76 @@ const ENGLISH: Translations = {
   receiptAirtimeTitle: 'Airtime Purchase Receipt',
   buyAnotherAirtimeBtn: 'Buy More Airtime',
   walletRefundedNotice: 'Delivery failed — your wallet has been refunded automatically.',
+  servicesHubNavBtn: 'Services Hub',
+  servicesHubTitle: 'Paid Services & Marketplace',
+  servicesHubSubtitle: 'Utility Bills, Pro AI, Escrow Marketplace, Verified Badge & Paid Courses',
+  serviceTabBills: 'Bills & PINs',
+  serviceTabProAi: 'Pro AI',
+  serviceTabEscrow: 'Escrow Market',
+  serviceTabVerified: 'Blue Badge',
+  serviceTabCourses: 'Courses',
+  payFromWalletBtn: 'Pay from Wallet',
+  payViaPaystackBtn: 'Pay via Paystack',
+  billsElectricityTab: 'Electricity',
+  billsTvTab: 'Cable TV',
+  billsExamTab: 'Exam PINs',
+  billsProviderLabel: 'Select Provider',
+  billsPackageLabel: 'Select Package / Plan',
+  billsAccountRefLabel: 'Meter / IUC / Profile ID',
+  billsMeterPlaceholder: 'Enter meter number or smartcard IUC...',
+  billsVerifyBtn: 'Verify Account',
+  billsVerifyingBtn: 'Verifying...',
+  billsServiceFeeLabel: 'Service Fee',
+  billsTotalLabel: 'Total Due',
+  billsQueueNotice: 'VTpass API keys are not set yet — paid orders route straight to the Admin queue for verified token/PIN delivery or instant wallet refund.',
+  billsMyOrdersTitle: 'Your Utility & Exam Orders',
+  billsAdminQueueTitle: 'Pending Bills Queue (Admin)',
+  billsTokenLabel: 'Token / PIN',
+  billsDeliverBtn: 'Deliver Token',
+  billsRefundBtn: 'Refund Wallet',
+  billsOrderSubmittedToast: 'Bill order submitted!',
+  proAiTitle: 'Pro AI Assistant',
+  proAiSub: 'ATS CV Builder, Ad Copywriter, Pro EN↔HA Translator & WAEC/JAMB Tutor',
+  proAiPassActiveBanner: '30-Day Pro AI Pass active — unlimited access!',
+  proAiBuyPassBtn: 'Unlock 30-Day Pass (₦1,500)',
+  proAiTaskCv: 'CV & Cover Letter (₦200)',
+  proAiTaskAd: 'Business Ad Copy (₦150)',
+  proAiTaskTranslate: 'Pro Translator EN↔HA (₦100)',
+  proAiTaskTutor: 'WAEC / JAMB Tutor (₦150)',
+  proAiPromptPlaceholder: 'Enter your career details, product offer, text to translate, or exam question...',
+  proAiRunTaskBtn: 'Generate with Pro AI',
+  proAiRunningLabel: 'Pro AI is crafting your result...',
+  proAiOutputLabel: 'Pro AI Output',
+  verifiedBadgeTitle: 'Verified Blue Badge',
+  verifiedBadgeSub: 'Display a trusted checkmark across profiles, feed posts, channels & marketplace',
+  verifiedActiveLabel: 'Your Account Is Verified!',
+  verifiedMonthlyPlan: 'Monthly · ₦1,000 / 30 Days',
+  verifiedAnnualPlan: 'Annual · ₦10,000 / 365 Days (Save ₦2,000)',
+  verifiedGetBtn: 'Activate Blue Badge',
+  verifiedMemberTag: 'Verified',
+  escrowTitle: 'Escrow Marketplace',
+  escrowSub: 'Funds stay safely locked in escrow until the buyer confirms delivery',
+  escrowBrowseTab: 'Browse Market',
+  escrowSellTab: 'Sell Item',
+  escrowOrdersTab: 'My Escrow Orders',
+  escrowBuyProtectedBtn: 'Buy with Escrow Protection',
+  escrowHeldLabel: 'Held in Escrow',
+  escrowShippedLabel: 'Shipped / Sent',
+  escrowReleasedLabel: 'Released to Seller',
+  escrowDisputedLabel: 'Disputed',
+  escrowRefundedLabel: 'Refunded to Buyer',
+  escrowMarkShippedBtn: 'Mark as Shipped',
+  escrowConfirmReleaseBtn: 'Confirm Delivery & Release Funds',
+  escrowDisputeBtn: 'Raise Dispute',
+  escrowFeeNote: '95% released to seller on delivery confirmation · 5% escrow safety fee.',
+  coursesTitle: 'Paid Courses & Workshops',
+  coursesSub: 'Learn high-income skills or monetize structured lessons (90% creator share)',
+  coursesBrowseTab: 'Browse Courses',
+  coursesCreateTab: 'Create Course',
+  coursesEnrollBtn: 'Enroll & Unlock Lessons',
+  coursesEnrolledBadge: 'Enrolled',
+  coursesAddLessonBtn: 'Add Lesson',
+  coursesFeeNote: '90% instructor share · 10% World Connection platform fee.',
 };
 
 export function getTranslations(lang: Language): Translations {

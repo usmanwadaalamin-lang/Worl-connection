@@ -1,13 +1,15 @@
 import { Lock, Plus, Search, UserCheck, UserPlus, Users } from 'lucide-react';
 import { useState } from 'react';
-import { GroupRoom, UserProfile } from '../types/social';
+import { GroupRoom, UserProfile, VerifiedBadgeItem } from '../types/social';
 import { Translations } from '../lib/i18n';
 import { Avatar } from './Avatar';
+import { VerifiedBadge } from './VerifiedBadge';
 
 interface CommunitiesViewProps {
   groups: GroupRoom[];
   users: UserProfile[];
   currentUserId: string;
+  verifiedBadges?: Record<string, VerifiedBadgeItem>;
   t: Translations;
   onOpenCreateGroup: () => void;
   onOpenGroup: (groupId: string) => void;
@@ -19,6 +21,7 @@ export function CommunitiesView({
   groups,
   users,
   currentUserId,
+  verifiedBadges,
   t,
   onOpenCreateGroup,
   onOpenGroup,
@@ -144,8 +147,12 @@ export function CommunitiesView({
                     online={user.isOnline}
                   />
                   <div className="min-w-0">
-                    <p className="font-display font-semibold text-sm text-slate-900 dark:text-slate-100 truncate">
-                      {user.name}
+                    <p className="font-display font-semibold text-sm text-slate-900 dark:text-slate-100 truncate inline-flex items-center gap-1">
+                      <span className="truncate">{user.name}</span>
+                      <VerifiedBadge
+                        verified={Boolean(verifiedBadges?.[user.id])}
+                        label={t.verifiedMemberTag}
+                      />
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                       {user.handle}

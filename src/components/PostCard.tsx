@@ -28,10 +28,12 @@ import { Translations } from '../lib/i18n';
 import { extractYouTubeVideoIds } from '../lib/youtube';
 import { useBackHandler } from '../lib/backNavigation';
 import { YouTubeEmbed } from './YouTubeEmbed';
+import { VerifiedBadge } from './VerifiedBadge';
 
 interface PostCardProps {
   post: Post;
   author?: UserProfile;
+  authorVerified?: boolean;
   currentUserId: string;
   currentUserName: string;
   t: Translations;
@@ -46,6 +48,7 @@ interface PostCardProps {
 export function PostCard({
   post,
   author,
+  authorVerified,
   currentUserId,
   currentUserName,
   t,
@@ -226,8 +229,12 @@ export function PostCard({
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
-              <span className="font-display font-semibold text-[15px] text-slate-900 dark:text-slate-100 truncate">
-                {post.user}
+              <span className="font-display font-semibold text-[15px] text-slate-900 dark:text-slate-100 truncate inline-flex items-center gap-1">
+                <span className="truncate">{post.user}</span>
+                <VerifiedBadge
+                  verified={authorVerified}
+                  label={t.verifiedMemberTag}
+                />
               </span>
               <span className="text-xs text-slate-500 dark:text-slate-400 truncate">
                 {post.handle}

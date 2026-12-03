@@ -46,6 +46,7 @@ import {
 
 interface BuyDataModalProps {
   isOpen: boolean;
+  initialShowFund?: boolean;
   userId: string;
   userEmail: string;
   isAdmin: boolean;
@@ -94,6 +95,7 @@ function getNetworkAccent(name: string): {
 
 export function BuyDataModal({
   isOpen,
+  initialShowFund = false,
   userId,
   userEmail,
   isAdmin,
@@ -198,8 +200,12 @@ export function BuyDataModal({
   useEffect(() => {
     if (!isOpen) return;
     setErrorMsg('');
+    if (initialShowFund) {
+      setActiveTab('buy');
+      setShowFundPanel(true);
+    }
     void loadCatalog(false);
-  }, [isOpen, loadCatalog]);
+  }, [isOpen, initialShowFund, loadCatalog]);
 
   const networkPlans = useMemo(
     () => plans.filter((p) => p.networkId === selectedNetworkId),

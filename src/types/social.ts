@@ -381,3 +381,170 @@ export interface DataTransactionItem {
   createdAtMs: number;
 }
 
+export type ServiceTabId = 'bills' | 'pro_ai' | 'escrow' | 'verified' | 'courses';
+
+export type BillCategory = 'electricity' | 'tv' | 'exam';
+
+export interface BillProviderCatalogItem {
+  providerId: string;
+  providerName: string;
+  category: BillCategory;
+  feeNgn: number;
+  packages: Array<{
+    code: string;
+    name: string;
+    amountNgn: number;
+  }>;
+}
+
+export interface BillsCatalogResponse {
+  vtpassConfigured: boolean;
+  providers: BillProviderCatalogItem[];
+  fees: Record<BillCategory, number>;
+}
+
+export interface BillOrderItem {
+  id: string;
+  orderId: string;
+  userId: string;
+  userName: string;
+  category: BillCategory;
+  providerId: string;
+  providerName: string;
+  accountRef: string;
+  customerName?: string;
+  packageName: string;
+  amountNgn: number;
+  feeNgn: number;
+  totalNgn: number;
+  paymentMethod: 'wallet' | 'paystack';
+  paymentRef: string;
+  tokenOrPin?: string;
+  status: 'pending' | 'delivered' | 'refunded';
+  note?: string;
+  fulfilledBy?: string;
+  createdAt: string;
+  createdAtMs: number;
+}
+
+export type ProAiTaskId = 'cv' | 'ad_copy' | 'translate_pro' | 'exam_tutor';
+
+export interface ProAiPassItem {
+  userId: string;
+  planId: 'monthly';
+  paymentMethod: 'wallet' | 'paystack';
+  lastPaymentRef: string;
+  expiresAtMs: number;
+  expiresAt: string;
+}
+
+export type VerifiedBadgePlanId = 'monthly' | 'annual';
+
+export interface VerifiedBadgeItem {
+  userId: string;
+  planId: VerifiedBadgePlanId;
+  status: 'active';
+  expiresAtMs: number;
+  expiresAt: string;
+}
+
+export type MarketplaceCategory = 'electronics' | 'fashion' | 'services' | 'digital' | 'other';
+
+export interface MarketplaceListingItem {
+  id: string;
+  listingId: string;
+  sellerId: string;
+  sellerName: string;
+  sellerHandle: string;
+  title: string;
+  description: string;
+  category: MarketplaceCategory;
+  priceNgn: number;
+  location: string;
+  imageUrl?: string;
+  status: 'active' | 'sold' | 'paused';
+  createdAt: string;
+  createdAtMs: number;
+}
+
+export type EscrowOrderStatus =
+  | 'escrow_held'
+  | 'shipped'
+  | 'released'
+  | 'disputed'
+  | 'refunded';
+
+export interface EscrowOrderItem {
+  id: string;
+  orderId: string;
+  listingId: string;
+  listingTitle: string;
+  buyerId: string;
+  buyerName: string;
+  sellerId: string;
+  sellerName: string;
+  grossAmountNgn: number;
+  platformFeeNgn: number;
+  sellerShareNgn: number;
+  paymentMethod: 'wallet' | 'paystack';
+  paymentRef: string;
+  deliveryNote?: string;
+  disputeReason?: string;
+  status: EscrowOrderStatus;
+  createdAt: string;
+  createdAtMs: number;
+}
+
+export type CourseCategory = 'tech' | 'business' | 'language' | 'skills' | 'religion' | 'other';
+
+export interface CourseItem {
+  id: string;
+  courseId: string;
+  creatorId: string;
+  creatorName: string;
+  creatorHandle: string;
+  title: string;
+  description: string;
+  category: CourseCategory;
+  priceNgn: number;
+  lessonsCount: number;
+  enrolledCount: number;
+  lessonIds: string[];
+  lessonPreviews: string[];
+  coverImageUrl?: string;
+  status: 'active' | 'draft';
+  createdAt: string;
+  createdAtMs: number;
+}
+
+export interface CourseLessonItem {
+  id: string;
+  lessonId: string;
+  courseId: string;
+  creatorId: string;
+  orderIndex: number;
+  title: string;
+  content: string;
+  videoUrl?: string;
+  durationLabel: string;
+  createdAt: string;
+}
+
+export interface CourseEnrollmentItem {
+  id: string;
+  enrollmentId: string;
+  courseId: string;
+  courseTitle: string;
+  creatorId: string;
+  userId: string;
+  userName: string;
+  grossAmountNgn: number;
+  platformFeeNgn: number;
+  creatorShareNgn: number;
+  paymentMethod: 'wallet' | 'paystack';
+  paymentRef: string;
+  createdAt: string;
+  createdAtMs: number;
+}
+
+

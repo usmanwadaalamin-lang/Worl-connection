@@ -4,10 +4,12 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
+  handleBills,
   handleBuyData,
   handleDataPlans,
   handlePaystackPayout,
   handlePaystackSubaccount,
+  handleProAi,
   handleShortenLink,
   handleSummarizeChat,
   handleThink,
@@ -53,6 +55,8 @@ async function startServer() {
   app.post('/api/summarize-chat', handleSummarizeChat);
   app.post('/api/shorten-link', handleShortenLink);
   app.get('/api/youtube', handleYouTube);
+  app.all('/api/bills', handleBills);
+  app.post('/api/pro-ai', handleProAi);
 
   app.all('/api/*', (req, res) => {
     res.status(404).json({ error: `API endpoint not found (${req.method} ${req.path}).` });

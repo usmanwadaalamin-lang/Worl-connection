@@ -595,6 +595,226 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidServicePayment(data) {
+      return data.keys().hasAll(['reference', 'userId', 'serviceType', 'targetId', 'amountNgn', 'currency', 'status', 'createdAt'])
+        && data.keys().hasOnly(['reference', 'userId', 'serviceType', 'targetId', 'amountNgn', 'currency', 'status', 'createdAt'])
+        && isValidId(data.reference)
+        && data.reference.size() >= 4
+        && isValidId(data.userId)
+        && data.serviceType in ['bills', 'pro_ai', 'escrow', 'verified', 'course']
+        && isValidId(data.targetId)
+        && data.amountNgn is int && data.amountNgn >= 100 && data.amountNgn <= 10000000
+        && data.currency == 'NGN'
+        && data.status == 'success'
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBillOrder(data) {
+      return data.keys().hasAll([
+          'orderId', 'userId', 'userName', 'category', 'providerId', 'providerName',
+          'accountRef', 'packageName', 'amountNgn', 'feeNgn', 'totalNgn',
+          'paymentMethod', 'paymentRef', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderId', 'userId', 'userName', 'category', 'providerId', 'providerName',
+          'accountRef', 'customerName', 'packageName', 'amountNgn', 'feeNgn', 'totalNgn',
+          'paymentMethod', 'paymentRef', 'tokenOrPin', 'status', 'note', 'fulfilledBy',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.orderId)
+        && data.orderId.size() >= 4
+        && isValidId(data.userId)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80
+        && data.category in ['electricity', 'tv', 'exam']
+        && data.providerId is string && data.providerId.size() >= 1 && data.providerId.size() <= 40
+        && data.providerName is string && data.providerName.size() >= 1 && data.providerName.size() <= 80
+        && data.accountRef is string && data.accountRef.size() >= 1 && data.accountRef.size() <= 40
+        && (!('customerName' in data) || (data.customerName is string && data.customerName.size() <= 100))
+        && data.packageName is string && data.packageName.size() >= 1 && data.packageName.size() <= 100
+        && data.amountNgn is int && data.amountNgn >= 100 && data.amountNgn <= 500000
+        && data.feeNgn is int && data.feeNgn >= 0 && data.feeNgn <= 5000
+        && data.totalNgn is int && data.totalNgn == data.amountNgn + data.feeNgn
+        && data.paymentMethod in ['wallet', 'paystack']
+        && isValidId(data.paymentRef)
+        && data.paymentRef.size() >= 4
+        && (!('tokenOrPin' in data) || (data.tokenOrPin is string && data.tokenOrPin.size() <= 160))
+        && data.status in ['pending', 'delivered', 'refunded']
+        && (!('note' in data) || (data.note is string && data.note.size() <= 240))
+        && (!('fulfilledBy' in data) || isValidId(data.fulfilledBy))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProAiPass(data) {
+      return data.keys().hasAll(['userId', 'planId', 'paymentMethod', 'lastPaymentRef', 'expiresAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'planId', 'paymentMethod', 'lastPaymentRef', 'expiresAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.planId == 'monthly'
+        && data.paymentMethod in ['wallet', 'paystack']
+        && isValidId(data.lastPaymentRef)
+        && data.lastPaymentRef.size() >= 4
+        && data.expiresAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVerifiedBadge(data) {
+      return data.keys().hasAll(['userId', 'planId', 'paymentMethod', 'lastPaymentRef', 'status', 'expiresAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'planId', 'paymentMethod', 'lastPaymentRef', 'status', 'expiresAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.planId in ['monthly', 'annual']
+        && data.paymentMethod in ['wallet', 'paystack']
+        && isValidId(data.lastPaymentRef)
+        && data.lastPaymentRef.size() >= 4
+        && data.status == 'active'
+        && data.expiresAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMarketplaceListing(data) {
+      return data.keys().hasAll(['listingId', 'sellerId', 'sellerName', 'sellerHandle', 'title', 'description', 'category', 'priceNgn', 'location', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['listingId', 'sellerId', 'sellerName', 'sellerHandle', 'title', 'description', 'category', 'priceNgn', 'location', 'imageUrl', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.listingId)
+        && data.listingId.size() >= 4
+        && isValidId(data.sellerId)
+        && data.sellerName is string && data.sellerName.size() >= 1 && data.sellerName.size() <= 80
+        && isValidHandle(data.sellerHandle)
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 100
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 1000
+        && data.category in ['electronics', 'fashion', 'services', 'digital', 'other']
+        && data.priceNgn is int && data.priceNgn >= 100 && data.priceNgn <= 10000000
+        && data.location is string && data.location.size() >= 2 && data.location.size() <= 80
+        && (!('imageUrl' in data) || isValidAvatarUrl(data.imageUrl))
+        && data.status in ['active', 'sold', 'paused']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEscrowOrder(data) {
+      return data.keys().hasAll([
+          'orderId', 'listingId', 'listingTitle', 'buyerId', 'buyerName',
+          'sellerId', 'sellerName', 'grossAmountNgn', 'platformFeeNgn', 'sellerShareNgn',
+          'paymentMethod', 'paymentRef', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderId', 'listingId', 'listingTitle', 'buyerId', 'buyerName',
+          'sellerId', 'sellerName', 'grossAmountNgn', 'platformFeeNgn', 'sellerShareNgn',
+          'paymentMethod', 'paymentRef', 'deliveryNote', 'disputeReason', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.orderId) && data.orderId.size() >= 4
+        && isValidId(data.listingId) && data.listingId.size() >= 4
+        && data.listingTitle is string && data.listingTitle.size() >= 1 && data.listingTitle.size() <= 100
+        && isValidId(data.buyerId)
+        && data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 80
+        && isValidId(data.sellerId)
+        && data.buyerId != data.sellerId
+        && data.sellerName is string && data.sellerName.size() >= 1 && data.sellerName.size() <= 80
+        && data.grossAmountNgn is int && data.grossAmountNgn >= 100 && data.grossAmountNgn <= 10000000
+        && data.platformFeeNgn is int && data.platformFeeNgn >= 0
+        && data.sellerShareNgn is int && data.sellerShareNgn >= 0
+        && data.platformFeeNgn + data.sellerShareNgn == data.grossAmountNgn
+        && data.paymentMethod in ['wallet', 'paystack']
+        && isValidId(data.paymentRef) && data.paymentRef.size() >= 4
+        && (!('deliveryNote' in data) || (data.deliveryNote is string && data.deliveryNote.size() <= 300))
+        && (!('disputeReason' in data) || (data.disputeReason is string && data.disputeReason.size() <= 400))
+        && data.status in ['escrow_held', 'shipped', 'released', 'disputed', 'refunded']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCourse(data) {
+      return data.keys().hasAll([
+          'courseId', 'creatorId', 'creatorName', 'creatorHandle', 'title', 'description',
+          'category', 'priceNgn', 'lessonsCount', 'enrolledCount', 'lessonIds', 'lessonPreviews',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'courseId', 'creatorId', 'creatorName', 'creatorHandle', 'title', 'description',
+          'category', 'priceNgn', 'lessonsCount', 'enrolledCount', 'lessonIds', 'lessonPreviews',
+          'coverImageUrl', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.courseId) && data.courseId.size() >= 4
+        && isValidId(data.creatorId)
+        && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 80
+        && isValidHandle(data.creatorHandle)
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 100
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 1000
+        && data.category in ['tech', 'business', 'language', 'skills', 'religion', 'other']
+        && data.priceNgn is int && data.priceNgn >= 100 && data.priceNgn <= 10000000
+        && data.lessonsCount is int && data.lessonsCount >= 0 && data.lessonsCount <= 25
+        && data.enrolledCount is int && data.enrolledCount >= 0
+        && data.lessonIds is list && data.lessonIds.size() <= 25
+        && data.lessonPreviews is list && data.lessonPreviews.size() <= 25
+        && (!('coverImageUrl' in data) || isValidAvatarUrl(data.coverImageUrl))
+        && data.status in ['active', 'draft']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCourseLesson(data) {
+      return data.keys().hasAll(['lessonId', 'courseId', 'creatorId', 'orderIndex', 'title', 'content', 'durationLabel', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['lessonId', 'courseId', 'creatorId', 'orderIndex', 'title', 'content', 'videoUrl', 'durationLabel', 'createdAt', 'updatedAt'])
+        && isValidId(data.lessonId) && data.lessonId.size() >= 4
+        && isValidId(data.courseId) && data.courseId.size() >= 4
+        && isValidId(data.creatorId)
+        && data.orderIndex is int && data.orderIndex >= 1 && data.orderIndex <= 50
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.content is string && data.content.size() >= 10 && data.content.size() <= 6000
+        && (!('videoUrl' in data) || (data.videoUrl is string && data.videoUrl.size() <= 512 && data.videoUrl.matches('^(|https?://.*)$')))
+        && data.durationLabel is string && data.durationLabel.size() >= 1 && data.durationLabel.size() <= 30
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCourseEnrollment(data) {
+      return data.keys().hasAll([
+          'enrollmentId', 'courseId', 'courseTitle', 'creatorId', 'userId', 'userName',
+          'grossAmountNgn', 'platformFeeNgn', 'creatorShareNgn',
+          'paymentMethod', 'paymentRef', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'enrollmentId', 'courseId', 'courseTitle', 'creatorId', 'userId', 'userName',
+          'grossAmountNgn', 'platformFeeNgn', 'creatorShareNgn',
+          'paymentMethod', 'paymentRef', 'createdAt'
+        ])
+        && isValidId(data.enrollmentId) && data.enrollmentId.size() >= 4
+        && isValidId(data.courseId) && data.courseId.size() >= 4
+        && data.courseTitle is string && data.courseTitle.size() >= 1 && data.courseTitle.size() <= 100
+        && isValidId(data.creatorId)
+        && isValidId(data.userId)
+        && data.userId != data.creatorId
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80
+        && data.grossAmountNgn is int && data.grossAmountNgn >= 100 && data.grossAmountNgn <= 10000000
+        && data.platformFeeNgn is int && data.platformFeeNgn >= 0
+        && data.creatorShareNgn is int && data.creatorShareNgn >= 0
+        && data.platformFeeNgn + data.creatorShareNgn == data.grossAmountNgn
+        && data.paymentMethod in ['wallet', 'paystack']
+        && isValidId(data.paymentRef) && data.paymentRef.size() >= 4
+        && data.createdAt is timestamp;
+    }
+
+    function hasValidWalletOrPaystackPayment(paymentMethod, paymentRef, serviceKey, minAmount, uid) {
+      return (
+        paymentMethod == 'wallet'
+        && existsAfter(/databases/$(database)/documents/dataTransactions/$(paymentRef))
+        && getAfter(/databases/$(database)/documents/dataTransactions/$(paymentRef)).data.userId == uid
+        && getAfter(/databases/$(database)/documents/dataTransactions/$(paymentRef)).data.type == 'purchase'
+        && getAfter(/databases/$(database)/documents/dataTransactions/$(paymentRef)).data.paymentMethod == 'wallet'
+        && getAfter(/databases/$(database)/documents/dataTransactions/$(paymentRef)).data.networkId == serviceKey
+        && getAfter(/databases/$(database)/documents/dataTransactions/$(paymentRef)).data.status in ['processing', 'success']
+        && getAfter(/databases/$(database)/documents/dataTransactions/$(paymentRef)).data.amountNgn >= minAmount
+      ) || (
+        paymentMethod == 'paystack'
+        && existsAfter(/databases/$(database)/documents/servicePayments/$(paymentRef))
+        && getAfter(/databases/$(database)/documents/servicePayments/$(paymentRef)).data.userId == uid
+        && getAfter(/databases/$(database)/documents/servicePayments/$(paymentRef)).data.serviceType == serviceKey
+        && getAfter(/databases/$(database)/documents/servicePayments/$(paymentRef)).data.status == 'success'
+        && getAfter(/databases/$(database)/documents/servicePayments/$(paymentRef)).data.amountNgn >= minAmount
+      );
+    }
+
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId);
       allow list: if isSignedIn() && existing().isPublic == true;
@@ -1559,6 +1779,38 @@ service cloud.firestore {
             && incoming().totalRequestedNgn == 0
             && incoming().paidMembersCount == 1
           )
+          ||
+          (
+            ('lastTransactionId' in incoming())
+            && isValidId(incoming().lastTransactionId)
+            && exists(/databases/$(database)/documents/escrowOrders/$(incoming().lastTransactionId))
+            && get(/databases/$(database)/documents/escrowOrders/$(incoming().lastTransactionId)).data.status != 'released'
+            && getAfter(/databases/$(database)/documents/escrowOrders/$(incoming().lastTransactionId)).data.status == 'released'
+            && getAfter(/databases/$(database)/documents/escrowOrders/$(incoming().lastTransactionId)).data.sellerId == creatorId
+            && incoming().totalGrossNgn == getAfter(/databases/$(database)/documents/escrowOrders/$(incoming().lastTransactionId)).data.grossAmountNgn
+            && incoming().platformFeeNgn == getAfter(/databases/$(database)/documents/escrowOrders/$(incoming().lastTransactionId)).data.platformFeeNgn
+            && incoming().totalEarnedNgn == getAfter(/databases/$(database)/documents/escrowOrders/$(incoming().lastTransactionId)).data.sellerShareNgn
+            && incoming().pendingPayoutNgn == getAfter(/databases/$(database)/documents/escrowOrders/$(incoming().lastTransactionId)).data.sellerShareNgn
+            && (!('autoSettledNgn' in incoming()) || incoming().autoSettledNgn == 0)
+            && incoming().totalRequestedNgn == 0
+            && incoming().paidMembersCount == 1
+          )
+          ||
+          (
+            ('lastTransactionId' in incoming())
+            && isValidId(incoming().lastTransactionId)
+            && !exists(/databases/$(database)/documents/courseEnrollments/$(incoming().lastTransactionId))
+            && existsAfter(/databases/$(database)/documents/courseEnrollments/$(incoming().lastTransactionId))
+            && getAfter(/databases/$(database)/documents/courseEnrollments/$(incoming().lastTransactionId)).data.creatorId == creatorId
+            && getAfter(/databases/$(database)/documents/courseEnrollments/$(incoming().lastTransactionId)).data.userId == request.auth.uid
+            && incoming().totalGrossNgn == getAfter(/databases/$(database)/documents/courseEnrollments/$(incoming().lastTransactionId)).data.grossAmountNgn
+            && incoming().platformFeeNgn == getAfter(/databases/$(database)/documents/courseEnrollments/$(incoming().lastTransactionId)).data.platformFeeNgn
+            && incoming().totalEarnedNgn == getAfter(/databases/$(database)/documents/courseEnrollments/$(incoming().lastTransactionId)).data.creatorShareNgn
+            && incoming().pendingPayoutNgn == getAfter(/databases/$(database)/documents/courseEnrollments/$(incoming().lastTransactionId)).data.creatorShareNgn
+            && (!('autoSettledNgn' in incoming()) || incoming().autoSettledNgn == 0)
+            && incoming().totalRequestedNgn == 0
+            && incoming().paidMembersCount == 1
+          )
         );
       allow update: if isVerifiedUser()
         && isValidId(creatorId)
@@ -1611,6 +1863,36 @@ service cloud.firestore {
             )
             && incoming().paidMembersCount == existing().paidMembersCount + 1
             && incoming().diff(existing()).affectedKeys().hasOnly(['totalGrossNgn', 'platformFeeNgn', 'totalEarnedNgn', 'pendingPayoutNgn', 'autoSettledNgn', 'paidMembersCount', 'lastTransactionId', 'updatedAt'])
+          )
+          ||
+          (
+            ('lastTransactionId' in incoming())
+            && isValidId(incoming().lastTransactionId)
+            && exists(/databases/$(database)/documents/escrowOrders/$(incoming().lastTransactionId))
+            && get(/databases/$(database)/documents/escrowOrders/$(incoming().lastTransactionId)).data.status != 'released'
+            && getAfter(/databases/$(database)/documents/escrowOrders/$(incoming().lastTransactionId)).data.status == 'released'
+            && getAfter(/databases/$(database)/documents/escrowOrders/$(incoming().lastTransactionId)).data.sellerId == creatorId
+            && incoming().totalGrossNgn == existing().totalGrossNgn + getAfter(/databases/$(database)/documents/escrowOrders/$(incoming().lastTransactionId)).data.grossAmountNgn
+            && incoming().platformFeeNgn == existing().platformFeeNgn + getAfter(/databases/$(database)/documents/escrowOrders/$(incoming().lastTransactionId)).data.platformFeeNgn
+            && incoming().totalEarnedNgn == existing().totalEarnedNgn + getAfter(/databases/$(database)/documents/escrowOrders/$(incoming().lastTransactionId)).data.sellerShareNgn
+            && incoming().pendingPayoutNgn == existing().pendingPayoutNgn + getAfter(/databases/$(database)/documents/escrowOrders/$(incoming().lastTransactionId)).data.sellerShareNgn
+            && incoming().paidMembersCount == existing().paidMembersCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['totalGrossNgn', 'platformFeeNgn', 'totalEarnedNgn', 'pendingPayoutNgn', 'paidMembersCount', 'lastTransactionId', 'updatedAt'])
+          )
+          ||
+          (
+            ('lastTransactionId' in incoming())
+            && isValidId(incoming().lastTransactionId)
+            && !exists(/databases/$(database)/documents/courseEnrollments/$(incoming().lastTransactionId))
+            && existsAfter(/databases/$(database)/documents/courseEnrollments/$(incoming().lastTransactionId))
+            && getAfter(/databases/$(database)/documents/courseEnrollments/$(incoming().lastTransactionId)).data.creatorId == creatorId
+            && getAfter(/databases/$(database)/documents/courseEnrollments/$(incoming().lastTransactionId)).data.userId == request.auth.uid
+            && incoming().totalGrossNgn == existing().totalGrossNgn + getAfter(/databases/$(database)/documents/courseEnrollments/$(incoming().lastTransactionId)).data.grossAmountNgn
+            && incoming().platformFeeNgn == existing().platformFeeNgn + getAfter(/databases/$(database)/documents/courseEnrollments/$(incoming().lastTransactionId)).data.platformFeeNgn
+            && incoming().totalEarnedNgn == existing().totalEarnedNgn + getAfter(/databases/$(database)/documents/courseEnrollments/$(incoming().lastTransactionId)).data.creatorShareNgn
+            && incoming().pendingPayoutNgn == existing().pendingPayoutNgn + getAfter(/databases/$(database)/documents/courseEnrollments/$(incoming().lastTransactionId)).data.creatorShareNgn
+            && incoming().paidMembersCount == existing().paidMembersCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['totalGrossNgn', 'platformFeeNgn', 'totalEarnedNgn', 'pendingPayoutNgn', 'paidMembersCount', 'lastTransactionId', 'updatedAt'])
           )
         );
     }
@@ -1675,47 +1957,75 @@ service cloud.firestore {
         );
       allow update: if isVerifiedUser()
         && isValidId(userId)
-        && isOwner(userId)
         && isValidDataWallet(incoming())
         && incoming().userId == existing().userId
         && incoming().updatedAt == request.time
         && ('lastTransactionId' in incoming())
         && isValidId(incoming().lastTransactionId)
-        && existsAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId))
-        && getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.userId == userId
         && incoming().diff(existing()).affectedKeys().hasOnly(['balanceNgn', 'totalFundedNgn', 'totalSpentNgn', 'lastTransactionId', 'updatedAt'])
         && (
           (
-            getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.type == 'topup'
-            && getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.status == 'success'
-            && incoming().balanceNgn == existing().balanceNgn + getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.amountNgn
-            && incoming().totalFundedNgn == existing().totalFundedNgn + getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.amountNgn
-            && incoming().totalSpentNgn == existing().totalSpentNgn
+            isOwner(userId)
+            && existsAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId))
+            && getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.userId == userId
+            && (
+              (
+                getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.type == 'topup'
+                && getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.status == 'success'
+                && incoming().balanceNgn == existing().balanceNgn + getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.amountNgn
+                && incoming().totalFundedNgn == existing().totalFundedNgn + getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.amountNgn
+                && incoming().totalSpentNgn == existing().totalSpentNgn
+              )
+              ||
+              (
+                getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.type == 'purchase'
+                && getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.paymentMethod == 'wallet'
+                && getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.status in ['success', 'processing']
+                && incoming().balanceNgn == existing().balanceNgn - getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.amountNgn
+                && incoming().balanceNgn >= 0
+                && incoming().totalSpentNgn == existing().totalSpentNgn + getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.amountNgn
+                && incoming().totalFundedNgn == existing().totalFundedNgn
+              )
+              ||
+              (
+                exists(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId))
+                && get(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.userId == userId
+                && get(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.type == 'purchase'
+                && get(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.paymentMethod == 'wallet'
+                && get(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.status == 'processing'
+                && getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.type == 'purchase'
+                && getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.paymentMethod == 'wallet'
+                && getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.status == 'failed'
+                && incoming().balanceNgn == existing().balanceNgn + getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.amountNgn
+                && incoming().totalSpentNgn == existing().totalSpentNgn - getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.amountNgn
+                && incoming().totalSpentNgn >= 0
+                && incoming().totalFundedNgn == existing().totalFundedNgn
+              )
+            )
           )
           ||
           (
-            getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.type == 'purchase'
-            && getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.paymentMethod == 'wallet'
-            && getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.status in ['success', 'processing']
-            && incoming().balanceNgn == existing().balanceNgn - getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.amountNgn
-            && incoming().balanceNgn >= 0
-            && incoming().totalSpentNgn == existing().totalSpentNgn + getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.amountNgn
+            isAdmin()
+            && exists(/databases/$(database)/documents/billOrders/$(incoming().lastTransactionId))
+            && get(/databases/$(database)/documents/billOrders/$(incoming().lastTransactionId)).data.userId == userId
+            && get(/databases/$(database)/documents/billOrders/$(incoming().lastTransactionId)).data.paymentMethod == 'wallet'
+            && get(/databases/$(database)/documents/billOrders/$(incoming().lastTransactionId)).data.status == 'pending'
+            && getAfter(/databases/$(database)/documents/billOrders/$(incoming().lastTransactionId)).data.status == 'refunded'
+            && incoming().balanceNgn == existing().balanceNgn + get(/databases/$(database)/documents/billOrders/$(incoming().lastTransactionId)).data.totalNgn
             && incoming().totalFundedNgn == existing().totalFundedNgn
+            && incoming().totalSpentNgn == (existing().totalSpentNgn >= get(/databases/$(database)/documents/billOrders/$(incoming().lastTransactionId)).data.totalNgn ? existing().totalSpentNgn - get(/databases/$(database)/documents/billOrders/$(incoming().lastTransactionId)).data.totalNgn : 0)
           )
           ||
           (
-            exists(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId))
-            && get(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.userId == userId
-            && get(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.type == 'purchase'
-            && get(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.paymentMethod == 'wallet'
-            && get(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.status == 'processing'
-            && getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.type == 'purchase'
-            && getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.paymentMethod == 'wallet'
-            && getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.status == 'failed'
-            && incoming().balanceNgn == existing().balanceNgn + getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.amountNgn
-            && incoming().totalSpentNgn == existing().totalSpentNgn - getAfter(/databases/$(database)/documents/dataTransactions/$(incoming().lastTransactionId)).data.amountNgn
-            && incoming().totalSpentNgn >= 0
+            isAdmin()
+            && exists(/databases/$(database)/documents/escrowOrders/$(incoming().lastTransactionId))
+            && get(/databases/$(database)/documents/escrowOrders/$(incoming().lastTransactionId)).data.buyerId == userId
+            && get(/databases/$(database)/documents/escrowOrders/$(incoming().lastTransactionId)).data.paymentMethod == 'wallet'
+            && get(/databases/$(database)/documents/escrowOrders/$(incoming().lastTransactionId)).data.status in ['escrow_held', 'shipped', 'disputed']
+            && getAfter(/databases/$(database)/documents/escrowOrders/$(incoming().lastTransactionId)).data.status == 'refunded'
+            && incoming().balanceNgn == existing().balanceNgn + get(/databases/$(database)/documents/escrowOrders/$(incoming().lastTransactionId)).data.grossAmountNgn
             && incoming().totalFundedNgn == existing().totalFundedNgn
+            && incoming().totalSpentNgn == (existing().totalSpentNgn >= get(/databases/$(database)/documents/escrowOrders/$(incoming().lastTransactionId)).data.grossAmountNgn ? existing().totalSpentNgn - get(/databases/$(database)/documents/escrowOrders/$(incoming().lastTransactionId)).data.grossAmountNgn : 0)
           )
         );
     }
@@ -1781,6 +2091,350 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/dataWallets/$(request.auth.uid)).data.lastTransactionId == transactionId
           )
         );
+    }
+
+    match /servicePayments/{paymentId} {
+      allow get: if isSignedIn()
+        && isValidId(paymentId)
+        && resource != null
+        && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(paymentId)
+        && isValidServicePayment(incoming())
+        && incoming().reference == paymentId
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+    }
+
+    match /billOrders/{orderId} {
+      allow get: if isSignedIn()
+        && isValidId(orderId)
+        && resource != null
+        && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidBillOrder(incoming())
+        && incoming().orderId == orderId
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().status == 'pending' || (incoming().status == 'delivered' && ('tokenOrPin' in incoming()) && incoming().tokenOrPin.size() >= 4))
+        && hasValidWalletOrPaystackPayment(incoming().paymentMethod, incoming().paymentRef, 'bills', incoming().totalNgn, request.auth.uid);
+      allow update: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidBillOrder(incoming())
+        && !(existing().status in ['delivered', 'refunded'])
+        && incoming().orderId == existing().orderId
+        && incoming().userId == existing().userId
+        && incoming().totalNgn == existing().totalNgn
+        && incoming().paymentMethod == existing().paymentMethod
+        && incoming().paymentRef == existing().paymentRef
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && incoming().status == 'delivered'
+            && ('tokenOrPin' in incoming())
+            && incoming().tokenOrPin.size() >= 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'tokenOrPin', 'note', 'fulfilledBy', 'updatedAt'])
+          )
+          ||
+          (
+            isAdmin()
+            && incoming().status == 'refunded'
+            && (
+              existing().paymentMethod != 'wallet'
+              || (
+                existsAfter(/databases/$(database)/documents/dataWallets/$(existing().userId))
+                && getAfter(/databases/$(database)/documents/dataWallets/$(existing().userId)).data.lastTransactionId == orderId
+              )
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'fulfilledBy', 'updatedAt'])
+          )
+          ||
+          (
+            isOwner(existing().userId)
+            && existing().status == 'pending'
+            && incoming().status == 'delivered'
+            && ('tokenOrPin' in incoming())
+            && incoming().tokenOrPin.size() >= 4
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'tokenOrPin', 'note', 'updatedAt'])
+          )
+        );
+    }
+
+    match /proAiPasses/{userId} {
+      allow get: if isSignedIn()
+        && isValidId(userId)
+        && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidProAiPass(incoming())
+        && incoming().userId == userId
+        && incoming().expiresAt > request.time
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && hasValidWalletOrPaystackPayment(incoming().paymentMethod, incoming().lastPaymentRef, 'pro_ai', 1500, userId);
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidProAiPass(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().expiresAt > request.time
+        && incoming().lastPaymentRef != existing().lastPaymentRef
+        && incoming().diff(existing()).affectedKeys().hasOnly(['planId', 'paymentMethod', 'lastPaymentRef', 'expiresAt', 'updatedAt'])
+        && hasValidWalletOrPaystackPayment(incoming().paymentMethod, incoming().lastPaymentRef, 'pro_ai', 1500, userId);
+    }
+
+    match /verifiedBadges/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && existing().status == 'active';
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidVerifiedBadge(incoming())
+        && incoming().userId == userId
+        && incoming().expiresAt > request.time
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && hasValidWalletOrPaystackPayment(
+          incoming().paymentMethod,
+          incoming().lastPaymentRef,
+          'verified',
+          incoming().planId == 'annual' ? 10000 : 1000,
+          userId
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidVerifiedBadge(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().expiresAt > request.time
+        && incoming().lastPaymentRef != existing().lastPaymentRef
+        && incoming().diff(existing()).affectedKeys().hasOnly(['planId', 'paymentMethod', 'lastPaymentRef', 'status', 'expiresAt', 'updatedAt'])
+        && hasValidWalletOrPaystackPayment(
+          incoming().paymentMethod,
+          incoming().lastPaymentRef,
+          'verified',
+          incoming().planId == 'annual' ? 10000 : 1000,
+          userId
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /marketplaceListings/{listingId} {
+      allow get: if isSignedIn() && isValidId(listingId);
+      allow list: if isSignedIn() && existing().status in ['active', 'sold'];
+      allow create: if isVerifiedUser()
+        && isValidId(listingId)
+        && isValidMarketplaceListing(incoming())
+        && incoming().listingId == listingId
+        && incoming().sellerId == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(listingId)
+        && isValidMarketplaceListing(incoming())
+        && (isOwner(existing().sellerId) || isAdmin())
+        && incoming().listingId == existing().listingId
+        && incoming().sellerId == existing().sellerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'category', 'priceNgn', 'location', 'imageUrl', 'status', 'updatedAt']);
+      allow delete: if isVerifiedUser()
+        && isValidId(listingId)
+        && (isOwner(existing().sellerId) || isAdmin());
+    }
+
+    match /escrowOrders/{orderId} {
+      allow get: if isSignedIn()
+        && isValidId(orderId)
+        && resource != null
+        && (existing().buyerId == request.auth.uid || existing().sellerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().buyerId == request.auth.uid || existing().sellerId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidEscrowOrder(incoming())
+        && incoming().orderId == orderId
+        && incoming().buyerId == request.auth.uid
+        && incoming().status == 'escrow_held'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/marketplaceListings/$(incoming().listingId))
+        && get(/databases/$(database)/documents/marketplaceListings/$(incoming().listingId)).data.status == 'active'
+        && get(/databases/$(database)/documents/marketplaceListings/$(incoming().listingId)).data.sellerId == incoming().sellerId
+        && incoming().grossAmountNgn >= get(/databases/$(database)/documents/marketplaceListings/$(incoming().listingId)).data.priceNgn
+        && hasValidWalletOrPaystackPayment(incoming().paymentMethod, incoming().paymentRef, 'escrow', incoming().grossAmountNgn, request.auth.uid);
+      allow update: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidEscrowOrder(incoming())
+        && !(existing().status in ['released', 'refunded'])
+        && incoming().orderId == existing().orderId
+        && incoming().listingId == existing().listingId
+        && incoming().buyerId == existing().buyerId
+        && incoming().sellerId == existing().sellerId
+        && incoming().grossAmountNgn == existing().grossAmountNgn
+        && incoming().platformFeeNgn == existing().platformFeeNgn
+        && incoming().sellerShareNgn == existing().sellerShareNgn
+        && incoming().paymentMethod == existing().paymentMethod
+        && incoming().paymentRef == existing().paymentRef
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isOwner(existing().sellerId)
+            && existing().status == 'escrow_held'
+            && incoming().status == 'shipped'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deliveryNote', 'updatedAt'])
+          )
+          ||
+          (
+            (isOwner(existing().buyerId) || isAdmin())
+            && existing().status in ['escrow_held', 'shipped', 'disputed']
+            && incoming().status == 'released'
+            && existsAfter(/databases/$(database)/documents/creatorEarnings/$(existing().sellerId))
+            && getAfter(/databases/$(database)/documents/creatorEarnings/$(existing().sellerId)).data.lastTransactionId == orderId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+          ||
+          (
+            (isOwner(existing().buyerId) || isOwner(existing().sellerId))
+            && existing().status in ['escrow_held', 'shipped']
+            && incoming().status == 'disputed'
+            && ('disputeReason' in incoming())
+            && incoming().disputeReason.size() >= 3
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'disputeReason', 'updatedAt'])
+          )
+          ||
+          (
+            isAdmin()
+            && incoming().status == 'refunded'
+            && (
+              existing().paymentMethod != 'wallet'
+              || (
+                existsAfter(/databases/$(database)/documents/dataWallets/$(existing().buyerId))
+                && getAfter(/databases/$(database)/documents/dataWallets/$(existing().buyerId)).data.lastTransactionId == orderId
+              )
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'disputeReason', 'updatedAt'])
+          )
+        );
+    }
+
+    match /courses/{courseId} {
+      allow get: if isSignedIn() && isValidId(courseId);
+      allow list: if isSignedIn() && (existing().status == 'active' || existing().creatorId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(courseId)
+        && isValidCourse(incoming())
+        && incoming().courseId == courseId
+        && incoming().creatorId == request.auth.uid
+        && incoming().enrolledCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(courseId)
+        && isValidCourse(incoming())
+        && incoming().courseId == existing().courseId
+        && incoming().creatorId == existing().creatorId
+        && incoming().createdAt == existing().createdAt
+        && (
+          (
+            (isOwner(existing().creatorId) || isAdmin())
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'category', 'priceNgn', 'lessonsCount', 'lessonIds', 'lessonPreviews', 'coverImageUrl', 'status', 'updatedAt'])
+          )
+          ||
+          (
+            incoming().enrolledCount == existing().enrolledCount + 1
+            && incoming().updatedAt == existing().updatedAt
+            && existsAfter(/databases/$(database)/documents/courseEnrollments/$(courseId + '_' + request.auth.uid))
+            && !exists(/databases/$(database)/documents/courseEnrollments/$(courseId + '_' + request.auth.uid))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['enrolledCount'])
+          )
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(courseId)
+        && (isOwner(existing().creatorId) || isAdmin());
+
+      match /lessons/{lessonId} {
+        allow get: if isSignedIn()
+          && isValidId(courseId)
+          && isValidId(lessonId)
+          && (
+            isAdmin()
+            || (exists(/databases/$(database)/documents/courses/$(courseId))
+              && get(/databases/$(database)/documents/courses/$(courseId)).data.creatorId == request.auth.uid)
+            || exists(/databases/$(database)/documents/courseEnrollments/$(courseId + '_' + request.auth.uid))
+          );
+        allow list: if isSignedIn()
+          && (existing().creatorId == request.auth.uid || isAdmin());
+        allow create: if isVerifiedUser()
+          && isValidId(courseId)
+          && isValidId(lessonId)
+          && isValidCourseLesson(incoming())
+          && incoming().lessonId == lessonId
+          && incoming().courseId == courseId
+          && incoming().creatorId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/courses/$(courseId))
+          && get(/databases/$(database)/documents/courses/$(courseId)).data.creatorId == request.auth.uid;
+        allow update: if isVerifiedUser()
+          && isValidId(courseId)
+          && isValidId(lessonId)
+          && isValidCourseLesson(incoming())
+          && isOwner(existing().creatorId)
+          && incoming().lessonId == existing().lessonId
+          && incoming().courseId == existing().courseId
+          && incoming().creatorId == existing().creatorId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['orderIndex', 'title', 'content', 'videoUrl', 'durationLabel', 'updatedAt']);
+        allow delete: if isVerifiedUser()
+          && isValidId(courseId)
+          && isValidId(lessonId)
+          && (isOwner(existing().creatorId) || isAdmin());
+      }
+    }
+
+    match /courseEnrollments/{enrollmentId} {
+      allow get: if isSignedIn()
+        && isValidId(enrollmentId)
+        && resource != null
+        && (existing().userId == request.auth.uid || existing().creatorId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().userId == request.auth.uid || existing().creatorId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(enrollmentId)
+        && isValidCourseEnrollment(incoming())
+        && incoming().enrollmentId == enrollmentId
+        && incoming().userId == request.auth.uid
+        && enrollmentId == (incoming().courseId + '_' + request.auth.uid)
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/courses/$(incoming().courseId))
+        && get(/databases/$(database)/documents/courses/$(incoming().courseId)).data.status == 'active'
+        && get(/databases/$(database)/documents/courses/$(incoming().courseId)).data.creatorId == incoming().creatorId
+        && incoming().grossAmountNgn >= get(/databases/$(database)/documents/courses/$(incoming().courseId)).data.priceNgn
+        && hasValidWalletOrPaystackPayment(incoming().paymentMethod, incoming().paymentRef, 'course', incoming().grossAmountNgn, request.auth.uid)
+        && existsAfter(/databases/$(database)/documents/courses/$(incoming().courseId))
+        && getAfter(/databases/$(database)/documents/courses/$(incoming().courseId)).data.enrolledCount == get(/databases/$(database)/documents/courses/$(incoming().courseId)).data.enrolledCount + 1
+        && existsAfter(/databases/$(database)/documents/creatorEarnings/$(incoming().creatorId))
+        && getAfter(/databases/$(database)/documents/creatorEarnings/$(incoming().creatorId)).data.lastTransactionId == enrollmentId;
     }
   }
 }
