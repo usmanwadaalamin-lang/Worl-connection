@@ -109,6 +109,9 @@ export function BuyDataModal({
 
   const [activeTab, setActiveTab] = useState<'buy' | 'history'>('buy');
   const [serviceType, setServiceType] = useState<'data' | 'airtime'>('data');
+  const [selectedProvider, setSelectedProvider] = useState<'vtpass' | 'smeplug'>('vtpass');
+  const [vtpassConfigured, setVtpassConfigured] = useState(false);
+  const [smeplugConfigured, setSmeplugConfigured] = useState(false);
   const [networks, setNetworks] = useState<SmePlugNetworkItem[]>([]);
   const [plans, setPlans] = useState<SmePlugDataPlanItem[]>([]);
   const [catalogConfigured, setCatalogConfigured] = useState(true);
@@ -169,33 +172,41 @@ export function BuyDataModal({
     }
   }, [isOpen, userId, pendingTopupStorageKey]);
 
-  const loadCatalog = useCallback(async (forceRefresh = false) => {
-    setLoadingCatalog(true);
-    setErrorMsg('');
-    try {
-      const data = await fetchSmePlugCatalog(forceRefresh);
-      setNetworks(data.networks);
-      setPlans(data.plans);
-      setCatalogConfigured(data.configured);
-      setCatalogWarning(data.warning || '');
+  const loadCatalog = useCallback(
+    async (forceRefresh = false, providerOverride?: 'vtpass' | 'smeplug') => {
+      setLoadingCatalog(true);
+      setErrorMsg('');
+      try {
+        const data = await fetchSmePlugCatalog(forceRefresh, providerOverride);
+        setNetworks(data.networks);
+        setPlans(data.plans);
+        setCatalogConfigured(data.configured);
+        setVtpassConfigured(Boolean(data.vtpassConfigured));
+        setSmeplugConfigured(Boolean(data.smeplugConfigured));
+        if (data.provider === 'vtpass' || data.provider === 'smeplug') {
+          setSelectedProvider(data.provider);
+        }
+        setCatalogWarning(data.warning || '');
 
-      if (data.networks.length > 0) {
-        setSelectedNetworkId((prev) =>
-          prev && data.networks.some((n) => n.id === prev)
-            ? prev
-            : data.networks[0].id,
+        if (data.networks.length > 0) {
+          setSelectedNetworkId((prev) =>
+            prev && data.networks.some((n) => n.id === prev)
+              ? prev
+              : data.networks[0].id,
+          );
+        }
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error && err.message.trim()
+            ? err.message.trim()
+            : 'Unable to load mobile data plans.',
         );
+      } finally {
+        setLoadingCatalog(false);
       }
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error && err.message.trim()
-          ? err.message.trim()
-          : 'Unable to load mobile data plans.',
-      );
-    } finally {
-      setLoadingCatalog(false);
-    }
-  }, []);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!isOpen) return;
@@ -478,6 +489,7 @@ export function BuyDataModal({
       const res =
         serviceType === 'airtime'
           ? await purchaseSmePlugAirtime({
+              provider: selectedProvider,
               networkId: purchaseNetworkId,
               amountNgn: airtimeAmountNgn,
               phone: normalizedPhone,
@@ -486,6 +498,7 @@ export function BuyDataModal({
             })
           : await purchaseSmePlugData({
               kind: 'data',
+              provider: selectedPlan?.provider || selectedProvider,
               networkId: purchaseNetworkId,
               planId: selectedPlan!.planId,
               planToken: selectedPlan!.planToken,
@@ -920,6 +933,46 @@ export function BuyDataModal({
                   </button>
                 </div>
 
+                {/* Gateway Switcher when both VTpass & SMEPlug are configured */}
+                {vtpassConfigured && smeplugConfigured && (
+                  <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/70">
+                    <button
+                      type="button"
+                      disabled={loadingCatalog}
+                      onClick={() => {
+                        if (selectedProvider === 'vtpass') return;
+                        setSelectedProvider('vtpass');
+                        setSelectedPlanType('ALL');
+                        void loadCatalog(false, 'vtpass');
+                      }}
+                      className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-bold transition-all ${
+                        selectedProvider === 'vtpass'
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : 'text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40'
+                      }`}
+                    >
+                      Instant Direct (VTpass)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={loadingCatalog}
+                      onClick={() => {
+                        if (selectedProvider === 'smeplug') return;
+                        setSelectedProvider('smeplug');
+                        setSelectedPlanType('ALL');
+                        void loadCatalog(false, 'smeplug');
+                      }}
+                      className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-bold transition-all ${
+                        selectedProvider === 'smeplug'
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : 'text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40'
+                      }`}
+                    >
+                      Wholesale (SMEPlug)
+                    </button>
+                  </div>
+                )}
+
                 {!catalogConfigured && (
                   <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300">
                     {t.smePlugNotConfiguredNotice}
@@ -940,7 +993,7 @@ export function BuyDataModal({
                     <button
                       type="button"
                       disabled={loadingCatalog}
-                      onClick={() => void loadCatalog(true)}
+                      onClick={() => void loadCatalog(true, selectedProvider)}
                       className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline inline-flex items-center gap-1 disabled:opacity-60"
                     >
                       <RefreshCw
@@ -1160,7 +1213,11 @@ export function BuyDataModal({
                       className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                     />
                     <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span className="font-medium">{t.adminDirectSmePlugToggle}</span>
+                    <span className="font-medium">
+                      {selectedProvider === 'vtpass'
+                        ? 'Use VTpass merchant balance directly (Admin — skips user wallet)'
+                        : t.adminDirectSmePlugToggle}
+                    </span>
                   </label>
                 )}
 

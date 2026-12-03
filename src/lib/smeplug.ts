@@ -20,10 +20,13 @@ export function isValidNigerianPhone(raw: string): boolean {
 
 export async function fetchSmePlugCatalog(
   forceRefresh = false,
+  provider?: 'vtpass' | 'smeplug',
 ): Promise<SmePlugCatalogResponse> {
-  const endpoint = forceRefresh
-    ? '/api/buy-data?refresh=1'
-    : '/api/buy-data';
+  const qs = new URLSearchParams();
+  if (forceRefresh) qs.set('refresh', '1');
+  if (provider) qs.set('provider', provider);
+  const query = qs.toString();
+  const endpoint = query ? `/api/buy-data?${query}` : '/api/buy-data';
   const res = await fetch(endpoint, {
     method: 'GET',
     headers: { 'Content-Type': 'application/json' },
@@ -42,7 +45,15 @@ export async function fetchSmePlugCatalog(
 
   return {
     configured: Boolean(payload.configured),
-    source: payload.source === 'smeplug' ? 'smeplug' : 'fallback',
+    vtpassConfigured: Boolean(payload.vtpassConfigured),
+    smeplugConfigured: Boolean(payload.smeplugConfigured),
+    provider: payload.provider === 'smeplug' ? 'smeplug' : 'vtpass',
+    source:
+      payload.source === 'vtpass'
+        ? 'vtpass'
+        : payload.source === 'smeplug'
+          ? 'smeplug'
+          : 'fallback',
     warning: typeof payload.warning === 'string' ? payload.warning : undefined,
     networks: Array.isArray(payload.networks) ? payload.networks : [],
     plans: Array.isArray(payload.plans) ? payload.plans : [],
@@ -51,6 +62,7 @@ export async function fetchSmePlugCatalog(
 
 export async function purchaseSmePlugData(params: {
   kind?: 'data' | 'airtime';
+  provider?: 'vtpass' | 'smeplug';
   networkId: string;
   planId?: string;
   planToken?: string;
@@ -79,6 +91,7 @@ export async function purchaseSmePlugData(params: {
     },
     body: JSON.stringify({
       kind: params.kind === 'airtime' ? 'airtime' : 'data',
+      provider: params.provider,
       networkId: params.networkId,
       planId: params.planId,
       planToken: params.planToken,
@@ -106,6 +119,7 @@ export async function purchaseSmePlugData(params: {
 }
 
 export async function purchaseSmePlugAirtime(params: {
+  provider?: 'vtpass' | 'smeplug';
   networkId: string;
   amountNgn: number;
   phone: string;
@@ -114,6 +128,7 @@ export async function purchaseSmePlugAirtime(params: {
 }): Promise<BuyDataReceiptResponse> {
   return purchaseSmePlugData({
     kind: 'airtime',
+    provider: params.provider,
     networkId: params.networkId,
     planId: 'airtime',
     amountNgn: Math.round(params.amountNgn),

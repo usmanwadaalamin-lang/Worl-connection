@@ -2340,6 +2340,9 @@ export interface SmePlugDataPlanItem {
   profitNgn?: number;
   validity: string;
   planToken?: string;
+  provider?: 'smeplug' | 'vtpass';
+  serviceId?: string;
+  variationCode?: string;
 }
 
 const DATA_PROFIT_PER_GB_NGN = 150;
@@ -2409,7 +2412,7 @@ const DEFAULT_SMEPLUG_PLANS: SmePlugDataPlanItem[] = [
   { planId: '473', networkId: '3', networkName: '9mobile', planType: 'Corporate', dataSize: '5GB [Corporate] - 30 Days', name: '5GB [Corporate] - 30 Days', priceNgn: 2400, validity: '30 Days' },
 ].map(applyRetailMarkup);
 
-const DATA_PLAN_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const DATA_PLAN_ID_RE = /^[a-zA-Z0-9_.-]{1,64}$/;
 const NIGERIAN_PHONE_RE = /^0[789]\d{9}$/;
 
 interface FirebaseAppletServerConfig {
@@ -2425,6 +2428,15 @@ let cachedSmePlugCatalog: {
   plans: SmePlugDataPlanItem[];
   fetchedAt: number;
 } | null = null;
+let cachedVtpassDataCatalog: {
+  networks: SmePlugNetworkItem[];
+  plans: SmePlugDataPlanItem[];
+  fetchedAt: number;
+} | null = null;
+let inflightVtpassDataCatalog: Promise<{
+  networks: SmePlugNetworkItem[];
+  plans: SmePlugDataPlanItem[];
+}> | null = null;
 
 function getFirebaseAppletConfig(): FirebaseAppletServerConfig {
   if (cachedFirebaseConfig !== null) return cachedFirebaseConfig;
@@ -3042,9 +3054,198 @@ async function fetchLiveSmePlugCatalog(
   return inflightSmePlugCatalog;
 }
 
+const VTPASS_DATA_SERVICES: Array<{
+  networkId: string;
+  networkName: string;
+  dataServiceId: string;
+  airtimeServiceId: string;
+}> = [
+  { networkId: '1', networkName: 'MTN', dataServiceId: 'mtn-data', airtimeServiceId: 'mtn' },
+  { networkId: '2', networkName: 'Airtel', dataServiceId: 'airtel-data', airtimeServiceId: 'airtel' },
+  { networkId: '4', networkName: 'Glo', dataServiceId: 'glo-data', airtimeServiceId: 'glo' },
+  { networkId: '3', networkName: '9mobile', dataServiceId: 'etisalat-data', airtimeServiceId: 'etisalat' },
+];
+
+function generateVtpassRequestId(seed = ''): string {
+  // Africa/Lagos is permanently UTC+1 (no DST)
+  const lagos = new Date(Date.now() + 60 * 60 * 1000);
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const prefix = `${lagos.getUTCFullYear()}${pad2(lagos.getUTCMonth() + 1)}${pad2(lagos.getUTCDate())}${pad2(lagos.getUTCHours())}${pad2(lagos.getUTCMinutes())}`;
+  const cleanSeed = seed.replace(/[^a-zA-Z0-9]/g, '').slice(-10);
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${prefix}${cleanSeed}${rand}`;
+}
+
+function applyVtpassRetailMarkup(
+  plan: Omit<SmePlugDataPlanItem, 'priceNgn'> & { priceNgn: number },
+): SmePlugDataPlanItem {
+  const wholesalePriceNgn = Math.ceil(plan.priceNgn);
+  const profitNgn = Math.min(
+    150,
+    Math.max(15, Math.round(wholesalePriceNgn * 0.03)),
+  );
+  return {
+    ...plan,
+    wholesalePriceNgn,
+    profitNgn,
+    priceNgn: wholesalePriceNgn + profitNgn,
+  };
+}
+
+function extractVtpassPlanType(name: string): string {
+  const lower = name.toLowerCase();
+  if (lower.includes('night') || lower.includes('12 - 5')) return 'Night';
+  if (lower.includes('social') || lower.includes('opera') || lower.includes('youtube')) {
+    return 'Social';
+  }
+  if (lower.includes('daily') || /\b1\s*day\b|\b2\s*days?\b/i.test(lower)) {
+    return 'Daily';
+  }
+  if (lower.includes('weekly') || /\b7\s*days?\b/i.test(lower)) {
+    return 'Weekly';
+  }
+  if (lower.includes('monthly') || /\b30\s*days?\b|\bmonth\b/i.test(lower)) {
+    return 'Monthly';
+  }
+  return 'Data';
+}
+
+async function fetchVtpassDataCatalog(
+  forceRefresh = false,
+  timeoutMs = 10000,
+): Promise<{
+  networks: SmePlugNetworkItem[];
+  plans: SmePlugDataPlanItem[];
+}> {
+  if (
+    !forceRefresh &&
+    cachedVtpassDataCatalog &&
+    Date.now() - cachedVtpassDataCatalog.fetchedAt < 15 * 60 * 1000
+  ) {
+    return {
+      networks: cachedVtpassDataCatalog.networks,
+      plans: cachedVtpassDataCatalog.plans,
+    };
+  }
+
+  if (inflightVtpassDataCatalog) {
+    return inflightVtpassDataCatalog;
+  }
+
+  inflightVtpassDataCatalog = (async () => {
+    try {
+      const results = await Promise.all(
+        VTPASS_DATA_SERVICES.map(async (svc) => {
+          const res = await fetch(
+            `https://vtpass.com/api/service-variations?serviceID=${encodeURIComponent(
+              svc.dataServiceId,
+            )}`,
+            {
+              method: 'GET',
+              signal: AbortSignal.timeout(timeoutMs),
+            },
+          );
+          const payload = (await res.json().catch(() => ({}))) as {
+            response_description?: string;
+            content?: {
+              varations?: Array<{
+                variation_code?: string;
+                name?: string;
+                variation_amount?: string | number;
+              }>;
+              variations?: Array<{
+                variation_code?: string;
+                name?: string;
+                variation_amount?: string | number;
+              }>;
+            };
+          };
+          const rawList =
+            payload.content?.varations ?? payload.content?.variations ?? [];
+          return { svc, rawList };
+        }),
+      );
+
+      const plans: SmePlugDataPlanItem[] = [];
+      const seen = new Set<string>();
+
+      for (const { svc, rawList } of results) {
+        if (!Array.isArray(rawList)) continue;
+        for (const row of rawList) {
+          const variationCode = String(row?.variation_code || '').trim();
+          const rawName = String(row?.name || '').trim();
+          const amountNum = Math.ceil(Number(row?.variation_amount ?? 0));
+          if (
+            !variationCode ||
+            !rawName ||
+            !Number.isFinite(amountNum) ||
+            amountNum <= 0
+          ) {
+            continue;
+          }
+          const planId = `vt_${svc.networkId}_${variationCode}`.slice(0, 64);
+          if (!DATA_PLAN_ID_RE.test(planId)) continue;
+          const dedupeKey = `${svc.networkId}:${planId}`;
+          if (seen.has(dedupeKey)) continue;
+          seen.add(dedupeKey);
+
+          const cleanName = rawName.replace(/\s+/g, ' ').trim().slice(0, 95);
+          const validity = extractValidityFromName(cleanName).slice(0, 55);
+          const planType = extractVtpassPlanType(cleanName);
+
+          plans.push(
+            applyVtpassRetailMarkup({
+              planId,
+              networkId: svc.networkId,
+              networkName: svc.networkName,
+              planType,
+              dataSize: cleanName,
+              name: cleanName,
+              priceNgn: amountNum,
+              validity,
+              provider: 'vtpass',
+              serviceId: svc.dataServiceId,
+              variationCode,
+            }),
+          );
+        }
+      }
+
+      if (plans.length === 0) {
+        throw new Error('No active VTpass data bundles returned.');
+      }
+
+      plans.sort((a, b) => a.priceNgn - b.priceNgn);
+
+      cachedVtpassDataCatalog = {
+        networks: [...DEFAULT_SMEPLUG_NETWORKS],
+        plans,
+        fetchedAt: Date.now(),
+      };
+
+      return {
+        networks: [...DEFAULT_SMEPLUG_NETWORKS],
+        plans,
+      };
+    } catch (err) {
+      if (!forceRefresh && cachedVtpassDataCatalog) {
+        return {
+          networks: cachedVtpassDataCatalog.networks,
+          plans: cachedVtpassDataCatalog.plans,
+        };
+      }
+      throw err;
+    } finally {
+      inflightVtpassDataCatalog = null;
+    }
+  })();
+
+  return inflightVtpassDataCatalog;
+}
+
 function signSmePlugPlanToken(
   plan: SmePlugDataPlanItem,
-  apiKey: string,
+  signingKey: string,
 ): string {
   const payload = Buffer.from(
     JSON.stringify({
@@ -3055,13 +3256,17 @@ function signSmePlugPlanToken(
       ds: plan.dataSize,
       nm: plan.name,
       pr: Math.round(plan.priceNgn),
+      wp: Math.round(plan.wholesalePriceNgn ?? plan.priceNgn),
       v: plan.validity,
+      pv: plan.provider === 'vtpass' ? 'vtpass' : 'smeplug',
+      sid: plan.serviceId || '',
+      vc: plan.variationCode || '',
       exp: Date.now() + 24 * 60 * 60 * 1000,
     }),
     'utf8',
   ).toString('base64url');
   const sig = crypto
-    .createHmac('sha256', apiKey)
+    .createHmac('sha256', signingKey)
     .update(payload)
     .digest('base64url');
   return `${payload}.${sig}`;
@@ -3069,11 +3274,11 @@ function signSmePlugPlanToken(
 
 function attachSmePlugPlanTokens(
   plans: SmePlugDataPlanItem[],
-  apiKey: string,
+  signingKey: string,
 ): SmePlugDataPlanItem[] {
   return plans.map((plan) => ({
     ...plan,
-    planToken: signSmePlugPlanToken(plan, apiKey),
+    planToken: signSmePlugPlanToken(plan, signingKey),
   }));
 }
 
@@ -3081,21 +3286,25 @@ function verifySmePlugPlanToken(
   token: string,
   expectedPlanId: string,
   expectedNetworkId: string,
-  apiKey: string,
+  signingKeys: string[],
 ): SmePlugDataPlanItem | undefined {
   const parts = token.trim().split('.');
   if (parts.length !== 2 || !parts[0] || !parts[1]) return undefined;
   const [payloadB64, sigB64] = parts;
-  const expectedSig = crypto
-    .createHmac('sha256', apiKey)
-    .update(payloadB64)
-    .digest('base64url');
   const sigBuf = Buffer.from(sigB64, 'utf8');
-  const expectedBuf = Buffer.from(expectedSig, 'utf8');
-  if (
-    sigBuf.length !== expectedBuf.length ||
-    !crypto.timingSafeEqual(sigBuf, expectedBuf)
-  ) {
+  const validSig = signingKeys.some((key) => {
+    if (!key) return false;
+    const expectedSig = crypto
+      .createHmac('sha256', key)
+      .update(payloadB64)
+      .digest('base64url');
+    const expectedBuf = Buffer.from(expectedSig, 'utf8');
+    return (
+      sigBuf.length === expectedBuf.length &&
+      crypto.timingSafeEqual(sigBuf, expectedBuf)
+    );
+  });
+  if (!validSig) {
     return undefined;
   }
   try {
@@ -3109,7 +3318,11 @@ function verifySmePlugPlanToken(
       ds?: string;
       nm?: string;
       pr?: number;
+      wp?: number;
       v?: string;
+      pv?: 'vtpass' | 'smeplug';
+      sid?: string;
+      vc?: string;
       exp?: number;
     };
     if (
@@ -3130,7 +3343,13 @@ function verifySmePlugPlanToken(
       dataSize: parsed.ds || parsed.nm || parsed.p,
       name: parsed.nm || parsed.ds || parsed.p,
       priceNgn: Math.round(Number(parsed.pr)),
+      wholesalePriceNgn: Number.isFinite(parsed.wp)
+        ? Math.round(Number(parsed.wp))
+        : Math.round(Number(parsed.pr)),
       validity: parsed.v || '30 Days',
+      provider: parsed.pv === 'vtpass' ? 'vtpass' : 'smeplug',
+      serviceId: parsed.sid || undefined,
+      variationCode: parsed.vc || undefined,
     };
   } catch {
     return undefined;
@@ -3155,17 +3374,73 @@ export async function handleDataPlans(
   }
 
   let forceRefresh = false;
+  let requestedProvider = '';
   try {
     const parsedUrl = new URL(req.url || '/api/data-plans', 'http://localhost');
     forceRefresh = parsedUrl.searchParams.get('refresh') === '1';
+    requestedProvider = (parsedUrl.searchParams.get('provider') || '')
+      .trim()
+      .toLowerCase();
   } catch {
     forceRefresh = false;
   }
 
-  const { apiKey, error: keyError } = resolveSmePlugApiKey();
-  if (!apiKey) {
+  const { apiKey: smePlugKey, error: keyError } = resolveSmePlugApiKey();
+  const vtpass = resolveVtpassKeys();
+  const vtpassConfigured = Boolean(vtpass.apiKey && vtpass.secretKey);
+  const smeplugConfigured = Boolean(smePlugKey);
+  const signingKey = vtpass.secretKey || smePlugKey;
+
+  const activeProvider: 'vtpass' | 'smeplug' =
+    requestedProvider === 'smeplug' && smeplugConfigured
+      ? 'smeplug'
+      : vtpassConfigured
+        ? 'vtpass'
+        : 'smeplug';
+
+  if (activeProvider === 'vtpass' && vtpassConfigured) {
+    try {
+      const { networks, plans } = await fetchVtpassDataCatalog(
+        forceRefresh,
+        9000,
+      );
+      sendJson(res, 200, {
+        configured: true,
+        vtpassConfigured,
+        smeplugConfigured,
+        provider: 'vtpass',
+        source: 'vtpass',
+        networks,
+        plans: signingKey ? attachSmePlugPlanTokens(plans, signingKey) : plans,
+      });
+      return;
+    } catch (err) {
+      if (!smeplugConfigured) {
+        sendJson(res, 200, {
+          configured: true,
+          vtpassConfigured,
+          smeplugConfigured,
+          provider: 'vtpass',
+          source: 'fallback',
+          warning:
+            err instanceof Error && err.message.trim()
+              ? `Could not fetch live VTpass catalog: ${err.message.trim()}`
+              : 'Could not reach VTpass plans endpoint right now.',
+          networks: DEFAULT_SMEPLUG_NETWORKS,
+          plans: [],
+        });
+        return;
+      }
+      // Fall through to SMEPlug if VTpass catalog fetch failed and SMEPlug is configured
+    }
+  }
+
+  if (!smePlugKey) {
     sendJson(res, 200, {
       configured: false,
+      vtpassConfigured,
+      smeplugConfigured: false,
+      provider: 'smeplug',
       source: 'fallback',
       warning: keyError,
       networks: DEFAULT_SMEPLUG_NETWORKS,
@@ -3178,26 +3453,40 @@ export async function handleDataPlans(
 
   try {
     const { networks, plans } = await fetchLiveSmePlugCatalog(
-      apiKey,
+      smePlugKey,
       forceRefresh,
       catalogTimeoutMs,
     );
+    const taggedPlans = plans.map((p) => ({
+      ...p,
+      provider: 'smeplug' as const,
+    }));
     sendJson(res, 200, {
       configured: true,
+      vtpassConfigured,
+      smeplugConfigured,
+      provider: 'smeplug',
       source: 'smeplug',
       networks,
-      plans: attachSmePlugPlanTokens(plans, apiKey),
+      plans: attachSmePlugPlanTokens(taggedPlans, smePlugKey),
     });
   } catch (err) {
+    const taggedFallback = DEFAULT_SMEPLUG_PLANS.map((p) => ({
+      ...p,
+      provider: 'smeplug' as const,
+    }));
     sendJson(res, 200, {
       configured: true,
+      vtpassConfigured,
+      smeplugConfigured,
+      provider: 'smeplug',
       source: 'fallback',
       warning:
         err instanceof Error && err.message.trim()
           ? `Could not fetch live SMEPlug catalog: ${err.message.trim()}`
           : 'Could not reach SMEPlug plans endpoint; showing standard plans.',
       networks: DEFAULT_SMEPLUG_NETWORKS,
-      plans: attachSmePlugPlanTokens(DEFAULT_SMEPLUG_PLANS, apiKey),
+      plans: attachSmePlugPlanTokens(taggedFallback, smePlugKey),
     });
   }
 }
@@ -3222,12 +3511,15 @@ export async function handleBuyData(
     return;
   }
 
-  const { apiKey, error: keyError } = resolveSmePlugApiKey();
-  if (!apiKey) {
+  const { apiKey: smePlugKey, error: keyError } = resolveSmePlugApiKey();
+  const vtpass = resolveVtpassKeys();
+  const vtpassConfigured = Boolean(vtpass.apiKey && vtpass.secretKey);
+
+  if (!smePlugKey && !vtpassConfigured) {
     sendJson(res, 500, {
       error:
         keyError ||
-        'SMEPLUG_API_KEY is not configured on the server yet.',
+        'Neither VTpass nor SMEPlug keys are configured on the server yet.',
     });
     return;
   }
@@ -3250,6 +3542,14 @@ export async function handleBuyData(
     typeof body.planId === 'string' || typeof body.planId === 'number'
       ? String(body.planId).trim()
       : '';
+  const requestedProvider =
+    body.provider === 'vtpass'
+      ? 'vtpass'
+      : body.provider === 'smeplug'
+        ? 'smeplug'
+        : vtpassConfigured
+          ? 'vtpass'
+          : 'smeplug';
   const airtimeAmountNgn = Math.round(
     Number(body.amountNgn ?? body.amount ?? 0),
   );
@@ -3326,12 +3626,14 @@ export async function handleBuyData(
       });
       return;
     }
-    try {
-      const catalog = await fetchLiveSmePlugCatalog(apiKey, false);
-      const foundNet = catalog.networks.find((n) => n.id === networkId);
-      if (foundNet?.name) resolvedNetworkName = foundNet.name;
-    } catch {
-      // Fallback already populated from DEFAULT_SMEPLUG_NETWORKS
+    if (smePlugKey && requestedProvider === 'smeplug') {
+      try {
+        const catalog = await fetchLiveSmePlugCatalog(smePlugKey, false, 6000);
+        const foundNet = catalog.networks.find((n) => n.id === networkId);
+        if (foundNet?.name) resolvedNetworkName = foundNet.name;
+      } catch {
+        // Fallback already populated from DEFAULT_SMEPLUG_NETWORKS
+      }
     }
   } else {
     if (!planId || !DATA_PLAN_ID_RE.test(planId)) {
@@ -3343,6 +3645,17 @@ export async function handleBuyData(
       typeof body.planToken === 'string' ? body.planToken.trim() : '';
 
     if (
+      (requestedProvider === 'vtpass' || planId.startsWith('vt_')) &&
+      cachedVtpassDataCatalog &&
+      Date.now() - cachedVtpassDataCatalog.fetchedAt < 15 * 60 * 1000
+    ) {
+      selectedPlan = cachedVtpassDataCatalog.plans.find(
+        (p) => p.planId === planId && p.networkId === networkId,
+      );
+    }
+
+    if (
+      !selectedPlan &&
       cachedSmePlugCatalog &&
       Date.now() - cachedSmePlugCatalog.fetchedAt < 15 * 60 * 1000
     ) {
@@ -3356,15 +3669,30 @@ export async function handleBuyData(
         planTokenInput,
         planId,
         networkId,
-        apiKey,
+        [vtpass.secretKey, smePlugKey],
       );
     }
 
-    if (!selectedPlan) {
+    if (
+      !selectedPlan &&
+      vtpassConfigured &&
+      (requestedProvider === 'vtpass' || planId.startsWith('vt_'))
+    ) {
+      try {
+        const vtCatalog = await fetchVtpassDataCatalog(false, 9000);
+        selectedPlan = vtCatalog.plans.find(
+          (p) => p.planId === planId && p.networkId === networkId,
+        );
+      } catch {
+        // Ignore and check SMEPlug below
+      }
+    }
+
+    if (!selectedPlan && smePlugKey && !planId.startsWith('vt_')) {
       const lookupTimeoutMs = process.env.VERCEL === '1' ? 7000 : 22000;
       try {
         const catalog = await fetchLiveSmePlugCatalog(
-          apiKey,
+          smePlugKey,
           false,
           lookupTimeoutMs,
         );
@@ -3376,7 +3704,7 @@ export async function handleBuyData(
       }
     }
 
-    if (!selectedPlan) {
+    if (!selectedPlan && !planId.startsWith('vt_')) {
       selectedPlan = DEFAULT_SMEPLUG_PLANS.find(
         (p) => p.planId === planId && p.networkId === networkId,
       );
@@ -3389,6 +3717,28 @@ export async function handleBuyData(
       });
       return;
     }
+  }
+
+  const effectiveProvider: 'vtpass' | 'smeplug' =
+    purchaseKind === 'airtime'
+      ? requestedProvider === 'vtpass' && vtpassConfigured
+        ? 'vtpass'
+        : 'smeplug'
+      : selectedPlan?.provider === 'vtpass' || planId.startsWith('vt_')
+        ? 'vtpass'
+        : 'smeplug';
+
+  if (effectiveProvider === 'vtpass' && !vtpassConfigured) {
+    sendJson(res, 500, {
+      error: 'VTpass keys are not configured on the server yet.',
+    });
+    return;
+  }
+  if (effectiveProvider === 'smeplug' && !smePlugKey) {
+    sendJson(res, 500, {
+      error: keyError || 'SMEPLUG_API_KEY is not configured on the server yet.',
+    });
+    return;
   }
 
   const requiredPriceNgn =
@@ -3422,6 +3772,135 @@ export async function handleBuyData(
     }
   }
 
+  if (effectiveProvider === 'vtpass') {
+    const svcConfig = VTPASS_DATA_SERVICES.find((s) => s.networkId === networkId);
+    if (!svcConfig) {
+      sendJson(res, 400, { error: 'Unsupported network for VTpass delivery.' });
+      return;
+    }
+    const vtpassRequestId = generateVtpassRequestId(rawCustomerRef);
+    const vtpassServiceId =
+      purchaseKind === 'airtime'
+        ? svcConfig.airtimeServiceId
+        : selectedPlan!.serviceId || svcConfig.dataServiceId;
+    const vtpassVariationCode =
+      purchaseKind === 'data'
+        ? selectedPlan!.variationCode ||
+          planId.replace(new RegExp(`^vt_${networkId}_`), '')
+        : undefined;
+    const vtpassPayAmount =
+      purchaseKind === 'airtime'
+        ? airtimeAmountNgn
+        : Math.max(10, selectedPlan!.wholesalePriceNgn ?? selectedPlan!.priceNgn);
+
+    try {
+      const vtRes = await fetch('https://vtpass.com/api/pay', {
+        method: 'POST',
+        headers: {
+          'api-key': vtpass.apiKey,
+          'secret-key': vtpass.secretKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          request_id: vtpassRequestId,
+          serviceID: vtpassServiceId,
+          billersCode: phone,
+          ...(vtpassVariationCode ? { variation_code: vtpassVariationCode } : {}),
+          amount: vtpassPayAmount,
+          phone,
+        }),
+        signal: AbortSignal.timeout(22000),
+      });
+
+      const vtPayload = (await vtRes.json().catch(() => ({}))) as {
+        code?: string;
+        response_description?: string;
+        requestId?: string;
+        content?: {
+          transactions?: {
+            status?: string;
+            transactionId?: string;
+            product_name?: string;
+          };
+        };
+      };
+
+      const vtCode = String(vtPayload.code || '').trim();
+      const vtTxStatus = String(
+        vtPayload.content?.transactions?.status || '',
+      ).toLowerCase();
+      const isOk =
+        vtRes.ok && (vtCode === '000' || vtCode === '099');
+
+      if (!isOk) {
+        const errMsg =
+          vtPayload.response_description ||
+          'VTpass could not process this transaction.';
+        sendJson(res, 400, { error: errMsg });
+        return;
+      }
+
+      const providerRef =
+        vtPayload.content?.transactions?.transactionId ||
+        vtPayload.requestId ||
+        vtpassRequestId;
+      const txStatus =
+        vtCode === '099' || vtTxStatus.includes('pending')
+          ? 'processing'
+          : 'success';
+
+      if (purchaseKind === 'airtime') {
+        sendJson(res, 200, {
+          ok: true,
+          kind: 'airtime',
+          provider: 'vtpass',
+          reference: rawCustomerRef,
+          providerReference: providerRef,
+          status: txStatus,
+          providerStatus: vtPayload.content?.transactions?.status || 'delivered',
+          networkId,
+          networkName: svcConfig.networkName,
+          planId: 'airtime',
+          planName: `${svcConfig.networkName} ₦${airtimeAmountNgn.toLocaleString('en-NG')} Airtime`,
+          validity: 'Instant Airtime',
+          phone,
+          amountNgn: airtimeAmountNgn,
+          message: `₦${airtimeAmountNgn.toLocaleString('en-NG')} ${svcConfig.networkName} airtime sent to ${phone}.`,
+          createdAt: new Date().toISOString(),
+        });
+        return;
+      }
+
+      sendJson(res, 200, {
+        ok: true,
+        kind: 'data',
+        provider: 'vtpass',
+        reference: rawCustomerRef,
+        providerReference: providerRef,
+        status: txStatus,
+        providerStatus: vtPayload.content?.transactions?.status || 'delivered',
+        networkId: selectedPlan!.networkId,
+        networkName: selectedPlan!.networkName,
+        planId: selectedPlan!.planId,
+        planName: selectedPlan!.name,
+        validity: selectedPlan!.validity,
+        phone,
+        amountNgn: selectedPlan!.priceNgn,
+        message: `${selectedPlan!.dataSize} (${selectedPlan!.networkName}) sent to ${phone}.`,
+        createdAt: new Date().toISOString(),
+      });
+      return;
+    } catch (err) {
+      sendJson(res, 500, {
+        error:
+          err instanceof Error && err.message.trim()
+            ? err.message.trim()
+            : 'Unable to reach VTpass delivery servers right now.',
+      });
+      return;
+    }
+  }
+
   const normalizedNetworkId = /^\d+$/.test(networkId)
     ? Number(networkId)
     : networkId;
@@ -3451,7 +3930,7 @@ export async function handleBuyData(
     const purchaseRes = await fetch(smePlugUrl, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${apiKey}`,
+        Authorization: `Bearer ${smePlugKey}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(smePlugPayload),
@@ -3496,6 +3975,7 @@ export async function handleBuyData(
       sendJson(res, 200, {
         ok: true,
         kind: 'airtime',
+        provider: 'smeplug',
         reference: rawCustomerRef,
         providerReference: providerRef || rawCustomerRef,
         status: txStatus,
@@ -3519,6 +3999,7 @@ export async function handleBuyData(
     sendJson(res, 200, {
       ok: true,
       kind: 'data',
+      provider: 'smeplug',
       reference: rawCustomerRef,
       providerReference: providerRef || rawCustomerRef,
       status: txStatus,
@@ -3687,14 +4168,23 @@ const BILLS_CATALOG: BillProviderCatalogItem[] = [
 ];
 
 function resolveVtpassKeys(): { apiKey: string; secretKey: string } {
-  const clean = (raw?: string) =>
-    String(raw || '')
+  const clean = (raw: string | undefined, prefix: string) => {
+    let val = String(raw || '')
       .trim()
       .replace(/^['"]+|['"]+$/g, '')
       .trim();
+    if (val.startsWith(prefix)) {
+      val = val
+        .slice(prefix.length)
+        .trim()
+        .replace(/^['"]+|['"]+$/g, '')
+        .trim();
+    }
+    return val;
+  };
   return {
-    apiKey: clean(process.env.VTPASS_API_KEY),
-    secretKey: clean(process.env.VTPASS_SECRET_KEY),
+    apiKey: clean(process.env.VTPASS_API_KEY, 'VTPASS_API_KEY='),
+    secretKey: clean(process.env.VTPASS_SECRET_KEY, 'VTPASS_SECRET_KEY='),
   };
 }
 
@@ -3983,7 +4473,7 @@ export async function handleBills(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        request_id: paymentRef,
+        request_id: generateVtpassRequestId(paymentRef),
         serviceID: provider.providerId,
         billersCode: accountRef,
         variation_code: pkg.code,

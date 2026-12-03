@@ -323,11 +323,15 @@ export interface SmePlugDataPlanItem {
   profitNgn?: number;
   validity: string;
   planToken?: string;
+  provider?: 'smeplug' | 'vtpass';
 }
 
 export interface SmePlugCatalogResponse {
   configured: boolean;
-  source: 'smeplug' | 'fallback';
+  vtpassConfigured?: boolean;
+  smeplugConfigured?: boolean;
+  provider?: 'vtpass' | 'smeplug';
+  source: 'smeplug' | 'vtpass' | 'fallback';
   warning?: string;
   networks: SmePlugNetworkItem[];
   plans: SmePlugDataPlanItem[];
@@ -336,6 +340,7 @@ export interface SmePlugCatalogResponse {
 export interface BuyDataReceiptResponse {
   ok: boolean;
   kind?: 'data' | 'airtime';
+  provider?: 'vtpass' | 'smeplug';
   reference: string;
   providerReference: string;
   status: 'success' | 'processing' | 'failed';
