@@ -135,19 +135,41 @@ export async function runProAiTaskOnServer(params: {
   paymentRef?: string;
 }): Promise<{ result: string; authorizedBy: string }> {
   const headers = await getBearerHeaders();
-  const res = await fetch('/api/pro-ai', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(params),
-  });
-  const payload = (await res.json().catch(() => ({}))) as {
+  let res: Response;
+  try {
+    res = await fetch('/api/pro-ai', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(params),
+      signal: AbortSignal.timeout(35000),
+    });
+  } catch (err) {
+    if (err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError')) {
+      throw new Error('Pro AI timed out. Please try again.');
+    }
+    throw new Error('Unable to reach Pro AI server. Check your internet connection.');
+  }
+
+  const rawText = await res.text().catch(() => '');
+  let payload: {
     ok?: boolean;
     result?: string;
     authorizedBy?: string;
     error?: string;
-  };
+  } = {};
+  if (rawText) {
+    try {
+      payload = JSON.parse(rawText) as typeof payload;
+    } catch {
+      payload = {};
+    }
+  }
+
   if (!res.ok || !payload.ok || !payload.result) {
-    throw new Error(payload.error || 'Pro AI could not complete your request.');
+    throw new Error(
+      (typeof payload.error === 'string' && payload.error.trim()) ||
+        `Pro AI could not complete your request (HTTP ${res.status}).`,
+    );
   }
   return {
     result: payload.result,

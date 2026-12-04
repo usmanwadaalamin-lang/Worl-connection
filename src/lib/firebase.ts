@@ -1,13 +1,15 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import {
+  disableNetwork,
   doc,
+  enableNetwork,
   getDocFromServer,
   getFirestore,
   initializeFirestore,
   memoryLocalCache,
   persistentLocalCache,
-  persistentMultipleTabManager,
+  persistentSingleTabManager,
 } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -19,7 +21,8 @@ function createFirestoreDb() {
     typeof window !== 'undefined'
       ? {
           experimentalForceLongPolling: true,
-          experimentalLongPollingOptions: { timeoutSeconds: 20 },
+          experimentalLongPollingOptions: { timeoutSeconds: 15 },
+          useFetchStreams: false,
           ignoreUndefinedProperties: true,
         }
       : { ignoreUndefinedProperties: true };
@@ -30,7 +33,7 @@ function createFirestoreDb() {
       {
         ...networkSettings,
         localCache: persistentLocalCache({
-          tabManager: persistentMultipleTabManager(),
+          tabManager: persistentSingleTabManager({ forceOwnership: true }),
         }),
       },
       firebaseConfig.firestoreDatabaseId,
@@ -54,6 +57,53 @@ function createFirestoreDb() {
 export const db = createFirestoreDb();
 export const auth = getAuth(app);
 export const storage = getStorage(app);
+
+if (typeof window !== 'undefined') {
+  let hiddenAtMs = 0;
+  let cyclingNetwork = false;
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    void disableNetwork(db).catch(() => {});
+  }
+
+  window.addEventListener('offline', () => {
+    void disableNetwork(db).catch(() => {});
+  });
+
+  window.addEventListener('online', () => {
+    void enableNetwork(db).catch(() => {});
+  });
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAtMs = Date.now();
+        return;
+      }
+      if (
+        document.visibilityState === 'visible' &&
+        hiddenAtMs > 0 &&
+        Date.now() - hiddenAtMs >= 6000 &&
+        !cyclingNetwork &&
+        (typeof navigator === 'undefined' || navigator.onLine !== false)
+      ) {
+        hiddenAtMs = 0;
+        cyclingNetwork = true;
+        void disableNetwork(db)
+          .catch(() => {})
+          .finally(() => {
+            window.setTimeout(() => {
+              void enableNetwork(db)
+                .catch(() => {})
+                .finally(() => {
+                  cyclingNetwork = false;
+                });
+            }, 120);
+          });
+      }
+    });
+  }
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -136,12 +186,25 @@ async function waitForBootSettle(): Promise<void> {
         })
       : Promise.resolve();
 
+  const waitVisible =
+    typeof document !== 'undefined' && document.visibilityState === 'hidden'
+      ? new Promise<void>((resolve) => {
+          const onVis = () => {
+            if (document.visibilityState === 'visible') {
+              document.removeEventListener('visibilitychange', onVis);
+              resolve();
+            }
+          };
+          document.addEventListener('visibilitychange', onVis);
+        })
+      : Promise.resolve();
+
   const waitAuth = Promise.race([
     auth.authStateReady().catch(() => undefined),
     new Promise<void>((resolve) => window.setTimeout(resolve, 2500)),
   ]);
 
-  await Promise.all([waitLoad, waitAuth]);
+  await Promise.all([waitLoad, waitVisible, waitAuth]);
 }
 
 async function verifyFirestoreEndpointReachable(): Promise<
@@ -206,12 +269,11 @@ async function testConnection() {
       return;
     }
     if (endpointStatus === 'reachable') {
-      // Config is valid and Firestore REST is reachable; retry WebChannel once after a short settle.
-      await new Promise((resolve) => window.setTimeout(resolve, 2000));
+      await new Promise((resolve) => window.setTimeout(resolve, 1500));
       try {
         await getDocFromServer(doc(db, 'test', 'connection'));
       } catch {
-        // Ignore transient WebChannel delay on weak mobile connections; SDK auto-reconnects.
+        // Ignore transient delay on weak mobile connections; SDK auto-reconnects.
       }
       return;
     }

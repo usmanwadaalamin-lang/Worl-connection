@@ -4762,7 +4762,7 @@ async function verifyServicePaymentInFirestore(params: {
   )}/documents/${collectionName}/${encodeURIComponent(params.paymentRef)}`;
 
   let fsRes: Response | null = null;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
     fsRes = await fetch(docUrl, {
       method: 'GET',
       headers: {
@@ -4771,8 +4771,8 @@ async function verifyServicePaymentInFirestore(params: {
       },
       signal: AbortSignal.timeout(8000),
     });
-    if (fsRes.status !== 404 || attempt === 1) break;
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    if (fsRes.status !== 404 || attempt === 2) break;
+    await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
   }
 
   if (!fsRes || !fsRes.ok) {
@@ -5161,8 +5161,8 @@ export async function handleProAi(
     sendJson(res, 400, { error: 'Select a valid Pro AI service tool.' });
     return;
   }
-  if (!prompt || prompt.length < 5) {
-    sendJson(res, 400, { error: 'Please provide details for the AI tool to process.' });
+  if (!prompt || prompt.length < 2) {
+    sendJson(res, 400, { error: 'Please enter at least 2 characters for Pro AI to process.' });
     return;
   }
 
@@ -5185,7 +5185,7 @@ export async function handleProAi(
   if (!authorizedBy) {
     if (!PAYSTACK_REF_RE.test(paymentRef)) {
       sendJson(res, 400, {
-        error: `Please pay ₦${requiredPrice} from your wallet or activate a 30-day Pro AI Pass first.`,
+        error: `Please pay ₦${requiredPrice} from your wallet or Paystack, or activate a 30-day Pro AI Pass first.`,
       });
       return;
     }
@@ -5214,7 +5214,10 @@ export async function handleProAi(
 
   const ai = createAiClient();
   if (!ai) {
-    sendJson(res, 500, { error: 'GEMINI_API_KEY is not configured on the server.' });
+    sendJson(res, 500, {
+      error:
+        'GEMINI_API_KEY is not configured on the server. Add GEMINI_API_KEY in Settings > Secrets or Vercel Environment Variables and redeploy.',
+    });
     return;
   }
 
@@ -5225,23 +5228,58 @@ export async function handleProAi(
     exam_tutor: 'You are an expert WAEC, NECO, and JAMB tutor. Break down the student question step-by-step with clear formulas, examples, common exam pitfalls, and a quick 2-question practice check at the end.',
   };
 
+  const systemInstruction = `${systemPrompts[task]} Preferred UI language: ${
+    language === 'ha' ? 'Hausa (include clear English terms where standard)' : 'English'
+  }. Never mention Gemini or underlying model names.`;
+
+  const candidateModels = [
+    'gemini-2.5-flash',
+    'gemini-4-hydrogen',
+    'gemini-3.1-flash-lite',
+  ] as const;
+
   try {
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: [
-        {
-          role: 'user',
-          parts: [
+    let response;
+    let lastErr: unknown;
+
+    for (let attempt = 0; attempt < candidateModels.length; attempt += 1) {
+      const currentModel = candidateModels[attempt];
+      const attemptTimeoutMs = currentModel === 'gemini-4-hydrogen' ? 10000 : 15000;
+      try {
+        response = await ai.models.generateContent({
+          model: currentModel,
+          contents: [
             {
-              text: `${systemPrompts[task]}\nPreferred UI language: ${language === 'ha' ? 'Hausa (include clear English terms where standard)' : 'English'}.\n\nUser request:\n${prompt}`,
+              role: 'user',
+              parts: [{ text: prompt }],
             },
           ],
-        },
-      ],
-      config: {
-        thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
-      },
-    });
+          config:
+            currentModel === 'gemini-4-hydrogen'
+              ? {
+                  systemInstruction,
+                  abortSignal: AbortSignal.timeout(attemptTimeoutMs),
+                  thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+                }
+              : {
+                  systemInstruction,
+                  abortSignal: AbortSignal.timeout(attemptTimeoutMs),
+                },
+        });
+        break;
+      } catch (err: unknown) {
+        lastErr = err;
+        if (attempt < candidateModels.length - 1 && shouldRetryCandidate(err)) {
+          await new Promise((r) => setTimeout(r, 250));
+          continue;
+        }
+        throw err;
+      }
+    }
+
+    if (!response) {
+      throw lastErr ?? new Error('Unable to reach AI service.');
+    }
 
     const resultText = (response.text || '').trim();
     if (!resultText) {
@@ -5261,12 +5299,11 @@ export async function handleProAi(
       result: resultText,
     });
   } catch (err) {
-    const info = getUpstreamErrorInfo(err);
-    sendJson(res, info.status, {
-      error: isAuthOrKeyError(info.rawMessage)
-        ? 'AI service key could not be verified on the server.'
-        : info.rawMessage,
-    });
+    const { status, error } = formatFriendlyAiError(
+      err,
+      'Ba a iya samun amsa daga Pro AI a halin yanzu ba. Sake gwadawa.',
+    );
+    sendJson(res, status, { error });
   }
 }
 

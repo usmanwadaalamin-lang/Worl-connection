@@ -127,6 +127,36 @@ async function applyAtomicServicePayment(params: {
   return txId;
 }
 
+export async function recordPaystackServicePayment(params: {
+  userId: string;
+  serviceType: 'bills' | 'pro_ai' | 'escrow' | 'verified' | 'course';
+  targetId: string;
+  amountNgn: number;
+  paystackReference: string;
+}): Promise<string> {
+  const payRef = cleanId(
+    params.paystackReference,
+    `WC_${params.serviceType.toUpperCase()}`,
+  );
+  const servicePayRef = doc(db, 'servicePayments', payRef);
+  const safeAmount = Math.max(100, Math.round(params.amountNgn));
+  try {
+    await setDoc(servicePayRef, {
+      reference: payRef,
+      userId: params.userId,
+      serviceType: params.serviceType,
+      targetId: cleanId(params.targetId, params.serviceType),
+      amountNgn: safeAmount,
+      currency: 'NGN',
+      status: 'success',
+      createdAt: serverTimestamp(),
+    });
+    return payRef;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `servicePayments/${payRef}`);
+  }
+}
+
 // ============================================================================
 // 1. BILLS & UTILITIES
 // ============================================================================
