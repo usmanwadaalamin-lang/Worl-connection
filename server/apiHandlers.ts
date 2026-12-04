@@ -2348,7 +2348,7 @@ export interface SmePlugDataPlanItem {
 const DATA_PROFIT_PER_GB_NGN = 100;
 
 function computeDataProfitNgn(planLabel: string): number {
-  const match = planLabel.match(/([\d,]+(?:\.\d+)?)\s*(TB|GB|MB)\b/i);
+  const match = planLabel.match(/([\d,]+(?:\.\d+)?)\s*(TB|GB|MB)/i);
   if (!match) {
     return 50;
   }
@@ -3540,7 +3540,13 @@ async function fetchBilalsadasubDataCatalog(
       for (const row of payload.data) {
         const net = fromBilalsadasubNetworkName(row?.network);
         const rawPlanId = String(row?.plan_id ?? '').trim();
-        const planNameRaw = String(row?.plan_name || '').trim();
+        const planNameRaw = String(row?.plan_name || '')
+          .replace(
+            /(\d+(?:\.\d+)?)\s*(tb|gb|mb)(?:\s*(?:tb|gb|mb))+/gi,
+            (_m, qty: string, unit: string) => `${qty}${unit.toUpperCase()}`,
+          )
+          .replace(/\s+/g, ' ')
+          .trim();
         const planTypeRaw = String(row?.plan_type || 'Data').trim();
         const planDayRaw = String(row?.plan_day || '30 Days').trim();
         const amountNum = Math.ceil(Number(row?.amount ?? 0));

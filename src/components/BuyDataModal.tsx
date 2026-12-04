@@ -245,7 +245,7 @@ export function BuyDataModal({
     if (selectedPlanType === 'ALL') return networkPlans;
     if (selectedPlanType === '1GB+') {
       return networkPlans.filter((p) =>
-        /\b\d+(?:\.\d+)?\s*(GB|TB)\b/i.test(`${p.dataSize} ${p.name}`),
+        /\b\d+(?:\.\d+)?\s*(?:GB|TB)/i.test(`${p.dataSize} ${p.name}`),
       );
     }
     return networkPlans.filter((p) => p.planType === selectedPlanType);
@@ -1229,29 +1229,57 @@ export function BuyDataModal({
                                   : 'bg-white dark:bg-slate-800/60 border-slate-200 dark:border-slate-700/80 hover:border-slate-300 dark:hover:border-slate-600'
                               }`}
                             >
-                              <div className="min-w-0">
-                                <p className="font-display font-bold text-xs sm:text-sm text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug">
-                                  {plan.dataSize}
-                                </p>
-                                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                                  {plan.planType} • {plan.validity}
+                                <div className="min-w-0">
+                                  <p className="font-display font-bold text-xs sm:text-sm text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug">
+                                    {plan.dataSize}
+                                  </p>
+                                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                    {plan.planType} • {plan.validity}
+                                  </p>
                                   {isAdmin &&
-                                  typeof plan.wholesalePriceNgn === 'number' &&
-                                  typeof plan.profitNgn === 'number'
-                                    ? ` • +${formatNaira(plan.profitNgn)} profit`
-                                    : ''}
-                                </p>
-                              </div>
-                              <span className="font-display font-bold text-sm text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">
-                                {formatNaira(plan.priceNgn)}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
+                                    typeof plan.wholesalePriceNgn === 'number' &&
+                                    typeof plan.profitNgn === 'number' && (
+                                      <p className="mt-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                                        Cost {formatNaira(plan.wholesalePriceNgn)} + {formatNaira(plan.profitNgn)} profit
+                                      </p>
+                                    )}
+                                </div>
+                                <span className="font-display font-bold text-sm text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">
+                                  {formatNaira(plan.priceNgn)}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {isAdmin &&
+                        selectedPlan &&
+                        typeof selectedPlan.wholesalePriceNgn === 'number' &&
+                        typeof selectedPlan.profitNgn === 'number' && (
+                          <div className="mt-2 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800/70 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-emerald-900 dark:text-emerald-200">
+                            <span>
+                              Wholesale:{' '}
+                              <strong className="tabular-nums">
+                                {formatNaira(selectedPlan.wholesalePriceNgn)}
+                              </strong>
+                            </span>
+                            <span>
+                              Profit:{' '}
+                              <strong className="tabular-nums text-emerald-700 dark:text-emerald-400">
+                                +{formatNaira(selectedPlan.profitNgn)}
+                              </strong>
+                            </span>
+                            <span>
+                              Sell:{' '}
+                              <strong className="tabular-nums">
+                                {formatNaira(selectedPlan.priceNgn)}
+                              </strong>
+                            </span>
+                          </div>
+                        )}
+                    </div>
+                  )}
 
                 {/* Admin Merchant Balance Toggle */}
                 {isAdmin && (
