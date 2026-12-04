@@ -2345,14 +2345,14 @@ export interface SmePlugDataPlanItem {
   variationCode?: string;
 }
 
-const DATA_PROFIT_PER_GB_NGN = 150;
+const DATA_PROFIT_PER_GB_NGN = 100;
 
 function computeDataProfitNgn(planLabel: string): number {
-  const match = planLabel.match(/(\d+(?:\.\d+)?)\s*(TB|GB|MB)\b/i);
+  const match = planLabel.match(/([\d,]+(?:\.\d+)?)\s*(TB|GB|MB)\b/i);
   if (!match) {
     return 50;
   }
-  const qty = Number(match[1]);
+  const qty = Number(match[1].replace(/,/g, ''));
   const unit = match[2].toUpperCase();
   if (!Number.isFinite(qty) || qty <= 0) return 50;
 
@@ -2365,7 +2365,7 @@ function computeDataProfitNgn(planLabel: string): number {
     gbEquivalent = qty / 1000;
   }
 
-  return Math.max(15, Math.round(gbEquivalent * DATA_PROFIT_PER_GB_NGN));
+  return Math.max(10, Math.round(gbEquivalent * DATA_PROFIT_PER_GB_NGN));
 }
 
 function applyRetailMarkup(
@@ -2662,6 +2662,14 @@ async function verifyWalletDebitInFirestore(params: {
   }
 }
 
+function sanitizeGatewayBranding(raw: string): string {
+  return raw
+    .replace(/bilal\s*sada\s*sub(?:\.com)?/gi, 'World Connection')
+    .replace(/bilal\s*sub/gi, 'World Connection')
+    .replace(/sme\s*plug(?:\.ng)?/gi, 'World Connection')
+    .replace(/vt\s*pass(?:\.com)?/gi, 'World Connection');
+}
+
 function resolveSmePlugApiKey(): { apiKey: string; error?: string } {
   let apiKey = (process.env.SMEPLUG_API_KEY || '')
     .trim()
@@ -2677,8 +2685,7 @@ function resolveSmePlugApiKey(): { apiKey: string; error?: string } {
   if (!apiKey) {
     return {
       apiKey: '',
-      error:
-        'SMEPLUG_API_KEY is not configured on the server yet. Add SMEPLUG_API_KEY to your server environment variables.',
+      error: 'World Connection Plus data route is not configured on the server yet.',
     };
   }
   return { apiKey };
@@ -2999,8 +3006,8 @@ async function fetchLiveSmePlugCatalog(
         const errDetail =
           (typeof plansPayload.message === 'string' && plansPayload.message.trim()) ||
           (typeof plansPayload.msg === 'string' && plansPayload.msg.trim()) ||
-          `SMEPlug returned HTTP ${plansRes.status} while loading data plans.`;
-        throw new Error(errDetail);
+          `World Connection returned HTTP ${plansRes.status} while loading data plans.`;
+        throw new Error(sanitizeGatewayBranding(errDetail));
       }
 
       let networks =
@@ -3027,8 +3034,8 @@ async function fetchLiveSmePlugCatalog(
             : Object.keys(plansPayload).slice(0, 6).join(', ');
         throw new Error(
           shapeHint
-            ? `No active data plans were returned by SMEPlug (keys: ${shapeHint}).`
-            : 'No active data plans were returned by SMEPlug.',
+            ? `No active World Connection data plans were returned (keys: ${shapeHint}).`
+            : 'No active World Connection data plans were returned.',
         );
       }
 
@@ -3085,21 +3092,6 @@ function generateVtpassRequestId(seed = ''): string {
   return `${prefix}${cleanSeed}${rand}`;
 }
 
-function applyVtpassRetailMarkup(
-  plan: Omit<SmePlugDataPlanItem, 'priceNgn'> & { priceNgn: number },
-): SmePlugDataPlanItem {
-  const wholesalePriceNgn = Math.ceil(plan.priceNgn);
-  const profitNgn = Math.min(
-    150,
-    Math.max(15, Math.round(wholesalePriceNgn * 0.03)),
-  );
-  return {
-    ...plan,
-    wholesalePriceNgn,
-    profitNgn,
-    priceNgn: wholesalePriceNgn + profitNgn,
-  };
-}
 
 function extractVtpassPlanType(name: string): string {
   const lower = name.toLowerCase();
@@ -3208,8 +3200,8 @@ async function fetchVtpassDataCatalog(
           | undefined;
         throw new Error(
           firstErr?.reason instanceof Error && firstErr.reason.message
-            ? firstErr.reason.message
-            : 'Unable to reach VTpass catalog endpoints.',
+            ? sanitizeGatewayBranding(firstErr.reason.message)
+            : 'Unable to reach World Connection catalog endpoints.',
         );
       }
 
@@ -3241,7 +3233,7 @@ async function fetchVtpassDataCatalog(
           const planType = extractVtpassPlanType(cleanName);
 
           plans.push(
-            applyVtpassRetailMarkup({
+            applyRetailMarkup({
               planId,
               networkId: svc.networkId,
               networkName: svc.networkName,
@@ -3259,7 +3251,7 @@ async function fetchVtpassDataCatalog(
       }
 
       if (plans.length === 0) {
-        throw new Error('No active VTpass data bundles returned.');
+        throw new Error('No active World Connection data bundles returned.');
       }
 
       plans.sort((a, b) => a.priceNgn - b.priceNgn);
@@ -3457,7 +3449,12 @@ function fromBilalsadasubNetworkName(rawNetwork: unknown): {
   if (upper === 'GLO' || upper === '3') {
     return { appNetworkId: '4', networkName: 'Glo', bilalNetworkId: 3 };
   }
-  if (upper === '9MOBILE' || upper === 'ETISALAT' || upper === '4') {
+  if (
+    upper === '9MOBILE' ||
+    upper === 'ETISALAT' ||
+    upper === 'T2' ||
+    upper === '4'
+  ) {
     return { appNetworkId: '3', networkName: '9mobile', bilalNetworkId: 4 };
   }
   return null;
@@ -3465,8 +3462,8 @@ function fromBilalsadasubNetworkName(rawNetwork: unknown): {
 
 function toBilalsadasubPhone(phone: string): string {
   const digits = phone.replace(/\D/g, '');
-  if (digits.startsWith('0') && digits.length === 11) {
-    return `234${digits.slice(1)}`;
+  if (digits.startsWith('234') && digits.length === 13) {
+    return `0${digits.slice(3)}`;
   }
   return digits;
 }
@@ -3531,7 +3528,9 @@ async function fetchBilalsadasubDataCatalog(
 
       if (!res.ok || payload.status === 'fail' || !Array.isArray(payload.data)) {
         throw new Error(
-          payload.message || `BilalSadaSub catalog returned HTTP ${res.status}.`,
+          sanitizeGatewayBranding(
+            payload.message || `World Connection catalog returned HTTP ${res.status}.`,
+          ),
         );
       }
 
@@ -3570,7 +3569,7 @@ async function fetchBilalsadasubDataCatalog(
           .slice(0, 95);
 
         plans.push(
-          applyVtpassRetailMarkup({
+          applyRetailMarkup({
             planId,
             networkId: net.appNetworkId,
             networkName: net.networkName,
@@ -3587,7 +3586,7 @@ async function fetchBilalsadasubDataCatalog(
       }
 
       if (plans.length === 0) {
-        throw new Error('No active BilalSadaSub data plans returned.');
+        throw new Error('No active World Connection data plans returned.');
       }
 
       plans.sort((a, b) => a.priceNgn - b.priceNgn);
@@ -3697,8 +3696,8 @@ export async function handleDataPlans(
         source: 'fallback',
         warning:
           err instanceof Error && err.message.trim()
-            ? `Could not fetch live BilalSadaSub catalog (${err.message.trim()}). Tap Refresh Plans or switch gateway.`
-            : 'Could not reach BilalSadaSub plans endpoint right now. Tap Refresh Plans or switch gateway.',
+            ? `Could not fetch live World Connection Fast plans (${sanitizeGatewayBranding(err.message.trim())}). Tap Refresh Plans or switch route.`
+            : 'Could not reach World Connection Fast plans right now. Tap Refresh Plans or switch route.',
         networks: DEFAULT_SMEPLUG_NETWORKS,
         plans: [],
       });
@@ -3735,8 +3734,8 @@ export async function handleDataPlans(
         source: 'fallback',
         warning:
           err instanceof Error && err.message.trim()
-            ? `Could not fetch live VTpass catalog (${err.message.trim()}). Tap Refresh Plans or switch gateway.`
-            : 'Could not reach VTpass plans endpoint right now. Tap Refresh Plans or switch gateway.',
+            ? `Could not fetch live World Connection Direct plans (${sanitizeGatewayBranding(err.message.trim())}). Tap Refresh Plans or switch route.`
+            : 'Could not reach World Connection Direct plans right now. Tap Refresh Plans or switch route.',
         networks: DEFAULT_SMEPLUG_NETWORKS,
         plans: [],
       });
@@ -3795,8 +3794,8 @@ export async function handleDataPlans(
       source: 'fallback',
       warning:
         err instanceof Error && err.message.trim()
-          ? `Could not fetch live SMEPlug catalog: ${err.message.trim()}`
-          : 'Could not reach SMEPlug plans endpoint; showing standard plans.',
+          ? `Could not fetch live World Connection Plus plans: ${sanitizeGatewayBranding(err.message.trim())}`
+          : 'Could not reach World Connection Plus plans; showing standard plans.',
       networks: DEFAULT_SMEPLUG_NETWORKS,
       plans: attachSmePlugPlanTokens(taggedFallback, signingKey || smePlugKey),
     });
@@ -3833,7 +3832,7 @@ export async function handleBuyData(
     sendJson(res, 500, {
       error:
         keyError ||
-        'No data provider API keys (BilalSadaSub, VTpass, or SMEPlug) are configured on the server yet.',
+        'World Connection data gateways are not configured on the server yet.',
     });
     return;
   }
@@ -4091,19 +4090,19 @@ export async function handleBuyData(
 
   if (effectiveProvider === 'bilalsadasub' && !bilalsadasubConfigured) {
     sendJson(res, 500, {
-      error: 'BILALSADASUB_API_KEY is not configured on the server yet.',
+      error: 'World Connection Fast route is not configured on the server yet.',
     });
     return;
   }
   if (effectiveProvider === 'vtpass' && !vtpassConfigured) {
     sendJson(res, 500, {
-      error: 'VTpass keys are not configured on the server yet.',
+      error: 'World Connection Direct route is not configured on the server yet.',
     });
     return;
   }
   if (effectiveProvider === 'smeplug' && !smePlugKey) {
     sendJson(res, 500, {
-      error: keyError || 'SMEPLUG_API_KEY is not configured on the server yet.',
+      error: keyError || 'World Connection Plus route is not configured on the server yet.',
     });
     return;
   }
@@ -4158,7 +4157,7 @@ export async function handleBuyData(
         : 0;
 
     if (purchaseKind === 'data' && (!Number.isFinite(bilalDataPlanId) || bilalDataPlanId <= 0)) {
-      sendJson(res, 400, { error: 'Invalid BilalSadaSub plan ID selected.' });
+      sendJson(res, 400, { error: 'Invalid World Connection data plan ID selected.' });
       return;
     }
 
@@ -4169,14 +4168,14 @@ export async function handleBuyData(
             phone: bilalPhone,
             plan_type: 'VTU',
             amount: airtimeAmountNgn,
-            bypass: false,
+            bypass: true,
             'request-id': rawCustomerRef,
           }
         : {
             network: bilalNetworkId,
             phone: bilalPhone,
             data_plan: bilalDataPlanId,
-            bypass: false,
+            bypass: true,
             'request-id': rawCustomerRef,
           };
 
@@ -4193,24 +4192,64 @@ export async function handleBuyData(
         signal: AbortSignal.timeout(22000),
       });
 
-      const bsPayload = (await bsRes.json().catch(() => ({}))) as {
-        status?: string;
+      const rawText = await bsRes.text().catch(() => '');
+      let bsPayload: {
+        status?: string | boolean;
         message?: string;
+        msg?: string;
+        error?: string;
+        detail?: string;
         'request-id'?: string;
         network?: string;
         dataplan?: string;
         amount?: string | number;
         newbal?: string | number;
-      };
+      } = {};
+      if (rawText.trim()) {
+        try {
+          bsPayload = JSON.parse(rawText) as typeof bsPayload;
+        } catch {
+          bsPayload = {};
+        }
+      }
 
-      const bsStatus = String(bsPayload.status || '').trim().toLowerCase();
-      const isOk = bsRes.ok && (bsStatus === 'success' || bsStatus === 'pending');
+      const bsStatus = String(bsPayload.status ?? '').trim().toLowerCase();
+      const isOk =
+        bsRes.ok &&
+        (bsStatus === 'success' ||
+          bsStatus === 'successful' ||
+          bsStatus === 'true' ||
+          bsStatus === 'pending');
 
       if (!isOk) {
-        const errMsg =
+        const rawUpstreamErr =
           (typeof bsPayload.message === 'string' && bsPayload.message.trim()) ||
-          'BilalSadaSub could not process this transaction.';
-        sendJson(res, 400, { error: errMsg });
+          (typeof bsPayload.msg === 'string' && bsPayload.msg.trim()) ||
+          (typeof bsPayload.error === 'string' && bsPayload.error.trim()) ||
+          (typeof bsPayload.detail === 'string' && bsPayload.detail.trim()) ||
+          (!rawText.trim().startsWith('<') && rawText.trim().slice(0, 180)) ||
+          `Gateway returned HTTP ${bsRes.status}.`;
+
+        console.error('[FastRoute] Purchase failed:', {
+          httpStatus: bsRes.status,
+          kind: purchaseKind,
+          network: bilalNetworkId,
+          plan: bilalDataPlanId,
+          detail: rawUpstreamErr,
+        });
+
+        let clientErrMsg = sanitizeGatewayBranding(rawUpstreamErr);
+        if (/insufficient|balance/i.test(rawUpstreamErr)) {
+          clientErrMsg = isVerifiedAdmin
+            ? `Merchant balance on your Fast route dashboard is too low (${sanitizeGatewayBranding(rawUpstreamErr)}). Fund your merchant dashboard wallet and try again.`
+            : 'Data delivery service is temporarily busy. Please try again shortly.';
+        } else if (bsRes.status === 401 || bsRes.status === 403) {
+          clientErrMsg = isVerifiedAdmin
+            ? `Fast route API authentication failed (HTTP ${bsRes.status}: ${sanitizeGatewayBranding(rawUpstreamErr)}). Check your API token in server settings.`
+            : 'Data delivery service is temporarily unavailable. Please try again shortly.';
+        }
+
+        sendJson(res, 400, { error: clientErrMsg });
         return;
       }
 
@@ -4236,9 +4275,10 @@ export async function handleBuyData(
           validity: 'Instant Airtime',
           phone,
           amountNgn: airtimeAmountNgn,
-          message:
+          message: sanitizeGatewayBranding(
             (typeof bsPayload.message === 'string' && bsPayload.message.trim()) ||
-            `₦${airtimeAmountNgn.toLocaleString('en-NG')} ${resolvedNetworkName} airtime sent to ${phone}.`,
+              `₦${airtimeAmountNgn.toLocaleString('en-NG')} ${resolvedNetworkName} airtime sent to ${phone}.`,
+          ),
           createdAt: new Date().toISOString(),
         });
         return;
@@ -4259,9 +4299,10 @@ export async function handleBuyData(
         validity: selectedPlan!.validity,
         phone,
         amountNgn: selectedPlan!.priceNgn,
-        message:
+        message: sanitizeGatewayBranding(
           (typeof bsPayload.message === 'string' && bsPayload.message.trim()) ||
-          `${selectedPlan!.dataSize} (${selectedPlan!.networkName}) sent to ${phone}.`,
+            `${selectedPlan!.dataSize} (${selectedPlan!.networkName}) sent to ${phone}.`,
+        ),
         createdAt: new Date().toISOString(),
       });
       return;
@@ -4269,8 +4310,8 @@ export async function handleBuyData(
       sendJson(res, 500, {
         error:
           err instanceof Error && err.message.trim()
-            ? err.message.trim()
-            : 'Unable to reach BilalSadaSub servers right now.',
+            ? sanitizeGatewayBranding(err.message.trim())
+            : 'Unable to reach World Connection data servers right now.',
       });
       return;
     }
@@ -4279,7 +4320,7 @@ export async function handleBuyData(
   if (effectiveProvider === 'vtpass') {
     const svcConfig = VTPASS_DATA_SERVICES.find((s) => s.networkId === networkId);
     if (!svcConfig) {
-      sendJson(res, 400, { error: 'Unsupported network for VTpass delivery.' });
+      sendJson(res, 400, { error: 'Unsupported network selected.' });
       return;
     }
     const vtpassRequestId = generateVtpassRequestId(rawCustomerRef);
@@ -4337,9 +4378,10 @@ export async function handleBuyData(
         vtRes.ok && (vtCode === '000' || vtCode === '099');
 
       if (!isOk) {
-        const errMsg =
+        const errMsg = sanitizeGatewayBranding(
           vtPayload.response_description ||
-          'VTpass could not process this transaction.';
+            'World Connection could not process this transaction.',
+        );
         sendJson(res, 400, { error: errMsg });
         return;
       }
@@ -4398,8 +4440,8 @@ export async function handleBuyData(
       sendJson(res, 500, {
         error:
           err instanceof Error && err.message.trim()
-            ? err.message.trim()
-            : 'Unable to reach VTpass delivery servers right now.',
+            ? sanitizeGatewayBranding(err.message.trim())
+            : 'Unable to reach World Connection delivery servers right now.',
       });
       return;
     }
@@ -4452,12 +4494,13 @@ export async function handleBuyData(
     };
 
     if (!purchaseRes.ok || purchasePayload.status !== true) {
-      const upstreamMsg =
+      const upstreamMsg = sanitizeGatewayBranding(
         (typeof purchasePayload.data?.msg === 'string' &&
           purchasePayload.data.msg.trim()) ||
-        (typeof purchasePayload.message === 'string' &&
-          purchasePayload.message.trim()) ||
-        `SMEPlug could not process this ${purchaseKind === 'airtime' ? 'airtime' : 'data'} purchase.`;
+          (typeof purchasePayload.message === 'string' &&
+            purchasePayload.message.trim()) ||
+          `World Connection could not process this ${purchaseKind === 'airtime' ? 'airtime' : 'data'} purchase.`,
+      );
       sendJson(res, 400, { error: upstreamMsg });
       return;
     }
@@ -4491,10 +4534,11 @@ export async function handleBuyData(
         validity: 'Instant Airtime',
         phone,
         amountNgn: airtimeAmountNgn,
-        message:
+        message: sanitizeGatewayBranding(
           purchasePayload.data?.msg ||
-          purchasePayload.message ||
-          `₦${airtimeAmountNgn.toLocaleString('en-NG')} ${resolvedNetworkName} airtime sent to ${phone}.`,
+            purchasePayload.message ||
+            `₦${airtimeAmountNgn.toLocaleString('en-NG')} ${resolvedNetworkName} airtime sent to ${phone}.`,
+        ),
         createdAt: new Date().toISOString(),
       });
       return;
@@ -4515,18 +4559,19 @@ export async function handleBuyData(
       validity: selectedPlan!.validity,
       phone,
       amountNgn: selectedPlan!.priceNgn,
-      message:
+      message: sanitizeGatewayBranding(
         purchasePayload.data?.msg ||
-        purchasePayload.message ||
-        `${selectedPlan!.dataSize} ${selectedPlan!.networkName} data sent to ${phone}.`,
+          purchasePayload.message ||
+          `${selectedPlan!.dataSize} ${selectedPlan!.networkName} data sent to ${phone}.`,
+      ),
       createdAt: new Date().toISOString(),
     });
   } catch (err) {
     sendJson(res, 500, {
       error:
         err instanceof Error && err.message.trim()
-          ? err.message.trim()
-          : `Unable to reach SMEPlug ${purchaseKind === 'airtime' ? 'airtime' : 'data'} servers right now.`,
+          ? sanitizeGatewayBranding(err.message.trim())
+          : `Unable to reach World Connection ${purchaseKind === 'airtime' ? 'airtime' : 'data'} servers right now.`,
     });
   }
 }
@@ -4859,7 +4904,7 @@ export async function handleBills(
         verified: false,
         vtpassConfigured: false,
         accountRef,
-        message: 'Automatic verification requires VTpass keys; order will be verified by Admin.',
+        message: 'Automatic verification is unavailable right now; order will be verified by Admin.',
       });
       return;
     }
@@ -4902,7 +4947,7 @@ export async function handleBills(
         address: typeof vData.content.Address === 'string' ? vData.content.Address.trim() : '',
       });
     } catch {
-      sendJson(res, 500, { error: 'Unable to reach VTpass verification service right now.' });
+      sendJson(res, 500, { error: 'Unable to reach World Connection verification service right now.' });
     }
     return;
   }
@@ -5008,9 +5053,10 @@ export async function handleBills(
 
     if (!vtRes.ok || (vtPayload.code && vtPayload.code !== '000')) {
       sendJson(res, 400, {
-        error:
+        error: sanitizeGatewayBranding(
           vtPayload.response_description ||
-          'VTpass could not complete this bill order.',
+            'World Connection could not complete this bill order.',
+        ),
       });
       return;
     }
@@ -5023,12 +5069,14 @@ export async function handleBills(
       mode: 'vtpass',
       status: deliveredCode ? 'delivered' : 'pending',
       vtpassConfigured: true,
-      tokenOrPin: deliveredCode || 'CONFIRMED-VTPASS',
+      tokenOrPin: deliveredCode || 'CONFIRMED-WC',
       totalNgn,
-      message: vtPayload.response_description || 'Bill payment delivered!',
+      message: sanitizeGatewayBranding(
+        vtPayload.response_description || 'Bill payment delivered!',
+      ),
     });
   } catch {
-    sendJson(res, 500, { error: 'Unable to reach VTpass payment endpoint right now.' });
+    sendJson(res, 500, { error: 'Unable to reach World Connection payment endpoint right now.' });
   }
 }
 
