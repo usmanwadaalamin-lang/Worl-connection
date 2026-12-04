@@ -3,6 +3,7 @@ import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import {
   collection,
   doc,
+  getDoc,
   onSnapshot,
   query,
   Timestamp,
@@ -80,6 +81,7 @@ import {
 import { getTranslations, Language } from './lib/i18n';
 import { usePWAInstall } from './lib/usePWAInstall';
 import { useWebNotifications } from './lib/useWebNotifications';
+import { syncAppIconBadge } from './lib/notifications';
 import { useBackHandler } from './lib/backNavigation';
 import { Avatar } from './components/Avatar';
 import { AuthPage } from './components/AuthPage';
@@ -346,6 +348,13 @@ export default function App() {
             channelId: invite.id,
             userId: uid,
           });
+          if (!result.isVip && !result.isOwner) {
+            setFollowedChannelIds((prev) => {
+              const next = new Set(prev);
+              next.add(invite.id);
+              return next;
+            });
+          }
           setActiveConversation({ kind: 'channel', channelId: invite.id });
           setMobileThreadOpen(true);
           setTab('chat');
@@ -431,6 +440,7 @@ export default function App() {
       return;
     }
     const uid = authUser.uid;
+    void authUser.getIdToken().catch(() => {});
     dmAlertBaselineRef.current = null;
     groupAlertBaselineRef.current = null;
     channelAlertBaselineRef.current = null;
@@ -464,40 +474,6 @@ export default function App() {
       },
       (error) => {
         handleFirestoreError(error, OperationType.LIST, 'users');
-      },
-    );
-
-    const unsubFollowing = onSnapshot(
-      query(collection(db, 'follows'), where('followerId', '==', uid)),
-      (snap) => {
-        const nextSet = new Set<string>();
-        for (const d of snap.docs) {
-          const targetId = d.data().targetId;
-          if (typeof targetId === 'string') nextSet.add(targetId);
-        }
-        setSentFollowIds(nextSet);
-        setFollowingCounts((prev) => {
-          const next = new Map(prev);
-          next.set(uid, nextSet.size);
-          return next;
-        });
-      },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'follows');
-      },
-    );
-
-    const unsubFollowers = onSnapshot(
-      query(collection(db, 'follows'), where('targetId', '==', uid)),
-      (snap) => {
-        setFollowerCounts((prev) => {
-          const next = new Map(prev);
-          next.set(uid, snap.size);
-          return next;
-        });
-      },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'follows');
       },
     );
 
@@ -778,77 +754,6 @@ export default function App() {
       },
     );
 
-    const sponsoredQuery = isOwnerAdmin
-      ? collection(db, 'sponsored_posts')
-      : query(
-          collection(db, 'sponsored_posts'),
-          where('status', '==', 'active'),
-        );
-
-    const unsubSponsored = onSnapshot(
-      sponsoredQuery,
-      (snap) => {
-        const list: SponsoredPost[] = snap.docs.map((d) => {
-          const data = d.data();
-          const { label, ms } = formatFirestoreTime(data.createdAt);
-          return {
-            id: d.id,
-            authorId: String(data.authorId ?? ''),
-            businessName: String(data.businessName ?? ''),
-            headline: String(data.headline ?? ''),
-            text: String(data.text ?? ''),
-            ctaLabel: String(data.ctaLabel ?? 'Duba Yanzu'),
-            actionUrl: String(data.actionUrl ?? ''),
-            status: data.status === 'paused' ? 'paused' : 'active',
-            createdAt: label,
-            createdAtMs: ms,
-          };
-        });
-        list.sort((a, b) => b.createdAtMs - a.createdAtMs);
-        setSponsoredPosts(list);
-      },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'sponsored_posts');
-      },
-    );
-
-    const unsubCreatorEarnings = onSnapshot(
-      doc(db, 'creatorEarnings', uid),
-      (snap) => {
-        if (!snap.exists()) {
-          setCreatorEarnings(null);
-          return;
-        }
-        const data = snap.data();
-        const { label, ms } = formatFirestoreTime(data.updatedAt);
-        setCreatorEarnings({
-          creatorId: uid,
-          totalGrossNgn: Number(data.totalGrossNgn ?? 0),
-          platformFeeNgn: Number(data.platformFeeNgn ?? 0),
-          totalEarnedNgn: Number(data.totalEarnedNgn ?? 0),
-          pendingPayoutNgn: Number(data.pendingPayoutNgn ?? 0),
-          autoSettledNgn: Number(data.autoSettledNgn ?? 0),
-          totalRequestedNgn: Number(data.totalRequestedNgn ?? 0),
-          paidMembersCount: Number(data.paidMembersCount ?? 0),
-          bankCode: typeof data.bankCode === 'string' ? data.bankCode : '',
-          bankName: typeof data.bankName === 'string' ? data.bankName : '',
-          accountNumber:
-            typeof data.accountNumber === 'string' ? data.accountNumber : '',
-          accountName:
-            typeof data.accountName === 'string' ? data.accountName : '',
-          paystackSubaccountCode:
-            typeof data.paystackSubaccountCode === 'string'
-              ? data.paystackSubaccountCode
-              : '',
-          updatedAt: label,
-          updatedAtMs: ms,
-        });
-      },
-      (error) => {
-        handleFirestoreError(error, OperationType.GET, `creatorEarnings/${uid}`);
-      },
-    );
-
     const mapPayoutDoc = (
       id: string,
       data: Record<string, unknown>,
@@ -885,50 +790,182 @@ export default function App() {
       };
     };
 
-    const unsubPayoutRequests = onSnapshot(
-      query(collection(db, 'payoutRequests'), where('creatorId', '==', uid)),
-      (snap) => {
-        const list: PayoutRequestItem[] = snap.docs.map((d) =>
-          mapPayoutDoc(d.id, d.data(), uid),
+    const sponsoredQuery = isOwnerAdmin
+      ? collection(db, 'sponsored_posts')
+      : query(
+          collection(db, 'sponsored_posts'),
+          where('status', '==', 'active'),
         );
-        list.sort((a, b) => b.createdAtMs - a.createdAtMs);
-        setPayoutRequests(list);
-      },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'payoutRequests');
-      },
-    );
 
-    let unsubAdminPayouts: (() => void) | null = null;
-    if (isOwnerAdmin) {
-      unsubAdminPayouts = onSnapshot(
-        collection(db, 'payoutRequests'),
+    let secondaryActive = true;
+    let secondaryUnsubs: Array<() => void> = [];
+
+    const secondaryTimer = window.setTimeout(() => {
+      if (!secondaryActive) return;
+
+      const unsubFollowing = onSnapshot(
+        query(collection(db, 'follows'), where('followerId', '==', uid)),
+        (snap) => {
+          const nextSet = new Set<string>();
+          for (const d of snap.docs) {
+            const targetId = d.data().targetId;
+            if (typeof targetId === 'string') nextSet.add(targetId);
+          }
+          setSentFollowIds(nextSet);
+          setFollowingCounts((prev) => {
+            const next = new Map(prev);
+            next.set(uid, nextSet.size);
+            return next;
+          });
+        },
+        (error) => {
+          handleFirestoreError(error, OperationType.LIST, 'follows');
+        },
+      );
+
+      const unsubFollowers = onSnapshot(
+        query(collection(db, 'follows'), where('targetId', '==', uid)),
+        (snap) => {
+          setFollowerCounts((prev) => {
+            const next = new Map(prev);
+            next.set(uid, snap.size);
+            return next;
+          });
+        },
+        (error) => {
+          handleFirestoreError(error, OperationType.LIST, 'follows');
+        },
+      );
+
+      const unsubSponsored = onSnapshot(
+        sponsoredQuery,
+        (snap) => {
+          const list: SponsoredPost[] = snap.docs.map((d) => {
+            const data = d.data();
+            const { label, ms } = formatFirestoreTime(data.createdAt);
+            return {
+              id: d.id,
+              authorId: String(data.authorId ?? ''),
+              businessName: String(data.businessName ?? ''),
+              headline: String(data.headline ?? ''),
+              text: String(data.text ?? ''),
+              ctaLabel: String(data.ctaLabel ?? 'Duba Yanzu'),
+              actionUrl: String(data.actionUrl ?? ''),
+              status: data.status === 'paused' ? 'paused' : 'active',
+              createdAt: label,
+              createdAtMs: ms,
+            };
+          });
+          list.sort((a, b) => b.createdAtMs - a.createdAtMs);
+          setSponsoredPosts(list);
+        },
+        (error) => {
+          handleFirestoreError(error, OperationType.LIST, 'sponsored_posts');
+        },
+      );
+
+      const unsubCreatorEarnings = onSnapshot(
+        doc(db, 'creatorEarnings', uid),
+        (snap) => {
+          if (!snap.exists()) {
+            setCreatorEarnings(null);
+            return;
+          }
+          const data = snap.data();
+          const { label, ms } = formatFirestoreTime(data.updatedAt);
+          setCreatorEarnings({
+            creatorId: uid,
+            totalGrossNgn: Number(data.totalGrossNgn ?? 0),
+            platformFeeNgn: Number(data.platformFeeNgn ?? 0),
+            totalEarnedNgn: Number(data.totalEarnedNgn ?? 0),
+            pendingPayoutNgn: Number(data.pendingPayoutNgn ?? 0),
+            autoSettledNgn: Number(data.autoSettledNgn ?? 0),
+            totalRequestedNgn: Number(data.totalRequestedNgn ?? 0),
+            paidMembersCount: Number(data.paidMembersCount ?? 0),
+            bankCode: typeof data.bankCode === 'string' ? data.bankCode : '',
+            bankName: typeof data.bankName === 'string' ? data.bankName : '',
+            accountNumber:
+              typeof data.accountNumber === 'string' ? data.accountNumber : '',
+            accountName:
+              typeof data.accountName === 'string' ? data.accountName : '',
+            paystackSubaccountCode:
+              typeof data.paystackSubaccountCode === 'string'
+                ? data.paystackSubaccountCode
+                : '',
+            updatedAt: label,
+            updatedAtMs: ms,
+          });
+        },
+        (error) => {
+          handleFirestoreError(
+            error,
+            OperationType.GET,
+            `creatorEarnings/${uid}`,
+          );
+        },
+      );
+
+      const unsubPayoutRequests = onSnapshot(
+        query(collection(db, 'payoutRequests'), where('creatorId', '==', uid)),
         (snap) => {
           const list: PayoutRequestItem[] = snap.docs.map((d) =>
-            mapPayoutDoc(d.id, d.data(), ''),
+            mapPayoutDoc(d.id, d.data(), uid),
           );
           list.sort((a, b) => b.createdAtMs - a.createdAtMs);
-          setAdminPayoutRequests(list);
+          setPayoutRequests(list);
         },
         (error) => {
           handleFirestoreError(error, OperationType.LIST, 'payoutRequests');
         },
       );
-    } else {
-      setAdminPayoutRequests([]);
-    }
 
-    const unsubDataWallet = subscribeUserDataWallet(uid, setDataWallet);
-    const unsubDataTransactions = subscribeUserDataTransactions(
-      uid,
-      setDataTransactions,
-    );
-    const unsubVerifiedBadges = subscribeActiveVerifiedBadges(setVerifiedBadges);
+      let unsubAdminPayouts: (() => void) | null = null;
+      if (isOwnerAdmin) {
+        unsubAdminPayouts = onSnapshot(
+          collection(db, 'payoutRequests'),
+          (snap) => {
+            const list: PayoutRequestItem[] = snap.docs.map((d) =>
+              mapPayoutDoc(d.id, d.data(), ''),
+            );
+            list.sort((a, b) => b.createdAtMs - a.createdAtMs);
+            setAdminPayoutRequests(list);
+          },
+          (error) => {
+            handleFirestoreError(error, OperationType.LIST, 'payoutRequests');
+          },
+        );
+      } else {
+        setAdminPayoutRequests([]);
+      }
+
+      const unsubDataWallet = subscribeUserDataWallet(uid, setDataWallet);
+      const unsubDataTransactions = subscribeUserDataTransactions(
+        uid,
+        setDataTransactions,
+      );
+      const unsubVerifiedBadges =
+        subscribeActiveVerifiedBadges(setVerifiedBadges);
+
+      secondaryUnsubs = [
+        unsubFollowing,
+        unsubFollowers,
+        unsubSponsored,
+        unsubCreatorEarnings,
+        unsubPayoutRequests,
+        unsubDataWallet,
+        unsubDataTransactions,
+        unsubVerifiedBadges,
+      ];
+      if (unsubAdminPayouts) {
+        secondaryUnsubs.push(unsubAdminPayouts);
+      }
+    }, 500);
 
     return () => {
+      secondaryActive = false;
+      window.clearTimeout(secondaryTimer);
+      for (const unsub of secondaryUnsubs) unsub();
       unsubUsers();
-      unsubFollowing();
-      unsubFollowers();
       unsubPosts();
       unsubNotifications();
       unsubChatsA();
@@ -936,13 +973,6 @@ export default function App() {
       unsubGroups();
       unsubChannels();
       unsubReadStates();
-      unsubSponsored();
-      unsubCreatorEarnings();
-      unsubPayoutRequests();
-      if (unsubAdminPayouts) unsubAdminPayouts();
-      unsubDataWallet();
-      unsubDataTransactions();
-      unsubVerifiedBadges();
     };
   }, [authUser, isEmailVerified, isOwnerAdmin]);
 
@@ -1001,38 +1031,92 @@ export default function App() {
     }
     const uid = authUser.uid;
     const ids = channelIdsKey.split(',').filter(Boolean);
-    const unsubs: Array<() => void> = [];
+    let cancelled = false;
 
-    for (const channelId of ids) {
-      const followerRef = doc(db, 'channels', channelId, 'followers', uid);
-      const unsub = onSnapshot(
-        followerRef,
-        (snap) => {
-          setFollowedChannelIds((prev) => {
-            const next = new Set(prev);
-            if (snap.exists()) {
-              next.add(channelId);
-            } else {
-              next.delete(channelId);
+    const loadFollowStates = async () => {
+      const nextFollowed = new Set<string>();
+      const chunkSize = 6;
+      for (let i = 0; i < ids.length; i += chunkSize) {
+        if (cancelled) return;
+        const batchIds = ids.slice(i, i + chunkSize);
+        const results = await Promise.allSettled(
+          batchIds.map(async (channelId) => {
+            const followerRef = doc(db, 'channels', channelId, 'followers', uid);
+            const snap = await getDoc(followerRef);
+            return { channelId, exists: snap.exists() };
+          }),
+        );
+        for (let idx = 0; idx < results.length; idx++) {
+          const res = results[idx];
+          if (res.status === 'fulfilled') {
+            if (res.value.exists) {
+              nextFollowed.add(res.value.channelId);
             }
-            return next;
-          });
-        },
-        (error) => {
-          handleFirestoreError(
-            error,
-            OperationType.GET,
-            `channels/${channelId}/followers/${uid}`,
-          );
-        },
-      );
-      unsubs.push(unsub);
-    }
+          } else {
+            const reason = res.reason;
+            const msg = reason instanceof Error ? reason.message : String(reason);
+            if (
+              !msg.includes('offline') &&
+              !msg.includes('unavailable') &&
+              !msg.includes('Failed to get document because the client is offline')
+            ) {
+              handleFirestoreError(
+                reason,
+                OperationType.GET,
+                `channels/${batchIds[idx]}/followers/${uid}`,
+              );
+            }
+          }
+        }
+      }
+      if (!cancelled) {
+        setFollowedChannelIds(nextFollowed);
+      }
+    };
+
+    void loadFollowStates();
 
     return () => {
-      for (const unsub of unsubs) unsub();
+      cancelled = true;
     };
   }, [authUser, isEmailVerified, channelIdsKey]);
+
+  const activeChannelIdForFollowSync =
+    activeConversation.kind === 'channel' ? activeConversation.channelId : null;
+
+  useEffect(() => {
+    if (!authUser || !isEmailVerified || !activeChannelIdForFollowSync) {
+      return;
+    }
+    const uid = authUser.uid;
+    const channelId = activeChannelIdForFollowSync;
+    const followerRef = doc(db, 'channels', channelId, 'followers', uid);
+    const unsub = onSnapshot(
+      followerRef,
+      (snap) => {
+        setFollowedChannelIds((prev) => {
+          const hasIt = prev.has(channelId);
+          if (snap.exists() === hasIt) return prev;
+          const next = new Set(prev);
+          if (snap.exists()) {
+            next.add(channelId);
+          } else {
+            next.delete(channelId);
+          }
+          return next;
+        });
+      },
+      (error) => {
+        handleFirestoreError(
+          error,
+          OperationType.GET,
+          `channels/${channelId}/followers/${uid}`,
+        );
+      },
+    );
+
+    return () => unsub();
+  }, [authUser, isEmailVerified, activeChannelIdForFollowSync]);
 
   const users: UserProfile[] = useMemo(() => {
     const ONLINE_TTL_MS = 3 * 60 * 1000;
@@ -1475,6 +1559,29 @@ export default function App() {
     setLegalPage(null);
   };
 
+  const unreadCount = notifications.filter((n) => !n.read).length;
+  const unreadDmCount = dmThreads.reduce((sum, th) => sum + th.unreadCount, 0);
+  const unreadGroupCount = groups.reduce((sum, grp) => {
+    if (grp.lastSenderId === currentUser.id) return sum;
+    const readSeq = readSeqByRoom.get(`group_${grp.id}`) ?? 0;
+    return sum + Math.max(0, grp.messageSeq - readSeq);
+  }, 0);
+  const unreadChannelCount = channels.reduce((sum, ch) => {
+    if (ch.creatorId === currentUser.id || !followedChannelIds.has(ch.id)) {
+      return sum;
+    }
+    const readSeq = readSeqByRoom.get(`channel_${ch.id}`) ?? 0;
+    return sum + Math.max(0, ch.messageSeq - readSeq);
+  }, 0);
+  const unreadChatsCount = unreadDmCount + unreadGroupCount + unreadChannelCount;
+  const totalAppUnread = unreadChatsCount + unreadCount;
+
+  useEffect(() => {
+    const activeUnread =
+      authReady && authUser && isEmailVerified ? totalAppUnread : 0;
+    syncAppIconBadge(activeUnread);
+  }, [authReady, authUser, isEmailVerified, totalAppUnread]);
+
   if (legalPage) {
     return (
       <LegalPage
@@ -1529,21 +1636,6 @@ export default function App() {
     );
   }
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
-  const unreadDmCount = dmThreads.reduce((sum, th) => sum + th.unreadCount, 0);
-  const unreadGroupCount = groups.reduce((sum, grp) => {
-    if (grp.lastSenderId === currentUser.id) return sum;
-    const readSeq = readSeqByRoom.get(`group_${grp.id}`) ?? 0;
-    return sum + Math.max(0, grp.messageSeq - readSeq);
-  }, 0);
-  const unreadChannelCount = channels.reduce((sum, ch) => {
-    if (ch.creatorId === currentUser.id || !followedChannelIds.has(ch.id)) {
-      return sum;
-    }
-    const readSeq = readSeqByRoom.get(`channel_${ch.id}`) ?? 0;
-    return sum + Math.max(0, ch.messageSeq - readSeq);
-  }, 0);
-  const unreadChatsCount = unreadDmCount + unreadGroupCount + unreadChannelCount;
   const userPosts = posts.filter((p) => p.authorId === currentUser.id);
   const paidChannelsCount = channels.filter(
     (c) => c.creatorId === currentUser.id && c.isVip,
@@ -1662,6 +1754,15 @@ export default function App() {
       channelId,
       userId: currentUser.id,
       currentlyFollowing,
+    });
+    setFollowedChannelIds((prev) => {
+      const next = new Set(prev);
+      if (currentlyFollowing) {
+        next.delete(channelId);
+      } else {
+        next.add(channelId);
+      }
+      return next;
     });
     if (!currentlyFollowing) {
       const ch = channels.find((item) => item.id === channelId);

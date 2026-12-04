@@ -16,13 +16,45 @@ import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 
+function hasValidFirebaseConfigShape(): boolean {
+  const projectId = String(firebaseConfig.projectId || '').trim();
+  const apiKey = String(firebaseConfig.apiKey || '').trim();
+  const dbId = String(firebaseConfig.firestoreDatabaseId || '').trim();
+  if (!projectId || !apiKey || !dbId) return false;
+  if (projectId === 'remixed-project-id' || apiKey.includes('YOUR_')) {
+    return false;
+  }
+  return true;
+}
+
+if (typeof window !== 'undefined' && hasValidFirebaseConfigShape()) {
+  const g = globalThis as typeof globalThis & {
+    __wcFirestoreLogFilterInstalled?: boolean;
+  };
+  if (!g.__wcFirestoreLogFilterInstalled) {
+    g.__wcFirestoreLogFilterInstalled = true;
+    const originalConsoleError = console.error.bind(console);
+    console.error = (...args: unknown[]) => {
+      const combined = args
+        .map((item) => (typeof item === 'string' ? item : ''))
+        .join(' ');
+      if (
+        combined.includes('@firebase/firestore') &&
+        combined.includes('Could not reach Cloud Firestore backend.')
+      ) {
+        console.warn(...args);
+        return;
+      }
+      originalConsoleError(...args);
+    };
+  }
+}
+
 function createFirestoreDb() {
   const networkSettings =
     typeof window !== 'undefined'
       ? {
-          experimentalForceLongPolling: true,
-          experimentalLongPollingOptions: { timeoutSeconds: 15 },
-          useFetchStreams: false,
+          experimentalAutoDetectLongPolling: true,
           ignoreUndefinedProperties: true,
         }
       : { ignoreUndefinedProperties: true };
@@ -155,17 +187,6 @@ export function handleFirestoreError(
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
-}
-
-function hasValidFirebaseConfigShape(): boolean {
-  const projectId = String(firebaseConfig.projectId || '').trim();
-  const apiKey = String(firebaseConfig.apiKey || '').trim();
-  const dbId = String(firebaseConfig.firestoreDatabaseId || '').trim();
-  if (!projectId || !apiKey || !dbId) return false;
-  if (projectId === 'remixed-project-id' || apiKey.includes('YOUR_')) {
-    return false;
-  }
-  return true;
 }
 
 async function waitForBootSettle(): Promise<void> {

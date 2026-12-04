@@ -152,3 +152,46 @@ export async function showDeviceNotification(
     return false;
   }
 }
+
+const DEFAULT_APP_TITLE =
+  'World Connection – Real-Time Chat, Groups & Updates';
+
+type BadgingNavigator = Navigator & {
+  setAppBadge?: (contents?: number) => Promise<void>;
+  clearAppBadge?: () => Promise<void>;
+};
+
+export function syncAppIconBadge(totalUnread: number): void {
+  if (typeof window === 'undefined') return;
+  const cleanCount = Number.isFinite(totalUnread)
+    ? Math.max(0, Math.floor(totalUnread))
+    : 0;
+
+  if (typeof document !== 'undefined') {
+    document.title =
+      cleanCount > 0
+        ? `(${cleanCount > 99 ? '99+' : cleanCount}) ${DEFAULT_APP_TITLE}`
+        : DEFAULT_APP_TITLE;
+  }
+
+  const nav = navigator as BadgingNavigator;
+  if (cleanCount > 0) {
+    if (typeof nav.setAppBadge === 'function') {
+      void nav.setAppBadge(cleanCount).catch(() => {});
+    }
+  } else if (typeof nav.clearAppBadge === 'function') {
+    void nav.clearAppBadge().catch(() => {});
+  }
+
+  if ('serviceWorker' in navigator) {
+    try {
+      navigator.serviceWorker.controller?.postMessage({
+        type: 'SYNC_APP_BADGE',
+        count: cleanCount,
+      });
+    } catch {
+      // Ignore postMessage failures
+    }
+  }
+}
+

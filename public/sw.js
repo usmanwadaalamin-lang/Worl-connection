@@ -1,5 +1,5 @@
-const CACHE_NAME = 'world-connection-shell-v20';
-const RUNTIME_CACHE_NAME = 'world-connection-runtime-v20';
+const CACHE_NAME = 'world-connection-shell-v22';
+const RUNTIME_CACHE_NAME = 'world-connection-runtime-v22';
 const FONT_CACHE_NAME = 'world-connection-fonts-v1';
 
 const STATIC_SHELL_ASSETS = [
@@ -296,6 +296,31 @@ self.addEventListener('fetch', (event) => {
   }
 });
 
+let currentSwBadgeCount = 0;
+
+async function applySwAppBadge(count) {
+  const cleanCount = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
+  currentSwBadgeCount = cleanCount;
+  try {
+    const nav = self.navigator;
+    if (!nav) return;
+    if (cleanCount > 0 && typeof nav.setAppBadge === 'function') {
+      await nav.setAppBadge(cleanCount);
+    } else if (cleanCount === 0 && typeof nav.clearAppBadge === 'function') {
+      await nav.clearAppBadge();
+    }
+  } catch {
+    // Badging API unavailable in this context
+  }
+}
+
+self.addEventListener('message', (event) => {
+  const data = event.data;
+  if (data && data.type === 'SYNC_APP_BADGE') {
+    event.waitUntil(applySwAppBadge(Number(data.count ?? 0)));
+  }
+});
+
 self.addEventListener('push', (event) => {
   if (!event.data) return;
   let payload = {};
@@ -310,17 +335,26 @@ self.addEventListener('push', (event) => {
     payload.data && typeof payload.data.chatTarget === 'string'
       ? payload.data.chatTarget
       : '';
+  const payloadBadge =
+    typeof payload.badgeCount === 'number'
+      ? payload.badgeCount
+      : payload.data && typeof payload.data.badgeCount === 'number'
+        ? payload.data.badgeCount
+        : currentSwBadgeCount + 1;
 
   event.waitUntil(
-    self.registration.showNotification(title, {
-      body,
-      icon: '/pwa-192x192.png',
-      badge: '/pwa-192x192.png',
-      vibrate: [160, 80, 160],
-      tag: payload.tag || 'world-connection-msg',
-      renotify: true,
-      data: { chatTarget },
-    }),
+    Promise.all([
+      self.registration.showNotification(title, {
+        body,
+        icon: '/pwa-192x192.png',
+        badge: '/pwa-192x192.png',
+        vibrate: [160, 80, 160],
+        tag: payload.tag || 'world-connection-msg',
+        renotify: true,
+        data: { chatTarget },
+      }),
+      applySwAppBadge(payloadBadge),
+    ]),
   );
 });
 
