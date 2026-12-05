@@ -415,14 +415,28 @@ export function ChatView({
       ? channels.find((c) => c.id === activeConversation.channelId) ?? null
       : null;
 
+  const activeDmPeerId =
+    activeConversation.kind === 'dm' && activePeer ? activePeer.id : null;
+  const activeGroupId =
+    activeConversation.kind === 'group' && activeGroup ? activeGroup.id : null;
+  const activeChannelId =
+    activeConversation.kind === 'channel' && activeChannel
+      ? activeChannel.id
+      : null;
+  const activeChannelIsVip = Boolean(activeChannel?.isVip);
+  const activeChannelCreatorId = activeChannel?.creatorId ?? null;
+  const activeChannelPriceNgn = activeChannel?.priceNgn;
+  const activeChannelBillingCycle = activeChannel?.vipBillingCycle;
+  const activeChannelVipPriceLabel = activeChannel?.vipPriceLabel;
+
   // Listen to 1-on-1 Private Chat messages
   useEffect(() => {
-    if (activeConversation.kind !== 'dm' || !activePeer) {
+    if (!activeDmPeerId) {
       setDmMessages([]);
       return;
     }
 
-    const sorted = [currentUserId, activePeer.id].sort();
+    const sorted = [currentUserId, activeDmPeerId].sort();
     const threadId = `${sorted[0]}_${sorted[1]}`;
     const path = `chats/${threadId}/messages`;
 
@@ -539,16 +553,16 @@ export function ChatView({
       unsubSent();
       unsubReceived();
     };
-  }, [activeConversation, activePeer, currentUserId]);
+  }, [activeDmPeerId, currentUserId]);
 
   // Listen to Group Messages
   useEffect(() => {
-    if (activeConversation.kind !== 'group' || !activeGroup) {
+    if (!activeGroupId) {
       setGroupMessages([]);
       return;
     }
 
-    const groupId = activeGroup.id;
+    const groupId = activeGroupId;
     const path = `groups/${groupId}/messages`;
 
     const unsub = onSnapshot(
@@ -625,16 +639,16 @@ export function ChatView({
     );
 
     return () => unsub();
-  }, [activeConversation, activeGroup, currentUserId]);
+  }, [activeGroupId, currentUserId]);
 
   // Listen to Group Read Receipts for sender checkmarks
   useEffect(() => {
-    if (activeConversation.kind !== 'group' || !activeGroup) {
+    if (!activeGroupId) {
       setGroupReadReceipts(new Map());
       return;
     }
 
-    const groupId = activeGroup.id;
+    const groupId = activeGroupId;
     const path = `groups/${groupId}/readReceipts`;
     const unsub = onSnapshot(
       query(
@@ -659,7 +673,7 @@ export function ChatView({
     );
 
     return () => unsub();
-  }, [activeConversation, activeGroup, currentUserId]);
+  }, [activeGroupId, currentUserId]);
 
   // Listen to live VIP membership record & expiration for current user
   useEffect(() => {
@@ -672,10 +686,9 @@ export function ChatView({
     setReceiptRef('');
     setReceiptNote('');
     if (
-      activeConversation.kind !== 'channel' ||
-      !activeChannel ||
-      !activeChannel.isVip ||
-      activeChannel.creatorId === currentUserId
+      !activeChannelId ||
+      !activeChannelIsVip ||
+      activeChannelCreatorId === currentUserId
     ) {
       setVipDocState({
         loaded: false,
@@ -689,9 +702,9 @@ export function ChatView({
 
     setReceiptAmount(
       formatNgnChannelPriceLabel(
-        activeChannel.priceNgn,
-        activeChannel.vipBillingCycle,
-        activeChannel.vipPriceLabel,
+        activeChannelPriceNgn,
+        activeChannelBillingCycle,
+        activeChannelVipPriceLabel,
       ),
     );
     setVipNowMs(Date.now());
@@ -705,7 +718,7 @@ export function ChatView({
     const memberRef = doc(
       db,
       'channels',
-      activeChannel.id,
+      activeChannelId,
       'vipMembers',
       currentUserId,
     );
@@ -743,13 +756,21 @@ export function ChatView({
         handleFirestoreError(
           error,
           OperationType.GET,
-          `channels/${activeChannel.id}/vipMembers/${currentUserId}`,
+          `channels/${activeChannelId}/vipMembers/${currentUserId}`,
         );
       },
     );
 
     return () => unsub();
-  }, [activeConversation, activeChannel, currentUserId]);
+  }, [
+    activeChannelId,
+    activeChannelIsVip,
+    activeChannelCreatorId,
+    activeChannelPriceNgn,
+    activeChannelBillingCycle,
+    activeChannelVipPriceLabel,
+    currentUserId,
+  ]);
 
   // Automatic 30-day expiration timer so open screens lock immediately on expiry
   useEffect(() => {
@@ -772,16 +793,15 @@ export function ChatView({
   // Listen to subscriber's own VIP receipts on active VIP channel
   useEffect(() => {
     if (
-      activeConversation.kind !== 'channel' ||
-      !activeChannel ||
-      !activeChannel.isVip ||
-      activeChannel.creatorId === currentUserId
+      !activeChannelId ||
+      !activeChannelIsVip ||
+      activeChannelCreatorId === currentUserId
     ) {
       setMyVipReceipts([]);
       return;
     }
 
-    const channelId = activeChannel.id;
+    const channelId = activeChannelId;
     const unsub = onSnapshot(
       query(
         collection(db, 'channels', channelId, 'vipReceipts'),
@@ -839,21 +859,27 @@ export function ChatView({
     );
 
     return () => unsub();
-  }, [activeConversation, activeChannel, currentUserId, currentUserName, currentUser.handle]);
+  }, [
+    activeChannelId,
+    activeChannelIsVip,
+    activeChannelCreatorId,
+    currentUserId,
+    currentUserName,
+    currentUser.handle,
+  ]);
 
   // Creator: listen for pending receipts badge & auto-prune expired VIP subscribers
   useEffect(() => {
     if (
-      activeConversation.kind !== 'channel' ||
-      !activeChannel ||
-      !activeChannel.isVip ||
-      activeChannel.creatorId !== currentUserId
+      !activeChannelId ||
+      !activeChannelIsVip ||
+      activeChannelCreatorId !== currentUserId
     ) {
       setCreatorPendingReceiptsCount(0);
       return;
     }
 
-    const channelId = activeChannel.id;
+    const channelId = activeChannelId;
     void pruneExpiredChannelVipMembers({
       channelId,
       creatorId: currentUserId,
@@ -889,7 +915,7 @@ export function ChatView({
     );
 
     return () => unsub();
-  }, [activeConversation, activeChannel, currentUserId]);
+  }, [activeChannelId, activeChannelIsVip, activeChannelCreatorId, currentUserId]);
 
   const isOneTimeChannel = activeChannel?.vipBillingCycle === 'once';
 
@@ -1479,18 +1505,14 @@ export function ChatView({
 
   // Listen to Channel Broadcast Posts
   useEffect(() => {
-    if (
-      activeConversation.kind !== 'channel' ||
-      !activeChannel ||
-      !canReadActiveChannel
-    ) {
+    if (!activeChannelId || !canReadActiveChannel) {
       setChannelPosts([]);
       return;
     }
 
-    const channelId = activeChannel.id;
+    const channelId = activeChannelId;
     const path = `channels/${channelId}/posts`;
-    const postsQuery = activeChannel.isVip
+    const postsQuery = activeChannelIsVip
       ? query(
           collection(db, 'channels', channelId, 'posts'),
           where('channelId', '==', channelId),
@@ -1574,7 +1596,7 @@ export function ChatView({
     );
 
     return () => unsub();
-  }, [activeConversation, activeChannel, canReadActiveChannel, currentUserId]);
+  }, [activeChannelId, activeChannelIsVip, canReadActiveChannel, currentUserId]);
 
   // Automatically mark visible DM thread as read
   const activePeerUnreadCount = activePeer

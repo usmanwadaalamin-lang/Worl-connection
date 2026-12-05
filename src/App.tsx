@@ -161,6 +161,9 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [isEmailVerified, setIsEmailVerified] = useState(false);
+  const authUid = authUser?.uid ?? null;
+  const authUserRef = useRef<User | null>(null);
+  authUserRef.current = authUser;
 
   const [tab, setTab] = useState<TabId>('chat');
   const [updatesSubTab, setUpdatesSubTab] = useState<'community' | 'youtube'>('community');
@@ -300,12 +303,14 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!authUser || !isEmailVerified) return;
+    if (!authReady || !authUid || !isEmailVerified) return;
     let active = true;
     let retryTimer: number | null = null;
 
     const attemptEnsure = () => {
-      ensureUserProfile(authUser)
+      const current = authUserRef.current ?? auth.currentUser;
+      if (!current) return;
+      ensureUserProfile(current)
         .then((ok) => {
           if (!active) return;
           if (!ok) {
@@ -328,14 +333,14 @@ export default function App() {
       if (retryTimer !== null) window.clearTimeout(retryTimer);
       window.removeEventListener('online', handleOnline);
     };
-  }, [authUser, isEmailVerified]);
+  }, [authReady, authUid, isEmailVerified]);
 
   useEffect(() => {
-    if (!authUser || !isEmailVerified || !pendingInvite) return;
+    if (!authReady || !authUid || !isEmailVerified || !pendingInvite) return;
     if (processingInviteRef.current) return;
     processingInviteRef.current = true;
     const invite = pendingInvite;
-    const uid = authUser.uid;
+    const uid = authUid;
     setToast(t.joiningViaLinkToast);
 
     const runInvite = async () => {
@@ -384,18 +389,19 @@ export default function App() {
     };
 
     void runInvite();
-  }, [authUser, isEmailVerified, pendingInvite, t]);
+  }, [authReady, authUid, isEmailVerified, pendingInvite, t]);
 
   useEffect(() => {
-    if (!authUser || !isEmailVerified || !pendingFriendInviteId) return;
+    if (!authReady || !authUid || !isEmailVerified || !pendingFriendInviteId) return;
     if (processingFriendInviteRef.current) return;
     processingFriendInviteRef.current = true;
     const targetUserId = pendingFriendInviteId;
-    const uid = authUser.uid;
+    const uid = authUid;
+    const current = authUserRef.current ?? auth.currentUser;
     const myName =
-      authUser.displayName ||
-      authUser.email?.split('@')[0] ||
-      authUser.phoneNumber ||
+      current?.displayName ||
+      current?.email?.split('@')[0] ||
+      current?.phoneNumber ||
       'Member';
 
     const runFriendInvite = async () => {
@@ -422,7 +428,7 @@ export default function App() {
     };
 
     void runFriendInvite();
-  }, [authUser, isEmailVerified, pendingFriendInviteId, t]);
+  }, [authReady, authUid, isEmailVerified, pendingFriendInviteId, t]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setPresenceNowMs(Date.now()), 30000);
@@ -430,8 +436,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!authUser || !isEmailVerified) return;
-    const uid = authUser.uid;
+    if (!authReady || !authUid || !isEmailVerified) return;
+    const uid = authUid;
     let lastBeatMs = 0;
 
     const sendHeartbeat = (online: boolean, force = false) => {
@@ -468,10 +474,10 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onPageHide);
     };
-  }, [authUser, isEmailVerified]);
+  }, [authReady, authUid, isEmailVerified]);
 
   useEffect(() => {
-    if (!authUser || !isEmailVerified) {
+    if (!authReady || !authUid || !isEmailVerified) {
       dmAlertBaselineRef.current = null;
       groupAlertBaselineRef.current = null;
       channelAlertBaselineRef.current = null;
@@ -487,8 +493,8 @@ export default function App() {
       setDataTransactions([]);
       return;
     }
-    const uid = authUser.uid;
-    void authUser.getIdToken().catch(() => {});
+    const uid = authUid;
+    void (authUserRef.current ?? auth.currentUser)?.getIdToken().catch(() => {});
     dmAlertBaselineRef.current = null;
     groupAlertBaselineRef.current = null;
     channelAlertBaselineRef.current = null;
@@ -1094,14 +1100,14 @@ export default function App() {
       unsubChannels();
       unsubReadStates();
     };
-  }, [authUser, isEmailVerified, isOwnerAdmin]);
+  }, [authReady, authUid, isEmailVerified, isOwnerAdmin]);
 
   useEffect(() => {
-    if (!authUser || !isEmailVerified) {
+    if (!authReady || !authUid || !isEmailVerified) {
       setIncomingCall(null);
       return;
     }
-    const uid = authUser.uid;
+    const uid = authUid;
     const unsubCalls = onSnapshot(
       query(collection(db, 'calls'), where('calleeId', '==', uid)),
       (snap) => {
@@ -1133,7 +1139,7 @@ export default function App() {
     );
 
     return () => unsubCalls();
-  }, [authUser, isEmailVerified]);
+  }, [authReady, authUid, isEmailVerified]);
 
   const channelIdsKey = useMemo(
     () =>
@@ -1145,11 +1151,11 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (!authUser || !isEmailVerified || !channelIdsKey) {
+    if (!authReady || !authUid || !isEmailVerified || !channelIdsKey) {
       setFollowedChannelIds(new Set());
       return;
     }
-    const uid = authUser.uid;
+    const uid = authUid;
     const ids = channelIdsKey.split(',').filter(Boolean);
     let cancelled = false;
 
@@ -1199,16 +1205,16 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [authUser, isEmailVerified, channelIdsKey]);
+  }, [authReady, authUid, isEmailVerified, channelIdsKey]);
 
   const activeChannelIdForFollowSync =
     activeConversation.kind === 'channel' ? activeConversation.channelId : null;
 
   useEffect(() => {
-    if (!authUser || !isEmailVerified || !activeChannelIdForFollowSync) {
+    if (!authReady || !authUid || !isEmailVerified || !activeChannelIdForFollowSync) {
       return;
     }
-    const uid = authUser.uid;
+    const uid = authUid;
     const channelId = activeChannelIdForFollowSync;
     const followerRef = doc(db, 'channels', channelId, 'followers', uid);
     const unsub = onSnapshot(
@@ -1236,7 +1242,7 @@ export default function App() {
     );
 
     return () => unsub();
-  }, [authUser, isEmailVerified, activeChannelIdForFollowSync]);
+  }, [authReady, authUid, isEmailVerified, activeChannelIdForFollowSync]);
 
   const { confirmedFriendIds, incomingFriendRequests, sentFriendRequestIds } =
     useMemo(() => {

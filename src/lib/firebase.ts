@@ -1,15 +1,11 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import {
-  disableNetwork,
   doc,
-  enableNetwork,
   getDocFromServer,
   getFirestore,
   initializeFirestore,
   memoryLocalCache,
-  persistentLocalCache,
-  persistentSingleTabManager,
 } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -64,78 +60,18 @@ function createFirestoreDb() {
       app,
       {
         ...networkSettings,
-        localCache: persistentLocalCache({
-          tabManager: persistentSingleTabManager({ forceOwnership: true }),
-        }),
+        localCache: memoryLocalCache(),
       },
       firebaseConfig.firestoreDatabaseId,
     );
   } catch {
-    try {
-      return initializeFirestore(
-        app,
-        {
-          ...networkSettings,
-          localCache: memoryLocalCache(),
-        },
-        firebaseConfig.firestoreDatabaseId,
-      );
-    } catch {
-      return getFirestore(app, firebaseConfig.firestoreDatabaseId);
-    }
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
   }
 }
 
 export const db = createFirestoreDb();
 export const auth = getAuth(app);
 export const storage = getStorage(app);
-
-if (typeof window !== 'undefined') {
-  let hiddenAtMs = 0;
-  let cyclingNetwork = false;
-
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    void disableNetwork(db).catch(() => {});
-  }
-
-  window.addEventListener('offline', () => {
-    void disableNetwork(db).catch(() => {});
-  });
-
-  window.addEventListener('online', () => {
-    void enableNetwork(db).catch(() => {});
-  });
-
-  if (typeof document !== 'undefined') {
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') {
-        hiddenAtMs = Date.now();
-        return;
-      }
-      if (
-        document.visibilityState === 'visible' &&
-        hiddenAtMs > 0 &&
-        Date.now() - hiddenAtMs >= 6000 &&
-        !cyclingNetwork &&
-        (typeof navigator === 'undefined' || navigator.onLine !== false)
-      ) {
-        hiddenAtMs = 0;
-        cyclingNetwork = true;
-        void disableNetwork(db)
-          .catch(() => {})
-          .finally(() => {
-            window.setTimeout(() => {
-              void enableNetwork(db)
-                .catch(() => {})
-                .finally(() => {
-                  cyclingNetwork = false;
-                });
-            }, 120);
-          });
-      }
-    });
-  }
-}
 
 export enum OperationType {
   CREATE = 'create',
@@ -303,7 +239,6 @@ async function testConnection() {
       console.warn(
         'Firestore endpoint temporarily unreachable; the SDK will reconnect automatically.',
       );
-      void enableNetwork(db).catch(() => {});
     }
   }
 }
