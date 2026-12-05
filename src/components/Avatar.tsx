@@ -39,7 +39,7 @@ export function Avatar({
   if (isAi) {
     return (
       <div
-        className={`${SIZE_CLASSES[size]} rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 font-display font-semibold`}
+        className={`${SIZE_CLASSES[size]} rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shrink-0 font-display font-semibold shadow-xs ring-1 ring-emerald-500/20`}
         aria-label={name}
       >
         <BrainCircuit className={size === 'sm' ? 'w-4 h-4' : 'w-5 h-5'} />
@@ -66,7 +66,7 @@ export function Avatar({
     return (
       <div className="relative inline-flex shrink-0">
         <div
-          className={`${SIZE_CLASSES[size]} rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center font-display font-semibold`}
+          className={`${SIZE_CLASSES[size]} rounded-full bg-gradient-to-br from-slate-100 to-slate-200 dark:from-slate-800 dark:to-slate-700 text-slate-700 dark:text-slate-100 ring-1 ring-slate-200/80 dark:ring-slate-700/80 flex items-center justify-center font-display font-semibold`}
           aria-label={name}
         >
           {initials || '?'}
@@ -83,7 +83,7 @@ export function Avatar({
         alt={`${name} profile portrait`}
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
-        className={`${SIZE_CLASSES[size]} rounded-full object-cover bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700`}
+        className={`${SIZE_CLASSES[size]} rounded-full object-cover bg-slate-100 dark:bg-slate-800 ring-1 ring-slate-200/80 dark:ring-slate-700/80`}
       />
       {dot}
     </div>

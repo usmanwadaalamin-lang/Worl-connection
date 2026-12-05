@@ -55,11 +55,11 @@ export function NotificationsView({
   return (
     <section
       aria-label={t.notificationsTitle}
-      className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden"
+      className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/90 rounded-3xl overflow-hidden shadow-[0_1px_3px_rgba(15,23,42,0.04)]"
     >
-      <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-4">
+      <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-4">
         <div>
-          <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
+          <h2 className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-slate-100">
             {t.notificationsTitle}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
@@ -73,7 +73,7 @@ export function NotificationsView({
           <button
             type="button"
             onClick={onMarkAllRead}
-            className="min-h-[44px] px-3.5 rounded-xl text-xs font-semibold text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+            className="min-h-[40px] px-3.5 rounded-2xl text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
           >
             <CheckCheck className="w-4 h-4" />
             <span>{t.markAllRead}</span>
@@ -81,7 +81,7 @@ export function NotificationsView({
         )}
       </div>
 
-      <div className="divide-y divide-slate-100 dark:divide-slate-800">
+      <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
         {notifications.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
             {t.noNotifications}
@@ -110,7 +110,7 @@ export function NotificationsView({
                 className={`w-full text-left px-5 py-4 flex items-center gap-3.5 transition-colors min-h-[64px] ${
                   item.read
                     ? 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
-                    : 'bg-blue-50/50 dark:bg-blue-950/20 hover:bg-blue-50 dark:hover:bg-blue-950/30'
+                    : 'bg-emerald-50/45 dark:bg-emerald-950/20 hover:bg-emerald-50/80 dark:hover:bg-emerald-950/35'
                 }`}
               >
                 <div className="relative shrink-0">
@@ -136,9 +136,11 @@ export function NotificationsView({
                 <div className="flex items-center gap-2.5 shrink-0">
                   {getIcon(item.type)}
                   {!item.read && (
-                    <span className="text-[11px] font-semibold text-blue-700 dark:text-blue-400">
-                      {t.notifNew}
-                    </span>
+                    <span
+                      title={t.notifNew}
+                      aria-label={t.notifNew}
+                      className="w-2 h-2 rounded-full bg-emerald-600 shrink-0"
+                    />
                   )}
                 </div>
               </button>

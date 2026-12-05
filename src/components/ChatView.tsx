@@ -2495,21 +2495,21 @@ export function ChatView({
   return (
     <section
       aria-label={t.navChat}
-      className={`relative bg-white dark:bg-slate-900 lg:border lg:border-slate-200 dark:lg:border-slate-800 lg:rounded-2xl overflow-hidden grid grid-cols-1 md:grid-cols-[340px_1fr] lg:grid-cols-[360px_1fr] ${
+      className={`relative bg-white dark:bg-slate-900 lg:border lg:border-slate-200/80 dark:lg:border-slate-800/90 lg:rounded-3xl overflow-hidden grid grid-cols-1 md:grid-cols-[340px_1fr] lg:grid-cols-[364px_1fr] lg:shadow-[0_1px_3px_rgba(15,23,42,0.04)] ${
         mobileThreadOpen
           ? 'h-[100dvh] lg:h-[calc(100dvh-2rem)]'
-          : 'h-[calc(100dvh-7rem)] lg:h-[calc(100dvh-2rem)]'
+          : 'h-[calc(100dvh-7.5rem)] lg:h-[calc(100dvh-2rem)]'
       } min-h-[420px] lg:min-h-[600px]`}
     >
-      {/* Left Pane: Full-bleed WhatsApp-style Chats List */}
+      {/* Left Pane: Modern Chats List */}
       <aside
-        className={`relative flex flex-col min-h-0 border-b md:border-b-0 md:border-r border-slate-100 dark:border-slate-800 ${
+        className={`relative flex flex-col min-h-0 border-b md:border-b-0 md:border-r border-slate-200/70 dark:border-slate-800/80 ${
           mobileThreadOpen ? 'hidden md:flex' : 'flex'
         }`}
       >
-        {/* Search + Filter Pills + Quick Actions Header */}
-        <div className="px-4 pt-3 pb-2.5 space-y-2.5 border-b border-slate-100 dark:border-slate-800/80 shrink-0">
-          {/* Full-width Search / Ask World Connection AI Bar */}
+        {/* Search + Filter Bar + Symmetrical Quick Create Strip */}
+        <div className="px-3.5 pt-3 pb-2.5 space-y-2.5 border-b border-slate-100 dark:border-slate-800/80 bg-white/95 dark:bg-slate-900/95 shrink-0">
+          {/* Search / Ask World Connection AI Bar */}
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -2518,12 +2518,12 @@ export function ChatView({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t.searchUnifiedPlaceholder}
               aria-label={t.searchUnifiedPlaceholder}
-              className="w-full min-h-[44px] pl-10 pr-4 rounded-full bg-slate-100 dark:bg-slate-800/90 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full min-h-[42px] pl-10 pr-4 rounded-2xl bg-slate-100/90 dark:bg-slate-800/85 border border-transparent focus:border-emerald-500/40 focus:bg-white dark:focus:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 transition-all"
             />
           </div>
 
-          {/* Interactive Filter Chips matching WhatsApp screenshot */}
-          <div className="-mx-4 px-4 flex items-center gap-2 overflow-x-auto py-0.5">
+          {/* Interactive Filter Chips */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
             {(
               [
                 { id: 'all', label: t.filterAll, count: 0 },
@@ -2538,15 +2538,15 @@ export function ChatView({
                   key={tabItem.id}
                   type="button"
                   onClick={() => setFilter(tabItem.id)}
-                  className={`min-h-[34px] px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                  className={`min-h-[34px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
                     active
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                      ? 'bg-emerald-600 text-white shadow-xs shadow-emerald-600/20'
+                      : 'bg-slate-100/85 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-700/80'
                   }`}
                 >
                   <span>{tabItem.label}</span>
                   {tabItem.count > 0 && (
-                    <span className="tabular-nums opacity-85">
+                    <span className="tabular-nums opacity-90">
                       {tabItem.count}
                     </span>
                   )}
@@ -2555,42 +2555,43 @@ export function ChatView({
             })}
           </div>
 
-          <div className="-mx-4 px-4 flex items-center gap-2 overflow-x-auto pt-0.5">
+          {/* Non-clipping 3-Column Quick Action Strip */}
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-slate-100/75 dark:bg-slate-800/50 border border-slate-200/50 dark:border-slate-800">
             <button
               type="button"
               onClick={() => onOpenRoomModal('private')}
               title={t.newPrivateChat}
               aria-label={t.newPrivateChat}
-              className="min-h-[34px] px-3 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-emerald-300 hover:bg-emerald-50/70 dark:hover:bg-emerald-950/60 hover:text-emerald-700 dark:hover:text-emerald-400 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              className="min-h-[34px] px-2 rounded-xl bg-white/90 dark:bg-slate-900/90 text-slate-700 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-400 hover:bg-emerald-50/80 dark:hover:bg-emerald-950/60 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors min-w-0 shadow-[0_1px_1px_rgba(15,23,42,0.03)]"
             >
-              <Lock className="w-3.5 h-3.5 shrink-0" />
-              <span>{t.newPrivateAction}</span>
+              <Lock className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span className="truncate">{t.newPrivateAction}</span>
             </button>
             <button
               type="button"
               onClick={() => onOpenRoomModal('group')}
               title={t.createGroup}
               aria-label={t.createGroup}
-              className="min-h-[34px] px-3 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-emerald-300 hover:bg-emerald-50/70 dark:hover:bg-emerald-950/60 hover:text-emerald-700 dark:hover:text-emerald-400 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              className="min-h-[34px] px-2 rounded-xl bg-white/90 dark:bg-slate-900/90 text-slate-700 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-400 hover:bg-emerald-50/80 dark:hover:bg-emerald-950/60 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors min-w-0 shadow-[0_1px_1px_rgba(15,23,42,0.03)]"
             >
-              <Users className="w-3.5 h-3.5 shrink-0" />
-              <span>{t.newGroupAction}</span>
+              <Users className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span className="truncate">{t.newGroupAction}</span>
             </button>
             <button
               type="button"
               onClick={() => onOpenRoomModal('channel')}
               title={t.createChannel}
               aria-label={t.createChannel}
-              className="min-h-[34px] px-3 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-emerald-300 hover:bg-emerald-50/70 dark:hover:bg-emerald-950/60 hover:text-emerald-700 dark:hover:text-emerald-400 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              className="min-h-[34px] px-2 rounded-xl bg-white/90 dark:bg-slate-900/90 text-slate-700 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-400 hover:bg-emerald-50/80 dark:hover:bg-emerald-950/60 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors min-w-0 shadow-[0_1px_1px_rgba(15,23,42,0.03)]"
             >
-              <Megaphone className="w-3.5 h-3.5 shrink-0" />
-              <span>{t.newChannelAction}</span>
+              <Megaphone className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span className="truncate">{t.newChannelAction}</span>
             </button>
           </div>
         </div>
 
         {/* Scrollable Unified List */}
-        <div className="flex-1 overflow-y-auto divide-y divide-slate-100/80 dark:divide-slate-800/70 pb-28 md:pb-4">
+        <div className="flex-1 overflow-y-auto px-2 py-1.5 space-y-0.5 pb-24 md:pb-4">
           {searchQuery.trim() && (
             <button
               type="button"
@@ -2600,7 +2601,7 @@ export function ChatView({
                 onSelectConversation({ kind: 'deep_think' }, true);
                 void sendDeepThinkPrompt(text);
               }}
-              className="w-full text-left px-4 py-3 flex items-center gap-3 bg-emerald-50/70 dark:bg-emerald-950/30 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/50 transition-colors"
+              className="w-full text-left px-3 py-3 rounded-2xl flex items-center gap-3 bg-emerald-50/80 dark:bg-emerald-950/35 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/55 transition-colors mb-1"
             >
               <Avatar name={t.deepThinkTitle} size="sm" isAi />
               <div className="min-w-0 flex-1">
@@ -2625,10 +2626,10 @@ export function ChatView({
               return (
                 <div
                   key={`dm-${peer.id}`}
-                  className={`px-4 flex items-center gap-2 transition-colors min-h-[72px] ${
+                  className={`px-2.5 rounded-2xl flex items-center gap-1.5 transition-all min-h-[70px] ${
                     isActive
-                      ? 'bg-emerald-50/80 dark:bg-emerald-950/35'
-                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                      ? 'bg-emerald-500/10 dark:bg-emerald-500/15 ring-1 ring-emerald-500/20'
+                      : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/50'
                   }`}
                 >
                   <button
@@ -2636,7 +2637,7 @@ export function ChatView({
                     onClick={() =>
                       onSelectConversation({ kind: 'dm', userId: peer.id }, true)
                     }
-                    className="flex-1 min-w-0 py-3.5 flex items-center gap-3.5 text-left"
+                    className="flex-1 min-w-0 py-3 flex items-center gap-3 text-left"
                   >
                     <Avatar
                       name={peer.name}
@@ -2734,10 +2735,10 @@ export function ChatView({
             <button
               type="button"
               onClick={() => onSelectConversation({ kind: 'deep_think' }, true)}
-              className={`w-full text-left px-4 py-3.5 flex items-center gap-3.5 transition-colors min-h-[72px] ${
+              className={`w-full text-left px-3 py-3 rounded-2xl flex items-center gap-3 transition-all min-h-[70px] ${
                 activeConversation.kind === 'deep_think'
-                  ? 'bg-emerald-50/80 dark:bg-emerald-950/35'
-                  : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                  ? 'bg-emerald-500/10 dark:bg-emerald-500/15 ring-1 ring-emerald-500/20'
+                  : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/50'
               }`}
             >
               <Avatar name={t.deepThinkTitle} size="md" isAi />
@@ -2776,10 +2777,10 @@ export function ChatView({
                   onClick={() =>
                     onSelectConversation({ kind: 'group', groupId: grp.id }, true)
                   }
-                  className={`w-full text-left px-4 py-3.5 flex items-center gap-3.5 transition-colors min-h-[72px] ${
+                  className={`w-full text-left px-3 py-3 rounded-2xl flex items-center gap-3 transition-all min-h-[70px] ${
                     isActive
-                      ? 'bg-emerald-50/80 dark:bg-emerald-950/35'
-                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                      ? 'bg-emerald-500/10 dark:bg-emerald-500/15 ring-1 ring-emerald-500/20'
+                      : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/50'
                   }`}
                 >
                   <div className="w-11 h-11 rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
@@ -2845,10 +2846,10 @@ export function ChatView({
                       true,
                     )
                   }
-                  className={`w-full text-left px-4 py-3.5 flex items-center gap-3.5 transition-colors min-h-[72px] ${
+                  className={`w-full text-left px-3 py-3 rounded-2xl flex items-center gap-3 transition-all min-h-[70px] ${
                     isActive
-                      ? 'bg-emerald-50/80 dark:bg-emerald-950/35'
-                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                      ? 'bg-emerald-500/10 dark:bg-emerald-500/15 ring-1 ring-emerald-500/20'
+                      : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/50'
                   }`}
                 >
                   <div
@@ -2945,16 +2946,27 @@ export function ChatView({
           )}
         </div>
 
-        {/* WhatsApp-style Emerald FAB & Action Menu */}
+        {/* Single Modern Emerald FAB & Unified Quick Action Menu */}
         {fabMenuOpen && (
-          <div className="absolute bottom-16 right-4 z-20 w-56 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl p-1.5 space-y-1">
+          <div className="absolute bottom-20 right-4 z-20 w-60 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/80 dark:border-slate-700/80 rounded-2xl shadow-xl p-1.5 space-y-1">
+            <button
+              type="button"
+              onClick={() => {
+                setFabMenuOpen(false);
+                onSelectConversation({ kind: 'deep_think' }, true);
+              }}
+              className="w-full min-h-[44px] px-3 rounded-xl flex items-center gap-3 text-left text-sm font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/40 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/70 transition-colors"
+            >
+              <BrainCircuit className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span className="truncate">{t.deepThinkTitle}</span>
+            </button>
             <button
               type="button"
               onClick={() => {
                 setFabMenuOpen(false);
                 onOpenRoomModal('private');
               }}
-              className="w-full min-h-[44px] px-3 rounded-xl flex items-center gap-3 text-left text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700"
+              className="w-full min-h-[44px] px-3 rounded-xl flex items-center gap-3 text-left text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
               <Lock className="w-4 h-4 text-emerald-600 shrink-0" />
               <span className="truncate">{t.newPrivateChat}</span>
@@ -2965,7 +2977,7 @@ export function ChatView({
                 setFabMenuOpen(false);
                 onOpenRoomModal('group');
               }}
-              className="w-full min-h-[44px] px-3 rounded-xl flex items-center gap-3 text-left text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700"
+              className="w-full min-h-[44px] px-3 rounded-xl flex items-center gap-3 text-left text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
               <Users className="w-4 h-4 text-emerald-600 shrink-0" />
               <span className="truncate">{t.createGroup}</span>
@@ -2976,7 +2988,7 @@ export function ChatView({
                 setFabMenuOpen(false);
                 onOpenRoomModal('channel');
               }}
-              className="w-full min-h-[44px] px-3 rounded-xl flex items-center gap-3 text-left text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700"
+              className="w-full min-h-[44px] px-3 rounded-xl flex items-center gap-3 text-left text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
               <Megaphone className="w-4 h-4 text-emerald-600 shrink-0" />
               <span className="truncate">{t.createChannel}</span>
@@ -2984,22 +2996,11 @@ export function ChatView({
           </div>
         )}
 
-        {/* Floating AI Shortcut + Emerald Chat+ FAB */}
-        <button
-          type="button"
-          onClick={() => onSelectConversation({ kind: 'deep_think' }, true)}
-          aria-label={t.deepThinkTitle}
-          title={t.deepThinkTitle}
-          className="md:hidden absolute bottom-20 right-4 z-20 w-11 h-11 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-emerald-700 dark:text-emerald-400 shadow-md flex items-center justify-center hover:bg-emerald-50 dark:hover:bg-slate-700 transition-colors"
-        >
-          <BrainCircuit className="w-5 h-5" />
-        </button>
-
         <button
           type="button"
           onClick={() => setFabMenuOpen((prev) => !prev)}
           aria-label="New chat, group, or channel"
-          className="md:hidden absolute bottom-4 right-4 z-20 w-13 h-13 rounded-2xl bg-emerald-600 text-white shadow-lg flex items-center justify-center hover:bg-emerald-700 transition-colors"
+          className="md:hidden absolute bottom-4 right-4 z-20 w-14 h-14 rounded-2xl bg-emerald-600 text-white shadow-lg shadow-emerald-600/25 flex items-center justify-center hover:bg-emerald-700 active:scale-95 transition-all"
         >
           {fabMenuOpen ? (
             <X className="w-5 h-5" />
@@ -3016,7 +3017,7 @@ export function ChatView({
         }`}
       >
         {/* Thread Header */}
-        <div className="px-3 sm:px-4 py-2.5 sm:py-3 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
+        <div className="px-3.5 sm:px-4 py-2.5 sm:py-3 border-b border-slate-200/70 dark:border-slate-800/80 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl flex items-center justify-between gap-2 sm:gap-3 shrink-0">
           <div className="flex-1 flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
@@ -3403,7 +3404,7 @@ export function ChatView({
         {/* Messages Viewport */}
         <div
           ref={messagesViewportRef}
-          className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3 bg-slate-50/60 dark:bg-slate-950/40"
+          className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3 bg-slate-50/80 dark:bg-slate-950/60"
         >
           {activeConversation.kind === 'deep_think' && (
             <>
@@ -3417,12 +3418,12 @@ export function ChatView({
                     }`}
                   >
                     <div
-                      className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words ${
+                      className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${
                         msg.error
                           ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
                           : isMe
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700'
+                            ? 'rounded-br-sm bg-emerald-600 text-white'
+                            : 'rounded-bl-sm bg-white dark:bg-slate-800/95 text-slate-800 dark:text-slate-100 border border-slate-200/75 dark:border-slate-700/75'
                       }`}
                     >
                       {msg.text}
@@ -3529,10 +3530,10 @@ export function ChatView({
                         <div
                           className={`max-w-[85%] rounded-2xl ${
                             msg.mediaType ? 'p-2 space-y-2' : 'px-4 py-2.5'
-                          } text-sm leading-relaxed whitespace-pre-wrap break-words ${
+                          } text-sm leading-relaxed whitespace-pre-wrap break-words shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${
                             isMe
-                              ? 'bg-emerald-600 text-white'
-                              : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700'
+                              ? 'rounded-br-sm bg-emerald-600 text-white'
+                              : 'rounded-bl-sm bg-white dark:bg-slate-800/95 text-slate-800 dark:text-slate-100 border border-slate-200/75 dark:border-slate-700/75'
                           }`}
                         >
                           {msg.audioData ? (
@@ -3696,10 +3697,10 @@ export function ChatView({
                         <div
                           className={`max-w-[85%] rounded-2xl ${
                             msg.mediaType ? 'p-2 space-y-2' : 'px-4 py-2.5'
-                          } text-sm leading-relaxed whitespace-pre-wrap break-words ${
+                          } text-sm leading-relaxed whitespace-pre-wrap break-words shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${
                             isMe
-                              ? 'bg-emerald-600 text-white'
-                              : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700'
+                              ? 'rounded-br-sm bg-emerald-600 text-white'
+                              : 'rounded-bl-sm bg-white dark:bg-slate-800/95 text-slate-800 dark:text-slate-100 border border-slate-200/75 dark:border-slate-700/75'
                           }`}
                         >
                           {msg.audioData ? (
@@ -4246,7 +4247,7 @@ export function ChatView({
 
                   return (
                     <div className="py-2 sm:py-4 flex justify-center">
-                      <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800/70 p-5 sm:p-6 space-y-4 shadow-xs">
+                      <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-amber-200/80 dark:border-amber-800/70 p-5 sm:p-6 space-y-4 shadow-sm">
                         {isVipExpired && (
                           <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 p-3.5 space-y-1">
                             <div className="flex items-center gap-2 text-rose-800 dark:text-rose-300 font-bold text-xs">
@@ -4757,7 +4758,7 @@ export function ChatView({
         ) : (
           <form
             onSubmit={handleSend}
-            className="p-3 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-1.5 sm:gap-2 shrink-0"
+            className="p-2.5 sm:p-3 border-t border-slate-200/70 dark:border-slate-800/80 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl flex items-center gap-1.5 sm:gap-2 shrink-0"
           >
             {activeConversation.kind === 'deep_think' && (
               <BrainCircuit
@@ -4780,7 +4781,7 @@ export function ChatView({
                 className={`min-h-[44px] min-w-[44px] rounded-full transition-colors inline-flex items-center justify-center shrink-0 disabled:opacity-40 ${
                   attachMenuOpen || pendingAttachment
                     ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
-                    : 'bg-slate-100 dark:bg-slate-800 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/60'
+                    : 'bg-slate-100/90 dark:bg-slate-800/90 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/60'
                 }`}
               >
                 <ImagePlus className="w-5 h-5" />
@@ -4798,7 +4799,7 @@ export function ChatView({
                     : t.writeMessagePlaceholder
               }
               aria-label={t.writeMessagePlaceholder}
-              className="flex-1 min-w-0 min-h-[44px] px-3.5 sm:px-4 rounded-full bg-slate-100 dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="flex-1 min-w-0 min-h-[44px] px-4 rounded-2xl bg-slate-100/90 dark:bg-slate-800/85 border border-transparent focus:border-emerald-500/40 focus:bg-white dark:focus:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 transition-all"
             />
             {activeConversation.kind !== 'deep_think' && !pendingAttachment && (
               <button
@@ -4807,7 +4808,7 @@ export function ChatView({
                 disabled={processingMedia}
                 aria-label={t.voiceMicLabel}
                 title={t.voiceMicLabel}
-                className="min-h-[44px] min-w-[44px] rounded-full bg-slate-100 dark:bg-slate-800 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 disabled:opacity-40 transition-colors inline-flex items-center justify-center shrink-0"
+                className="min-h-[44px] min-w-[44px] rounded-full bg-slate-100/90 dark:bg-slate-800/90 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 disabled:opacity-40 transition-colors inline-flex items-center justify-center shrink-0"
               >
                 <Mic className="w-5 h-5" />
               </button>
@@ -4820,7 +4821,7 @@ export function ChatView({
                 processingMedia
               }
               aria-label={t.send}
-              className="min-h-[44px] min-w-[44px] px-3.5 sm:px-4 rounded-full bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40 disabled:pointer-events-none transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+              className="min-h-[44px] min-w-[44px] px-3.5 sm:px-4 rounded-full bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs shadow-emerald-600/20 disabled:opacity-40 disabled:pointer-events-none transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
             >
               {activeConversation.kind === 'deep_think' && thinking ? (
                 <Loader2 className="w-4 h-4 animate-spin" />

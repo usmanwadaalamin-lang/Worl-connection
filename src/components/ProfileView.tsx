@@ -185,9 +185,17 @@ export function ProfileView({
 
   return (
     <section aria-label={t.navProfile} className="space-y-4">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-5">
-          <div className="relative inline-block self-start shrink-0">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/90 rounded-3xl overflow-hidden shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+        {/* Modern Subtle Gradient Cover Strip */}
+        <div
+          aria-hidden="true"
+          className="h-24 sm:h-28 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 relative"
+        >
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.18),transparent_55%)]" />
+        </div>
+
+        <div className="px-5 sm:px-6 pb-6">
+          <div className="-mt-12 relative inline-block shrink-0 rounded-full ring-4 ring-white dark:ring-slate-900 bg-white dark:bg-slate-900">
             <Avatar
               name={currentUser.name}
               src={currentUser.avatarUrl}
@@ -216,8 +224,9 @@ export function ProfileView({
               )}
             </button>
           </div>
-          <div className="min-w-0 flex-1">
-            <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100 truncate flex items-center gap-1.5">
+
+          <div className="mt-3 min-w-0">
+            <h2 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 truncate flex items-center gap-1.5">
               <span className="truncate">{currentUser.name}</span>
               <VerifiedBadge
                 verified={Boolean(verifiedBadges?.[currentUser.id])}
@@ -229,29 +238,35 @@ export function ProfileView({
               {currentUser.handle}
               {userContact ? ` · ${userContact}` : ''}
             </p>
-            <p className="mt-2 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+            <p className="mt-2.5 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
               {currentUser.bio}
             </p>
 
-            <div className="mt-4 flex flex-wrap items-center gap-5 text-sm text-slate-600 dark:text-slate-400">
-              <span>
-                <strong className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+            <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
+              <div className="rounded-2xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/50 dark:border-slate-800 px-3 py-2.5 text-center sm:text-left">
+                <p className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                   {userPosts.length}
-                </strong>{' '}
-                {t.postsStat}
-              </span>
-              <span>
-                <strong className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {t.postsStat}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/50 dark:border-slate-800 px-3 py-2.5 text-center sm:text-left">
+                <p className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                   {currentUser.followersCount}
-                </strong>{' '}
-                {t.followersStat}
-              </span>
-              <span>
-                <strong className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {t.followersStat}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/50 dark:border-slate-800 px-3 py-2.5 text-center sm:text-left">
+                <p className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                   {currentUser.followingCount}
-                </strong>{' '}
-                {t.followingStat}
-              </span>
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {t.followingStat}
+                </p>
+              </div>
             </div>
             {photoError && activeDialog !== 'edit' && (
               <p className="mt-2 text-xs font-medium text-rose-600 dark:text-rose-400">
@@ -262,7 +277,7 @@ export function ProfileView({
         </div>
 
         {/* Direct Language Selection Row */}
-        <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="px-5 sm:px-6 pt-4 pb-4 border-t border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <Languages className="w-4 h-4 text-slate-500 shrink-0" />
             <div>
@@ -282,11 +297,11 @@ export function ProfileView({
           </div>
         </div>
 
-        <div className="mt-4 pt-2 border-t border-slate-100 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
+        <div className="px-5 sm:px-6 pb-3 pt-1 border-t border-slate-100 dark:border-slate-800/80 divide-y divide-slate-100 dark:divide-slate-800/80">
           <button
             type="button"
             onClick={openEdit}
-            className="w-full min-h-[48px] px-2 flex items-center justify-between text-sm font-medium text-slate-800 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
+            className="w-full min-h-[48px] px-2 flex items-center justify-between text-sm font-medium text-slate-800 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors"
           >
             <span className="inline-flex items-center gap-3">
               <Edit3 className="w-4 h-4 text-slate-500" />
@@ -453,7 +468,7 @@ export function ProfileView({
       </div>
 
       {/* Creator Earnings & Payouts */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/90 rounded-3xl p-5 sm:p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
         <CreatorEarningsCard
           creatorId={currentUser.id}
           creatorName={currentUser.name}
@@ -473,7 +488,7 @@ export function ProfileView({
           {t.yourPosts} ({userPosts.length})
         </h3>
         {userPosts.length === 0 ? (
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 text-center text-sm text-slate-500 dark:text-slate-400">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/90 rounded-3xl p-6 text-center text-sm text-slate-500 dark:text-slate-400 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
             {t.noUserPosts}
           </div>
         ) : (
@@ -585,7 +600,7 @@ export function ProfileView({
                     type="text"
                     value={nameInput}
                     onChange={(e) => setNameInput(e.target.value)}
-                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
                 <div>
@@ -600,7 +615,7 @@ export function ProfileView({
                     rows={3}
                     value={bioInput}
                     onChange={(e) => setBioInput(e.target.value)}
-                    className="w-full p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    className="w-full p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
                 <div className="flex justify-end gap-2 pt-2">
@@ -614,7 +629,7 @@ export function ProfileView({
                   <button
                     type="submit"
                     disabled={saving || photoUploading}
-                    className="min-h-[44px] px-5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50"
+                    className="min-h-[44px] px-5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 disabled:opacity-50"
                   >
                     {saving ? t.saving : t.save}
                   </button>

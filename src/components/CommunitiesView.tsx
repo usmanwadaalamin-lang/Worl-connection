@@ -162,12 +162,12 @@ export function CommunitiesView({
   });
 
   return (
-    <section aria-label={t.friendsTitle} className="space-y-5">
-      {/* Top Bar: Abokai Title, Search & Private WhatsApp-Style Friend Invite Link */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3.5">
+    <section aria-label={t.friendsTitle} className="space-y-4 sm:space-y-5">
+      {/* Top Bar: Abokai Title, Search & Private Friend Invite Link */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/90 rounded-3xl p-4 sm:p-5 space-y-3.5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
+            <h2 className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
               {t.friendsTitle}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -178,7 +178,7 @@ export function CommunitiesView({
           <button
             type="button"
             onClick={() => void handleShareFriendLink()}
-            className="min-h-[40px] px-3.5 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="min-h-[40px] px-4 rounded-2xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 shadow-xs shadow-emerald-600/20 transition-all inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             {linkCopied ? (
               <Check className="w-4 h-4 shrink-0" />
@@ -199,20 +199,20 @@ export function CommunitiesView({
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t.searchPeoplePlaceholder}
             aria-label={t.searchPeoplePlaceholder}
-            className="w-full min-h-[44px] pl-10 pr-4 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className="w-full min-h-[44px] pl-10 pr-4 rounded-2xl bg-slate-100/90 dark:bg-slate-800/85 border border-transparent focus:border-emerald-500/40 focus:bg-white dark:focus:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 transition-all"
           />
         </div>
       </div>
 
       {/* Section 1: Friend Requests (Buƙatar ƙara aboki -> Tabbatar / Goge) */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/90 rounded-3xl p-4 sm:p-5 space-y-3 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
+            <h3 className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-slate-100">
               {t.friendRequestsTitle}
             </h3>
             {incomingRequests.length > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-xs font-bold tabular-nums">
+              <span className="min-w-[22px] h-5 px-1.5 rounded-full bg-rose-600 text-white text-xs font-bold inline-flex items-center justify-center tabular-nums">
                 {incomingRequests.length}
               </span>
             )}
@@ -225,7 +225,7 @@ export function CommunitiesView({
             {q ? t.noSearchResultsHint : t.noFriendRequestsHint}
           </p>
         ) : (
-          <div className="divide-y divide-slate-100 dark:divide-slate-800 border-t border-slate-100 dark:border-slate-800">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800/80 border-t border-slate-100 dark:border-slate-800/80">
             {filteredIncomingRequests.map((req) => {
               const requester = userById.get(req.requesterId);
               const displayName = requester?.name || 'Member';
@@ -233,14 +233,14 @@ export function CommunitiesView({
               return (
                 <div
                   key={req.id}
-                  className="py-3.5 flex items-start gap-3"
+                  className="py-3.5 flex items-start gap-3.5"
                 >
                   <Avatar
                     name={displayName}
                     src={requester?.avatarUrl}
                     size="lg"
                   />
-                  <div className="min-w-0 flex-1 space-y-2">
+                  <div className="min-w-0 flex-1 space-y-2.5">
                     <div className="flex items-baseline justify-between gap-2">
                       <div className="min-w-0">
                         <p className="font-display font-semibold text-sm text-slate-900 dark:text-slate-100 truncate inline-flex items-center gap-1">
@@ -265,7 +265,7 @@ export function CommunitiesView({
                       <button
                         type="button"
                         onClick={() => onConfirmFriendRequest(req.requesterId)}
-                        className="min-h-[40px] px-3 rounded-xl bg-blue-600 text-white text-xs sm:text-sm font-semibold hover:bg-blue-700 transition-colors inline-flex items-center justify-center gap-1.5"
+                        className="min-h-[42px] px-3 rounded-2xl bg-emerald-600 text-white text-xs sm:text-sm font-semibold hover:bg-emerald-700 shadow-xs shadow-emerald-600/15 transition-all inline-flex items-center justify-center gap-1.5"
                       >
                         <UserCheck className="w-4 h-4 shrink-0" />
                         <span>{t.confirmFriendBtn}</span>
@@ -274,7 +274,7 @@ export function CommunitiesView({
                       <button
                         type="button"
                         onClick={() => onRemoveFriendOrRequest(req.requesterId)}
-                        className="min-h-[40px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors inline-flex items-center justify-center gap-1.5"
+                        className="min-h-[42px] px-3 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors inline-flex items-center justify-center gap-1.5"
                       >
                         <X className="w-4 h-4 shrink-0" />
                         <span>{t.deleteRequestBtn}</span>
@@ -289,9 +289,9 @@ export function CommunitiesView({
       </div>
 
       {/* Section 2: Confirmed Mutual Friends (Visible & Unlocked for Private Chat / Calls / Presence) */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/90 rounded-3xl p-4 sm:p-5 space-y-3 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
+          <h3 className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-slate-100">
             {t.yourFriendsTitle}
           </h3>
           <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
@@ -312,7 +312,7 @@ export function CommunitiesView({
             )}
           </div>
         ) : (
-          <div className="divide-y divide-slate-100 dark:divide-slate-800 border-t border-slate-100 dark:border-slate-800">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800/80 border-t border-slate-100 dark:border-slate-800/80">
             {confirmedFriends.map((friend) => (
               <div
                 key={friend.id}
@@ -343,7 +343,7 @@ export function CommunitiesView({
                   <button
                     type="button"
                     onClick={() => onOpenPrivateChat(friend.id)}
-                    className="min-h-[40px] px-3 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                    className="min-h-[40px] px-3.5 rounded-2xl bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs shadow-emerald-600/15 transition-all"
                   >
                     <Lock className="w-3.5 h-3.5" />
                     <span>{t.privateChatLabel}</span>
@@ -354,7 +354,7 @@ export function CommunitiesView({
                     onClick={() => onRemoveFriendOrRequest(friend.id)}
                     aria-label={t.unfriendBtn}
                     title={t.unfriendBtn}
-                    className="min-h-[40px] px-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/40 dark:hover:text-rose-300 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+                    className="min-h-[40px] px-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/40 dark:hover:text-rose-300 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap transition-colors"
                   >
                     <UserMinus className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">{t.unfriendBtn}</span>
@@ -367,9 +367,9 @@ export function CommunitiesView({
       </div>
 
       {/* Section 3: People You May Know (Ƙara aboki / Cire — No online presence or chat until confirmed) */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/90 rounded-3xl p-4 sm:p-5 space-y-3 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
+          <h3 className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-slate-100">
             {t.findFriendsTitle}
           </h3>
           <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
@@ -382,20 +382,20 @@ export function CommunitiesView({
             {t.noSearchResultsHint}
           </p>
         ) : (
-          <div className="divide-y divide-slate-100 dark:divide-slate-800 border-t border-slate-100 dark:border-slate-800">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800/80 border-t border-slate-100 dark:border-slate-800/80">
             {suggestions.map((user) => {
               const isSent = sentRequestIds.has(user.id);
               return (
                 <div
                   key={user.id}
-                  className="py-3.5 flex items-start gap-3"
+                  className="py-3.5 flex items-start gap-3.5"
                 >
                   <Avatar
                     name={user.name}
                     src={user.avatarUrl}
                     size="lg"
                   />
-                  <div className="min-w-0 flex-1 space-y-2">
+                  <div className="min-w-0 flex-1 space-y-2.5">
                     <div className="min-w-0">
                       <p className="font-display font-semibold text-sm text-slate-900 dark:text-slate-100 truncate inline-flex items-center gap-1">
                         <span className="truncate">{user.name}</span>
@@ -411,14 +411,14 @@ export function CommunitiesView({
 
                     {isSent ? (
                       <div className="grid grid-cols-2 gap-2">
-                        <span className="min-h-[40px] px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5">
+                        <span className="min-h-[42px] px-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5">
                           <Clock className="w-3.5 h-3.5 shrink-0" />
                           <span>{t.friendRequestSentBtn}</span>
                         </span>
                         <button
                           type="button"
                           onClick={() => onRemoveFriendOrRequest(user.id)}
-                          className="min-h-[40px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors inline-flex items-center justify-center gap-1.5"
+                          className="min-h-[42px] px-3 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors inline-flex items-center justify-center gap-1.5"
                         >
                           <X className="w-4 h-4 shrink-0" />
                           <span>{t.cancelRequestBtn}</span>
@@ -429,7 +429,7 @@ export function CommunitiesView({
                         <button
                           type="button"
                           onClick={() => onSendFriendRequest(user.id)}
-                          className="min-h-[40px] px-3 rounded-xl bg-blue-600 text-white text-xs sm:text-sm font-semibold hover:bg-blue-700 transition-colors inline-flex items-center justify-center gap-1.5"
+                          className="min-h-[42px] px-3 rounded-2xl bg-emerald-600 text-white text-xs sm:text-sm font-semibold hover:bg-emerald-700 shadow-xs shadow-emerald-600/15 transition-all inline-flex items-center justify-center gap-1.5"
                         >
                           <UserPlus className="w-4 h-4 shrink-0" />
                           <span>{t.addFriendBtn}</span>
@@ -438,7 +438,7 @@ export function CommunitiesView({
                         <button
                           type="button"
                           onClick={() => dismissSuggestion(user.id)}
-                          className="min-h-[40px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors inline-flex items-center justify-center gap-1.5"
+                          className="min-h-[42px] px-3 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors inline-flex items-center justify-center gap-1.5"
                         >
                           <X className="w-4 h-4 shrink-0" />
                           <span>{t.removeSuggestionBtn}</span>
@@ -454,10 +454,10 @@ export function CommunitiesView({
       </div>
 
       {/* Section 4: Groups (WhatsApp Groups) */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/90 rounded-3xl p-4 sm:p-5 space-y-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
+            <h3 className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-slate-100">
               {t.filterGroups}
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -467,7 +467,7 @@ export function CommunitiesView({
           <button
             type="button"
             onClick={onOpenCreateGroup}
-            className="min-h-[40px] px-3.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="min-h-[40px] px-3.5 rounded-2xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 shadow-xs shadow-emerald-600/15 transition-all inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
             <span>{t.createGroup}</span>
@@ -484,13 +484,13 @@ export function CommunitiesView({
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-slate-100 dark:divide-slate-800 border-t border-slate-100 dark:border-slate-800">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800/80 border-t border-slate-100 dark:border-slate-800/80">
             {groups.map((grp) => (
               <button
                 key={grp.id}
                 type="button"
                 onClick={() => onOpenGroup(grp.id)}
-                className="w-full py-3 flex items-center gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 rounded-xl px-2 transition-colors min-h-[60px]"
+                className="w-full py-3 flex items-center gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 rounded-2xl px-2 transition-colors min-h-[60px]"
               >
                 <div className="w-11 h-11 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
                   <Users className="w-5 h-5" />

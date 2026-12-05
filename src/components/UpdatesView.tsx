@@ -89,22 +89,22 @@ export function UpdatesView({
       : visiblePosts.filter((p) => p.mediaType === feedFilter);
 
   return (
-    <section aria-label={t.navUpdates} className="space-y-5">
-      {/* Top Sub-Tab Pills: Community Posts vs YouTube Videos */}
+    <section aria-label={t.navUpdates} className="space-y-4 sm:space-y-5">
+      {/* Modern Segmented Sub-Tab Switcher: Community Posts vs YouTube Videos */}
       <div
         role="tablist"
         aria-label={t.navUpdates}
-        className="grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs"
+        className="grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl bg-slate-200/65 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-800"
       >
         <button
           type="button"
           role="tab"
           aria-selected={updatesSubTab === 'community'}
           onClick={() => setUpdatesSubTab('community')}
-          className={`min-h-[42px] px-3 rounded-xl text-xs sm:text-sm font-bold transition-colors inline-flex items-center justify-center gap-2 ${
+          className={`min-h-[42px] px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all inline-flex items-center justify-center gap-2 ${
             updatesSubTab === 'community'
-              ? 'bg-emerald-600 text-white shadow-xs'
-              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-xs ring-1 ring-slate-200/60 dark:ring-slate-700/60'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
           }`}
         >
           <Megaphone className="w-4 h-4 shrink-0" />
@@ -115,10 +115,10 @@ export function UpdatesView({
           role="tab"
           aria-selected={updatesSubTab === 'youtube'}
           onClick={() => setUpdatesSubTab('youtube')}
-          className={`min-h-[42px] px-3 rounded-xl text-xs sm:text-sm font-bold transition-colors inline-flex items-center justify-center gap-2 ${
+          className={`min-h-[42px] px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all inline-flex items-center justify-center gap-2 ${
             updatesSubTab === 'youtube'
-              ? 'bg-rose-600 text-white shadow-xs'
-              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              ? 'bg-white dark:bg-slate-900 text-rose-600 dark:text-rose-400 shadow-xs ring-1 ring-slate-200/60 dark:ring-slate-700/60'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
           }`}
         >
           <Tv className="w-4 h-4 shrink-0" />
@@ -130,11 +130,11 @@ export function UpdatesView({
         <YouTubeWatchTab t={t} />
       ) : (
         <>
-      {/* Channels Section (WhatsApp Updates Style) */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+      {/* Channels Section */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/90 rounded-3xl p-4 sm:p-5 space-y-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
+            <h2 className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-slate-100">
               {t.channelsTitle}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -144,7 +144,7 @@ export function UpdatesView({
           <button
             type="button"
             onClick={onOpenCreateChannel}
-            className="min-h-[40px] px-3.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="min-h-[40px] px-3.5 rounded-2xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 shadow-xs shadow-emerald-600/20 transition-all inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
             <span>{t.createChannel}</span>
@@ -240,7 +240,7 @@ export function UpdatesView({
       </div>
 
       {/* Quick Post, Photo & Short Video Composer Card */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/90 rounded-3xl p-4 sm:p-5 space-y-3.5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
         <button
           type="button"
           onClick={() => onOpenPostComposer()}
@@ -252,35 +252,32 @@ export function UpdatesView({
             size="md"
             online={currentUser.isOnline ?? true}
           />
-          <div className="min-w-0 flex-1">
-            <p className="font-display font-semibold text-sm text-slate-900 dark:text-slate-100">
-              {currentUser.name}
-            </p>
-            <p className="text-sm text-slate-500 dark:text-slate-400 truncate group-hover:text-slate-700 dark:group-hover:text-slate-300 transition-colors">
+          <div className="min-w-0 flex-1 rounded-2xl bg-slate-100/85 dark:bg-slate-800/80 px-4 py-2.5 group-hover:bg-slate-100 dark:group-hover:bg-slate-800 transition-colors">
+            <p className="text-sm text-slate-500 dark:text-slate-400 truncate group-hover:text-slate-700 dark:group-hover:text-slate-200 transition-colors">
               {t.whatsOnMind}
             </p>
           </div>
-          <span className="min-h-[40px] px-3.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 group-hover:bg-emerald-600 group-hover:text-white transition-colors whitespace-nowrap shrink-0">
+          <span className="min-h-[42px] px-3.5 rounded-2xl bg-emerald-600 text-xs font-semibold text-white inline-flex items-center gap-1.5 group-hover:bg-emerald-700 shadow-xs shadow-emerald-600/20 transition-all whitespace-nowrap shrink-0">
             <Plus className="w-4 h-4" />
-            <span>{t.postAction}</span>
+            <span className="hidden sm:inline">{t.postAction}</span>
           </span>
         </button>
 
-        <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 gap-2.5">
+        <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800/80 grid grid-cols-2 gap-2.5">
           <button
             type="button"
             onClick={() => onOpenPostComposer('image')}
-            className="min-h-[42px] px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 text-xs sm:text-sm font-semibold transition-colors inline-flex items-center justify-center gap-2"
+            className="min-h-[42px] px-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 text-slate-700 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-300 text-xs sm:text-sm font-semibold transition-colors inline-flex items-center justify-center gap-2"
           >
-            <ImageIcon className="w-4 h-4 shrink-0" />
+            <ImageIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span>{t.photoBtn}</span>
           </button>
           <button
             type="button"
             onClick={() => onOpenPostComposer('video')}
-            className="min-h-[42px] px-3 rounded-xl bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-blue-800 dark:text-blue-300 text-xs sm:text-sm font-semibold transition-colors inline-flex items-center justify-center gap-2"
+            className="min-h-[42px] px-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-700 dark:text-slate-200 hover:text-rose-700 dark:hover:text-rose-300 text-xs sm:text-sm font-semibold transition-colors inline-flex items-center justify-center gap-2"
           >
-            <Video className="w-4 h-4 shrink-0" />
+            <Video className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
             <span>{t.shortVideoBtn}</span>
           </button>
         </div>
@@ -356,17 +353,17 @@ export function UpdatesView({
       )}
 
       {/* Community Feed & Short Videos / Photos Filter */}
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-800/60">
-          <div className="flex items-center gap-2 text-xs text-emerald-800 dark:text-emerald-300 font-medium min-w-0">
-            <Lock className="w-3.5 h-3.5 shrink-0" />
+      <div className="space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-600 dark:text-slate-400">
+          <div className="flex items-center gap-1.5 font-medium min-w-0">
+            <Lock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span className="truncate">{t.friendsOnlyFeedNotice}</span>
           </div>
           {onOpenFriendsTab && (
             <button
               type="button"
               onClick={onOpenFriendsTab}
-              className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap shrink-0"
+              className="font-semibold text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0"
             >
               {t.findFriendsBtn}
             </button>
@@ -374,42 +371,42 @@ export function UpdatesView({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-          <h3 className="font-display text-sm font-bold text-slate-700 dark:text-slate-300">
+          <h3 className="font-display text-sm font-bold text-slate-800 dark:text-slate-200">
             {t.communityFeedTitle}
           </h3>
 
           <div
             role="tablist"
             aria-label={t.communityFeedTitle}
-            className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70"
+            className="inline-flex items-center gap-1 p-1 rounded-2xl bg-slate-200/65 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70"
           >
             <button
               type="button"
               role="tab"
               aria-selected={feedFilter === 'all'}
               onClick={() => setFeedFilter('all')}
-              className={`min-h-[32px] px-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`min-h-[32px] px-3 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
                 feedFilter === 'all'
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
-              {t.allPostsFilter} ({visiblePosts.length})
+              {t.allPostsFilter} · <span className="tabular-nums">{visiblePosts.length}</span>
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={feedFilter === 'video'}
               onClick={() => setFeedFilter('video')}
-              className={`min-h-[32px] px-2.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1 whitespace-nowrap ${
+              className={`min-h-[32px] px-3 rounded-xl text-xs font-semibold transition-all inline-flex items-center gap-1 whitespace-nowrap ${
                 feedFilter === 'video'
-                  ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-400 shadow-xs'
+                  ? 'bg-white dark:bg-slate-900 text-rose-600 dark:text-rose-400 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
               <Video className="w-3.5 h-3.5" />
               <span>
-                {t.shortVideosFilter} ({videoPostsCount})
+                {t.shortVideosFilter} · <span className="tabular-nums">{videoPostsCount}</span>
               </span>
             </button>
             <button
@@ -417,7 +414,7 @@ export function UpdatesView({
               role="tab"
               aria-selected={feedFilter === 'image'}
               onClick={() => setFeedFilter('image')}
-              className={`min-h-[32px] px-2.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1 whitespace-nowrap ${
+              className={`min-h-[32px] px-3 rounded-xl text-xs font-semibold transition-all inline-flex items-center gap-1 whitespace-nowrap ${
                 feedFilter === 'image'
                   ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -425,7 +422,7 @@ export function UpdatesView({
             >
               <ImageIcon className="w-3.5 h-3.5" />
               <span>
-                {t.photosFilter} ({photoPostsCount})
+                {t.photosFilter} · <span className="tabular-nums">{photoPostsCount}</span>
               </span>
             </button>
           </div>
@@ -436,18 +433,18 @@ export function UpdatesView({
             <button
               type="button"
               onClick={() => setReelsIndex(0)}
-              className="min-h-[36px] px-3.5 rounded-xl bg-gradient-to-r from-rose-600 to-emerald-600 text-white text-xs font-bold shadow-xs hover:opacity-95 transition-opacity inline-flex items-center gap-1.5"
+              className="min-h-[38px] px-4 rounded-2xl bg-slate-900 dark:bg-emerald-600 text-white text-xs font-semibold shadow-xs hover:opacity-90 transition-opacity inline-flex items-center gap-1.5"
             >
-              <Video className="w-3.5 h-3.5 shrink-0" />
+              <Video className="w-3.5 h-3.5 text-rose-400 dark:text-white shrink-0" />
               <span>
-                {t.reelsModeBtn} ({videoPostsCount})
+                {t.reelsModeBtn} · <span className="tabular-nums">{videoPostsCount}</span>
               </span>
             </button>
           </div>
         )}
 
         {filteredPosts.length === 0 ? (
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center space-y-3">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/90 rounded-3xl p-8 text-center space-y-3 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
             <p className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
               {feedFilter === 'all' ? t.emptyFeedTitle : t.emptyFilteredMediaTitle}
             </p>
@@ -459,7 +456,7 @@ export function UpdatesView({
               onClick={() =>
                 onOpenPostComposer(feedFilter === 'all' ? undefined : feedFilter)
               }
-              className="min-h-[44px] px-5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-colors inline-flex items-center gap-2"
+              className="min-h-[44px] px-5 rounded-2xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 shadow-xs shadow-emerald-600/20 transition-all inline-flex items-center gap-2"
             >
               {feedFilter === 'video' ? (
                 <>

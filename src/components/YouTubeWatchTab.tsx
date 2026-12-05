@@ -119,14 +119,14 @@ export function YouTubeWatchTab({ t }: YouTubeWatchTabProps) {
   return (
     <div className="space-y-4">
       {/* Header + Search / Channel ID Bar */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3.5">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/90 rounded-3xl p-4 sm:p-5 space-y-3.5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-2xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
               <Tv className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+              <h2 className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 truncate">
                 {t.ytTabTitle}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
@@ -140,7 +140,7 @@ export function YouTubeWatchTab({ t }: YouTubeWatchTabProps) {
               <button
                 type="button"
                 onClick={() => setReelsIndex(0)}
-                className="min-h-[38px] px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors shrink-0"
+                className="min-h-[38px] px-3.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-xs inline-flex items-center gap-1.5 transition-colors shrink-0"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
                 <span>{t.reelsModeBtn}</span>
@@ -158,7 +158,7 @@ export function YouTubeWatchTab({ t }: YouTubeWatchTabProps) {
               disabled={loading}
               aria-label={t.ytRefreshBtn}
               title={t.ytRefreshBtn}
-              className="min-h-[38px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 shrink-0"
+              className="min-h-[38px] px-3 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 shrink-0"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">{t.ytRefreshBtn}</span>
@@ -175,7 +175,7 @@ export function YouTubeWatchTab({ t }: YouTubeWatchTabProps) {
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder={t.ytSearchPlaceholder}
               aria-label={t.ytSearchPlaceholder}
-              className="w-full min-h-[42px] pl-10 pr-9 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full min-h-[42px] pl-10 pr-9 rounded-2xl bg-slate-100/90 dark:bg-slate-800/85 border border-transparent focus:border-emerald-500/40 focus:bg-white dark:focus:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 transition-all"
             />
             {searchInput && (
               <button
@@ -191,7 +191,7 @@ export function YouTubeWatchTab({ t }: YouTubeWatchTabProps) {
           <button
             type="submit"
             disabled={loading}
-            className="min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+            className="min-h-[42px] px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold shadow-xs shadow-emerald-600/20 transition-all whitespace-nowrap shrink-0 disabled:opacity-50"
           >
             {t.ytSearchBtn}
           </button>
@@ -330,10 +330,10 @@ export function YouTubeWatchTab({ t }: YouTubeWatchTabProps) {
                   setActiveVideo(video);
                   setReelsIndex(idx);
                 }}
-                className={`text-left bg-white dark:bg-slate-900 border rounded-2xl overflow-hidden transition-all hover:shadow-md group ${
+                className={`text-left bg-white dark:bg-slate-900 border rounded-3xl overflow-hidden transition-all hover:shadow-md group ${
                   isPlaying
-                    ? 'border-emerald-500 ring-2 ring-emerald-500/25'
-                    : 'border-slate-200 dark:border-slate-800'
+                    ? 'border-emerald-500 ring-2 ring-emerald-500/20'
+                    : 'border-slate-200/80 dark:border-slate-800/90 shadow-[0_1px_3px_rgba(15,23,42,0.04)]'
                 }`}
               >
                 <div className="relative w-full aspect-video bg-slate-900 overflow-hidden">

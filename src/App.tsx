@@ -2025,34 +2025,43 @@ export default function App() {
   const isMobileChatThread = tab === 'chat' && mobileThreadOpen;
 
   return (
-    <div className="min-h-screen bg-white lg:bg-slate-50 dark:bg-slate-900 lg:dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      {/* WhatsApp-Style Mobile Compact Sticky Top Bar (hidden inside active chat thread for full-screen chat) */}
+    <div className="min-h-screen bg-slate-50/70 lg:bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+      {/* Modern Compact Sticky Top Bar (hidden inside active chat thread for full-screen chat) */}
       {!isMobileChatThread && (
-        <header className="lg:hidden sticky top-0 z-30 h-13 px-3 sm:px-4 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+        <header className="lg:hidden sticky top-0 z-30 h-14 px-3.5 sm:px-5 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-b border-slate-200/70 dark:border-slate-800/80 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => {
               setMobileThreadOpen(false);
               setTab('chat');
             }}
-            className="font-display text-base sm:text-xl font-bold tracking-tight text-emerald-700 dark:text-emerald-400 whitespace-nowrap truncate min-w-0"
+            className="inline-flex items-center gap-2 text-left min-w-0 shrink-0"
           >
-            {t.appName}
+            <img
+              src="/pwa-192x192.png"
+              alt=""
+              aria-hidden="true"
+              className="w-7 h-7 rounded-xl object-cover ring-1 ring-emerald-500/20 shadow-xs shrink-0"
+            />
+            <span className="font-display text-[17px] sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
+              {t.appName}
+            </span>
           </button>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setServicesHubOpen(true)}
               aria-label={t.servicesHubNavBtn}
-              className={`min-h-[34px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-full text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors border ${
+              title={t.servicesHubNavBtn}
+              className={`min-h-[40px] min-w-[40px] sm:px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
                 servicesHubOpen
-                  ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/70 hover:bg-amber-100 dark:hover:bg-amber-900/50'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-700/80'
               }`}
             >
-              <Store className="w-3.5 h-3.5" />
-              <span className="hidden min-[380px]:inline">{t.servicesHubNavBtn}</span>
+              <Store className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span className="hidden md:inline">{t.servicesHubNavBtn}</span>
             </button>
 
             <button
@@ -2062,14 +2071,15 @@ export default function App() {
                 setBuyDataModalOpen(true);
               }}
               aria-label={t.buyDataNavBtn}
-              className={`min-h-[34px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-full text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors border ${
+              title={t.buyDataNavBtn}
+              className={`min-h-[40px] min-w-[40px] sm:px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
                 buyDataModalOpen
-                  ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70 hover:bg-emerald-100 dark:hover:bg-emerald-900/50'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-700/80'
               }`}
             >
-              <Wifi className="w-3.5 h-3.5" />
-              <span>{t.buyDataNavBtn}</span>
+              <Wifi className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span className="hidden sm:inline">{t.buyDataNavBtn}</span>
             </button>
 
             <button
@@ -2080,24 +2090,32 @@ export default function App() {
                 setTab('updates');
               }}
               aria-label={t.youtubeVideosSubTab}
-              className={`min-h-[34px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-full text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors border ${
+              title={t.youtubeVideosSubTab}
+              className={`min-h-[40px] min-w-[40px] sm:px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
                 tab === 'updates' && updatesSubTab === 'youtube'
-                  ? 'bg-rose-600 text-white border-rose-600'
-                  : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800/70 hover:bg-rose-100 dark:hover:bg-rose-900/50'
+                  ? 'bg-rose-600 text-white shadow-xs'
+                  : 'bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-700/80'
               }`}
             >
-              <Tv className="w-3.5 h-3.5" />
-              <span className="hidden min-[440px]:inline">YouTube</span>
+              <Tv
+                className={`w-4 h-4 shrink-0 ${
+                  tab === 'updates' && updatesSubTab === 'youtube'
+                    ? 'text-white'
+                    : 'text-rose-600 dark:text-rose-400'
+                }`}
+              />
+              <span className="hidden md:inline">YouTube</span>
             </button>
 
             <button
               type="button"
               onClick={() => setComposerOpen(true)}
               aria-label={t.newPost}
-              className="min-h-[34px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-full bg-emerald-600 text-white text-[11px] sm:text-xs font-semibold hover:bg-emerald-700 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+              title={t.newPost}
+              className="min-h-[40px] min-w-[40px] sm:px-3.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs shadow-emerald-600/20 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all"
             >
-              <Plus className="w-4 h-4" />
-              <span className="hidden min-[410px]:inline">{t.newPost}</span>
+              <Plus className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">{t.newPost}</span>
             </button>
           </div>
         </header>
@@ -2107,28 +2125,36 @@ export default function App() {
       <div
         className={`w-full max-w-[1600px] mx-auto grid grid-cols-1 items-start ${
           tab === 'chat'
-            ? 'lg:grid-cols-[232px_minmax(0,1fr)]'
-            : 'lg:grid-cols-[232px_minmax(0,1fr)] xl:grid-cols-[232px_minmax(0,1fr)_300px]'
+            ? 'lg:grid-cols-[248px_minmax(0,1fr)]'
+            : 'lg:grid-cols-[248px_minmax(0,1fr)] xl:grid-cols-[248px_minmax(0,1fr)_312px]'
         } ${
           isMobileChatThread
             ? 'px-0 py-0 lg:px-6 lg:py-4 gap-0 lg:gap-5'
             : tab === 'chat'
-              ? 'px-0 py-0 pb-15 lg:px-6 lg:py-4 lg:pb-4 gap-0 lg:gap-5'
-              : 'px-3 sm:px-6 lg:px-6 py-3 lg:py-4 pb-20 lg:pb-8 gap-5'
+              ? 'px-0 py-0 pb-16 lg:px-6 lg:py-4 lg:pb-4 gap-0 lg:gap-5'
+              : 'px-3 sm:px-6 lg:px-6 py-3.5 lg:py-4 pb-22 lg:pb-8 gap-5'
         }`}
       >
         {/* Desktop Left Navigation Rail */}
-        <aside className="hidden lg:flex flex-col justify-between sticky top-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 h-[calc(100dvh-2rem)] min-h-[540px]">
-          <div>
+        <aside className="hidden lg:flex flex-col justify-between sticky top-4 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/80 dark:border-slate-800/90 rounded-3xl p-4 h-[calc(100dvh-2rem)] min-h-[560px] shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+          <div className="space-y-5">
             <button
               type="button"
               onClick={() => setTab('chat')}
-              className="px-3 py-2 text-left font-display text-xl font-bold tracking-tight text-emerald-700 dark:text-emerald-400 whitespace-nowrap block w-full"
+              className="px-2 py-1.5 text-left inline-flex items-center gap-2.5 w-full group"
             >
-              {t.appName}
+              <img
+                src="/pwa-192x192.png"
+                alt=""
+                aria-hidden="true"
+                className="w-8 h-8 rounded-xl object-cover ring-1 ring-emerald-500/20 shadow-xs shrink-0"
+              />
+              <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 group-hover:text-emerald-700 dark:group-hover:text-emerald-400 transition-colors whitespace-nowrap truncate">
+                {t.appName}
+              </span>
             </button>
 
-            <nav aria-label="Primary Navigation" className="mt-5 space-y-1">
+            <nav aria-label="Primary Navigation" className="space-y-1">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = tab === item.id;
@@ -2138,10 +2164,10 @@ export default function App() {
                     type="button"
                     onClick={() => setTab(item.id)}
                     aria-current={active ? 'page' : undefined}
-                    className={`w-full min-h-[44px] px-3.5 rounded-xl flex items-center justify-between text-sm font-medium transition-colors whitespace-nowrap ${
+                    className={`w-full min-h-[44px] px-3.5 rounded-2xl flex items-center justify-between text-sm transition-all whitespace-nowrap ${
                       active
-                        ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 font-semibold'
-                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-semibold ring-1 ring-emerald-500/20'
+                        : 'text-slate-600 dark:text-slate-400 font-medium hover:bg-slate-100/80 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-slate-100'
                     }`}
                   >
                     <span className="inline-flex items-center gap-3">
@@ -2158,73 +2184,93 @@ export default function App() {
               })}
             </nav>
 
-            <button
-              type="button"
-              onClick={() => setComposerOpen(true)}
-              className="mt-6 w-full min-h-[44px] px-4 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{t.createPost}</span>
-            </button>
+            <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setComposerOpen(true)}
+                className="w-full min-h-[44px] px-4 rounded-2xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 shadow-xs shadow-emerald-600/20 transition-all inline-flex items-center justify-center gap-2 whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{t.createPost}</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setUpdatesSubTab('youtube');
-                setTab('updates');
-              }}
-              className={`mt-2 w-full min-h-[42px] px-4 rounded-xl text-sm font-semibold transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap border ${
-                tab === 'updates' && updatesSubTab === 'youtube'
-                  ? 'bg-rose-600 text-white border-rose-600'
-                  : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800/60 hover:bg-rose-100 dark:hover:bg-rose-900/50'
-              }`}
-            >
-              <Tv className="w-4 h-4" />
-              <span>{t.youtubeVideosSubTab}</span>
-            </button>
+              <div className="rounded-2xl bg-slate-50/90 dark:bg-slate-800/40 border border-slate-200/60 dark:border-slate-800 p-1.5 space-y-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUpdatesSubTab('youtube');
+                    setTab('updates');
+                  }}
+                  className={`w-full min-h-[38px] px-3 rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-2.5 whitespace-nowrap ${
+                    tab === 'updates' && updatesSubTab === 'youtube'
+                      ? 'bg-rose-600 text-white'
+                      : 'text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Tv
+                    className={`w-4 h-4 shrink-0 ${
+                      tab === 'updates' && updatesSubTab === 'youtube'
+                        ? 'text-white'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  />
+                  <span className="truncate">{t.youtubeVideosSubTab}</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setBuyDataInitialFund(false);
-                setBuyDataModalOpen(true);
-              }}
-              className={`mt-2 w-full min-h-[42px] px-4 rounded-xl text-sm font-semibold transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap border ${
-                buyDataModalOpen
-                  ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/50'
-              }`}
-            >
-              <Wifi className="w-4 h-4" />
-              <span>{t.buyDataNavBtn}</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBuyDataInitialFund(false);
+                    setBuyDataModalOpen(true);
+                  }}
+                  className={`w-full min-h-[38px] px-3 rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-2.5 whitespace-nowrap ${
+                    buyDataModalOpen
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Wifi
+                    className={`w-4 h-4 shrink-0 ${
+                      buyDataModalOpen
+                        ? 'text-white'
+                        : 'text-emerald-600 dark:text-emerald-400'
+                    }`}
+                  />
+                  <span className="truncate">{t.buyDataNavBtn}</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => setServicesHubOpen(true)}
-              className={`mt-2 w-full min-h-[42px] px-4 rounded-xl text-sm font-semibold transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap border ${
-                servicesHubOpen
-                  ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/60 hover:bg-amber-100 dark:hover:bg-amber-900/50'
-              }`}
-            >
-              <Store className="w-4 h-4" />
-              <span>{t.servicesHubNavBtn}</span>
-            </button>
-
-            <div className="mt-4">
-              <LanguageSwitcher
-                language={settings.language}
-                onChange={handleChangeLanguage}
-              />
+                <button
+                  type="button"
+                  onClick={() => setServicesHubOpen(true)}
+                  className={`w-full min-h-[38px] px-3 rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-2.5 whitespace-nowrap ${
+                    servicesHubOpen
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Store
+                    className={`w-4 h-4 shrink-0 ${
+                      servicesHubOpen
+                        ? 'text-white'
+                        : 'text-amber-600 dark:text-amber-400'
+                    }`}
+                  />
+                  <span className="truncate">{t.servicesHubNavBtn}</span>
+                </button>
+              </div>
             </div>
+
+            <LanguageSwitcher
+              language={settings.language}
+              onChange={handleChangeLanguage}
+            />
           </div>
 
-          <div className="mt-8 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => setTab('profile')}
-              className="flex items-center gap-3 text-left min-w-0 hover:opacity-80 transition-opacity"
+              className="flex items-center gap-3 text-left min-w-0 hover:opacity-85 transition-opacity"
             >
               <Avatar
                 name={currentUser.name}
@@ -2464,11 +2510,11 @@ export default function App() {
         )}
       </div>
 
-      {/* WhatsApp-Style Mobile Fixed Bottom Navigation Bar (hidden inside active chat thread) */}
+      {/* Modern Glassmorphic Mobile Fixed Bottom Navigation Bar (hidden inside active chat thread) */}
       {!isMobileChatThread && (
         <nav
           aria-label="Mobile Navigation"
-          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-15 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-100 dark:border-slate-800 grid grid-cols-5 items-center"
+          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 pb-[env(safe-area-inset-bottom)] bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-t border-slate-200/70 dark:border-slate-800/80 grid grid-cols-5 items-center shadow-[0_-4px_20px_rgba(15,23,42,0.04)]"
         >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -2484,27 +2530,27 @@ export default function App() {
                 setTab(item.id);
               }}
               aria-current={active ? 'page' : undefined}
-              className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors relative ${
+              className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-all relative ${
                 active
                   ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
-                  : 'text-slate-500 dark:text-slate-400'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
               }`}
             >
               <div
-                className={`relative px-3.5 py-1 rounded-full transition-colors ${
+                className={`relative px-4 py-1 rounded-full transition-all ${
                   active
-                    ? 'bg-emerald-100/90 dark:bg-emerald-950/70'
+                    ? 'bg-emerald-500/12 dark:bg-emerald-500/20'
                     : 'bg-transparent'
                 }`}
               >
-                <Icon className="w-5 h-5" />
+                <Icon className="w-[19px] h-[19px]" />
                 {typeof item.badge === 'number' && item.badge > 0 && (
-                  <span className="absolute -top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-emerald-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
-                    {item.badge}
+                  <span className="absolute -top-0.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-emerald-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums ring-2 ring-white dark:ring-slate-900">
+                    {item.badge > 99 ? '99+' : item.badge}
                   </span>
                 )}
               </div>
-              <span className="truncate max-w-[74px] text-[10px]">
+              <span className="truncate max-w-[74px] text-[10px] tracking-tight">
                 {item.label}
               </span>
             </button>

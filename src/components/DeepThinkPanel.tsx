@@ -73,13 +73,13 @@ export function DeepThinkPanel({
   };
 
   return (
-    <aside className="hidden xl:flex flex-col gap-5 sticky top-6">
+    <aside className="hidden xl:flex flex-col gap-5 sticky top-4">
       {/* High Thinking Quick Studio */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/90 rounded-3xl p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <BrainCircuit className="w-5 h-5 text-emerald-600 shrink-0" />
-            <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+            <h2 className="font-display text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
               {t.deepThinkTitle}
             </h2>
           </div>
@@ -104,12 +104,12 @@ export function DeepThinkPanel({
             onChange={(e) => setQuestion(e.target.value)}
             placeholder={t.askDeepThinkPlaceholder}
             aria-label={t.deepThinkTitle}
-            className="w-full rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-3 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600 resize-none"
+            className="w-full rounded-2xl bg-slate-100/85 dark:bg-slate-800/85 border border-transparent focus:border-emerald-500/40 focus:bg-white dark:focus:bg-slate-900 p-3 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 resize-none transition-all"
           />
           <button
             type="submit"
             disabled={!question.trim() || loading}
-            className="w-full min-h-[42px] px-4 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-40 transition-colors inline-flex items-center justify-center gap-2"
+            className="w-full min-h-[42px] px-4 rounded-2xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 shadow-xs shadow-emerald-600/20 disabled:opacity-40 transition-all inline-flex items-center justify-center gap-2"
           >
             {loading ? (
               <>
@@ -144,18 +144,18 @@ export function DeepThinkPanel({
       </div>
 
       {/* Confirmed Friends & Friend Requests Rail (Zero stranger leakage) */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/90 rounded-3xl p-5 space-y-3 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Users className="w-4 h-4 text-blue-600 shrink-0" />
-            <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+            <Users className="w-4 h-4 text-emerald-600 shrink-0" />
+            <h2 className="font-display text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
               {t.friendsTitle}
             </h2>
           </div>
           <button
             type="button"
             onClick={onOpenFriendsTab}
-            className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap"
+            className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap"
           >
             {t.findFriendsBtn}
           </button>
@@ -195,7 +195,7 @@ export function DeepThinkPanel({
                     <button
                       type="button"
                       onClick={() => onConfirmFriendRequest(req.requesterId)}
-                      className="min-h-[32px] px-2 rounded-lg bg-blue-600 text-white text-[11px] font-semibold hover:bg-blue-700 inline-flex items-center justify-center gap-1"
+                      className="min-h-[34px] px-2 rounded-xl bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-700 inline-flex items-center justify-center gap-1"
                     >
                       <UserCheck className="w-3 h-3" />
                       <span>{t.confirmFriendBtn}</span>
@@ -203,7 +203,7 @@ export function DeepThinkPanel({
                     <button
                       type="button"
                       onClick={() => onRemoveFriendOrRequest(req.requesterId)}
-                      className="min-h-[32px] px-2 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-semibold hover:bg-slate-300 dark:hover:bg-slate-600 inline-flex items-center justify-center gap-1"
+                      className="min-h-[34px] px-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-semibold hover:bg-slate-300 dark:hover:bg-slate-600 inline-flex items-center justify-center gap-1"
                     >
                       <X className="w-3 h-3" />
                       <span>{t.deleteRequestBtn}</span>
@@ -225,7 +225,7 @@ export function DeepThinkPanel({
               <button
                 type="button"
                 onClick={onOpenFriendsTab}
-                className="min-h-[34px] px-3.5 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition-colors"
+                className="min-h-[36px] px-4 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-colors"
               >
                 {t.findFriendsBtn}
               </button>

@@ -218,7 +218,7 @@ export function PostCard({
   const youtubeVideoIds = post.text ? extractYouTubeVideoIds(post.text) : [];
 
   return (
-    <article className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 transition-colors">
+    <article className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/90 rounded-3xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-colors">
       <div className="flex items-start gap-3.5">
         <Avatar
           name={post.user}
@@ -401,9 +401,9 @@ export function PostCard({
                 onClick={() => setCommentsOpen((prev) => !prev)}
                 aria-expanded={commentsOpen}
                 aria-label={t.commentsTitle}
-                className={`min-h-[44px] px-3 rounded-xl inline-flex items-center gap-1.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
+                className={`min-h-[44px] px-3 rounded-xl inline-flex items-center gap-1.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 ${
                   commentsOpen
-                    ? 'text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40'
+                    ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40'
                     : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
@@ -415,7 +415,7 @@ export function PostCard({
                 type="button"
                 onClick={() => onShare(post)}
                 aria-label={t.share}
-                className="min-h-[44px] px-3 rounded-xl inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                className="min-h-[44px] px-3 rounded-xl inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
               >
                 <Share2 className="w-[18px] h-[18px]" />
                 <span className="hidden sm:inline">{t.share}</span>
@@ -427,9 +427,9 @@ export function PostCard({
                 type="button"
                 onClick={() => void handleAnalyzePost()}
                 disabled={analyzing}
-                className={`min-h-[44px] px-3 rounded-xl inline-flex items-center gap-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
+                className={`min-h-[44px] px-3 rounded-xl inline-flex items-center gap-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 ${
                   showAnalysis
-                    ? 'text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50'
+                    ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50'
                     : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
               >
@@ -451,7 +451,7 @@ export function PostCard({
 
           {showAnalysis && (
             <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2 text-xs font-semibold text-blue-700 dark:text-blue-400">
+              <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                 <BrainCircuit className="w-3.5 h-3.5" />
                 <span>{t.deepThinkInsightHeader}</span>
               </div>
@@ -488,7 +488,7 @@ export function PostCard({
                   {comments.map((comment) => (
                     <li
                       key={comment.id}
-                      className="text-sm bg-slate-50 dark:bg-slate-800/60 rounded-xl px-3.5 py-2.5"
+                      className="text-sm bg-slate-50 dark:bg-slate-800/60 rounded-2xl px-3.5 py-2.5"
                     >
                       <div className="flex items-baseline gap-2">
                         <span className="font-semibold text-slate-900 dark:text-slate-100">
@@ -516,12 +516,12 @@ export function PostCard({
                   onChange={(e) => setCommentInput(e.target.value)}
                   placeholder={`${t.commentAsPrefix} ${currentUserName}...`}
                   aria-label={t.commentsTitle}
-                  className="flex-1 min-w-0 min-h-[44px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="flex-1 min-w-0 min-h-[44px] px-4 rounded-2xl bg-slate-100/90 dark:bg-slate-800/90 border border-transparent focus:border-emerald-500/40 focus:bg-white dark:focus:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 transition-all"
                 />
                 <button
                   type="submit"
                   disabled={!commentInput.trim() || submittingComment}
-                  className="min-h-[44px] px-4 rounded-xl bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 disabled:opacity-40 disabled:pointer-events-none transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  className="min-h-[44px] px-4 rounded-2xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 disabled:opacity-40 disabled:pointer-events-none transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                 >
                   <Send className="w-4 h-4" />
                   <span>{t.send}</span>
