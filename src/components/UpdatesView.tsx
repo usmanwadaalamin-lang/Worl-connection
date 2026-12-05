@@ -3,6 +3,7 @@ import {
   Crown,
   ExternalLink,
   Image as ImageIcon,
+  Lock,
   Megaphone,
   Plus,
   Sparkles,
@@ -23,9 +24,11 @@ interface UpdatesViewProps {
   sponsoredPosts: SponsoredPost[];
   isAdmin: boolean;
   users: UserProfile[];
+  confirmedFriendIds: Set<string>;
   currentUser: UserProfile;
   t: Translations;
   onOpenCreateChannel: () => void;
+  onOpenFriendsTab?: () => void;
   onOpenSponsoredModal: () => void;
   onOpenChannel: (channelId: string) => void;
   onToggleFollowChannel: (channelId: string, currentlyFollowing: boolean) => void;
@@ -47,9 +50,11 @@ export function UpdatesView({
   sponsoredPosts,
   isAdmin,
   users,
+  confirmedFriendIds,
   currentUser,
   t,
   onOpenCreateChannel,
+  onOpenFriendsTab,
   onOpenSponsoredModal,
   onOpenChannel,
   onToggleFollowChannel,
@@ -72,13 +77,16 @@ export function UpdatesView({
   const [feedFilter, setFeedFilter] = useState<'all' | 'video' | 'image'>('all');
   const [reelsIndex, setReelsIndex] = useState<number | null>(null);
   const activeAds = sponsoredPosts.filter((ad) => ad.status === 'active');
-  const videoPosts = posts.filter((p) => p.mediaType === 'video');
+  const visiblePosts = posts.filter(
+    (p) => p.authorId === currentUser.id || confirmedFriendIds.has(p.authorId),
+  );
+  const videoPosts = visiblePosts.filter((p) => p.mediaType === 'video');
   const videoPostsCount = videoPosts.length;
-  const photoPostsCount = posts.filter((p) => p.mediaType === 'image').length;
+  const photoPostsCount = visiblePosts.filter((p) => p.mediaType === 'image').length;
   const filteredPosts =
     feedFilter === 'all'
-      ? posts
-      : posts.filter((p) => p.mediaType === feedFilter);
+      ? visiblePosts
+      : visiblePosts.filter((p) => p.mediaType === feedFilter);
 
   return (
     <section aria-label={t.navUpdates} className="space-y-5">
@@ -349,6 +357,22 @@ export function UpdatesView({
 
       {/* Community Feed & Short Videos / Photos Filter */}
       <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-800/60">
+          <div className="flex items-center gap-2 text-xs text-emerald-800 dark:text-emerald-300 font-medium min-w-0">
+            <Lock className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{t.friendsOnlyFeedNotice}</span>
+          </div>
+          {onOpenFriendsTab && (
+            <button
+              type="button"
+              onClick={onOpenFriendsTab}
+              className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap shrink-0"
+            >
+              {t.findFriendsBtn}
+            </button>
+          )}
+        </div>
+
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <h3 className="font-display text-sm font-bold text-slate-700 dark:text-slate-300">
             {t.communityFeedTitle}
@@ -370,7 +394,7 @@ export function UpdatesView({
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
-              {t.allPostsFilter} ({posts.length})
+              {t.allPostsFilter} ({visiblePosts.length})
             </button>
             <button
               type="button"

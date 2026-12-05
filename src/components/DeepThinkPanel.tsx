@@ -1,6 +1,15 @@
 import { useState } from 'react';
-import { ArrowUpRight, BrainCircuit, Loader2, Send } from 'lucide-react';
-import { UserProfile } from '../types/social';
+import {
+  ArrowUpRight,
+  BrainCircuit,
+  Loader2,
+  Lock,
+  Send,
+  UserCheck,
+  Users,
+  X,
+} from 'lucide-react';
+import { FriendRequestItem, UserProfile } from '../types/social';
 import { Avatar } from './Avatar';
 import { extractReadableError, queryDeepThink } from '../lib/thinkApi';
 import { Translations } from '../lib/i18n';
@@ -8,16 +17,26 @@ import { Translations } from '../lib/i18n';
 interface DeepThinkPanelProps {
   users: UserProfile[];
   currentUserId: string;
+  confirmedFriendIds: Set<string>;
+  incomingRequests: FriendRequestItem[];
   t: Translations;
-  onToggleFollow: (userId: string) => void;
+  onConfirmFriendRequest: (requesterId: string) => void;
+  onRemoveFriendOrRequest: (targetUserId: string) => void;
+  onOpenFriendsTab: () => void;
+  onOpenPrivateChat: (userId: string) => void;
   onOpenDeepThinkChat: () => void;
 }
 
 export function DeepThinkPanel({
   users,
   currentUserId,
+  confirmedFriendIds,
+  incomingRequests,
   t,
-  onToggleFollow,
+  onConfirmFriendRequest,
+  onRemoveFriendOrRequest,
+  onOpenFriendsTab,
+  onOpenPrivateChat,
   onOpenDeepThinkChat,
 }: DeepThinkPanelProps) {
   const [question, setQuestion] = useState('');
@@ -25,7 +44,10 @@ export function DeepThinkPanel({
   const [answer, setAnswer] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const suggestions = users.filter((u) => u.id !== currentUserId);
+  const userById = new Map(users.map((u) => [u.id, u]));
+  const confirmedFriends = users.filter(
+    (u) => u.id !== currentUserId && confirmedFriendIds.has(u.id),
+  );
 
   const handleAsk = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -121,21 +143,100 @@ export function DeepThinkPanel({
         )}
       </div>
 
-      {/* People Discovery */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5">
-        <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-          {t.peopleOnAlAmana}
-        </h2>
-        <div className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
-          {suggestions.length === 0 ? (
-            <p className="py-2 text-xs text-slate-500 dark:text-slate-400">
-              {t.noSearchResultsHint}
+      {/* Confirmed Friends & Friend Requests Rail (Zero stranger leakage) */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Users className="w-4 h-4 text-blue-600 shrink-0" />
+            <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+              {t.friendsTitle}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenFriendsTab}
+            className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap"
+          >
+            {t.findFriendsBtn}
+          </button>
+        </div>
+
+        {incomingRequests.length > 0 && (
+          <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">
+              {t.friendRequestsTitle} ({incomingRequests.length})
             </p>
+            {incomingRequests.slice(0, 3).map((req) => {
+              const requester = userById.get(req.requesterId);
+              const displayName = requester?.name || 'Member';
+              return (
+                <div
+                  key={req.id}
+                  className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 space-y-2"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Avatar
+                      name={displayName}
+                      src={requester?.avatarUrl}
+                      size="sm"
+                    />
+                    <div className="min-w-0">
+                      <p className="font-display font-semibold text-xs text-slate-900 dark:text-slate-100 truncate">
+                        {displayName}
+                      </p>
+                      {requester?.handle && (
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {requester.handle}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onConfirmFriendRequest(req.requesterId)}
+                      className="min-h-[32px] px-2 rounded-lg bg-blue-600 text-white text-[11px] font-semibold hover:bg-blue-700 inline-flex items-center justify-center gap-1"
+                    >
+                      <UserCheck className="w-3 h-3" />
+                      <span>{t.confirmFriendBtn}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRemoveFriendOrRequest(req.requesterId)}
+                      className="min-h-[32px] px-2 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-semibold hover:bg-slate-300 dark:hover:bg-slate-600 inline-flex items-center justify-center gap-1"
+                    >
+                      <X className="w-3 h-3" />
+                      <span>{t.deleteRequestBtn}</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          {confirmedFriends.length === 0 ? (
+            <div className="py-3 text-center space-y-2">
+              <Lock className="w-4 h-4 text-emerald-600 mx-auto" />
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                {t.noFriendsYetDesc}
+              </p>
+              <button
+                type="button"
+                onClick={onOpenFriendsTab}
+                className="min-h-[34px] px-3.5 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition-colors"
+              >
+                {t.findFriendsBtn}
+              </button>
+            </div>
           ) : (
-            suggestions.map((person) => (
-              <div
+            confirmedFriends.slice(0, 6).map((person) => (
+              <button
                 key={person.id}
-                className="py-3 first:pt-1 last:pb-1 flex items-center justify-between gap-3"
+                type="button"
+                onClick={() => onOpenPrivateChat(person.id)}
+                className="w-full py-2.5 first:pt-1 last:pb-1 flex items-center justify-between gap-3 text-left hover:opacity-85 transition-opacity"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <Avatar
@@ -153,18 +254,8 @@ export function DeepThinkPanel({
                     </p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onToggleFollow(person.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                    person.following
-                      ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                      : 'bg-emerald-600 text-white hover:bg-emerald-700'
-                  }`}
-                >
-                  {person.following ? t.followingBtn : t.followBtn}
-                </button>
-              </div>
+                <Lock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              </button>
             ))
           )}
         </div>

@@ -603,6 +603,32 @@ export interface Translations {
   coursesEnrolledBadge: string;
   coursesAddLessonBtn: string;
   coursesFeeNote: string;
+  // Friends Privacy & Confirmation System
+  friendsTitle: string;
+  friendRequestsTitle: string;
+  confirmFriendBtn: string;
+  deleteRequestBtn: string;
+  addFriendBtn: string;
+  removeSuggestionBtn: string;
+  friendRequestSentBtn: string;
+  cancelRequestBtn: string;
+  yourFriendsTitle: string;
+  findFriendsTitle: string;
+  unfriendBtn: string;
+  noFriendRequestsHint: string;
+  noFriendsYetTitle: string;
+  noFriendsYetDesc: string;
+  findFriendsBtn: string;
+  shareFriendLinkBtn: string;
+  friendLinkCopiedToast: string;
+  friendRequestSentToast: string;
+  friendConfirmedToast: string;
+  friendRemovedToast: string;
+  friendsOnlyFeedNotice: string;
+  friendsOnlyLockedTitle: string;
+  friendsOnlyLockedDesc: string;
+  notifFriendRequest: string;
+  notifFriendAccept: string;
 }
 
 const HAUSA: Translations = {
@@ -646,7 +672,7 @@ const HAUSA: Translations = {
   otpSentInfoPrefix: 'An tura lambar tabbatarwa ta SMS zuwa',
   navHome: 'Sabuntawa',
   navUpdates: 'Sabuntawa',
-  navCommunities: 'Ƙungiyoyi',
+  navCommunities: 'Abokai',
   navSearch: 'Nema',
   navChat: 'Tattaunawa',
   navNotifications: 'Sanarwa',
@@ -1210,6 +1236,33 @@ const HAUSA: Translations = {
   coursesEnrolledBadge: 'An Buɗe Maka Aji',
   coursesAddLessonBtn: 'Ƙara Darasi',
   coursesFeeNote: '90% na malami · 10% kuɗin dandalin World Connection.',
+  friendsTitle: 'Abokai',
+  friendRequestsTitle: 'Buƙatar ƙara aboki',
+  confirmFriendBtn: 'Tabbatar',
+  deleteRequestBtn: 'Goge',
+  addFriendBtn: 'Ƙara aboki',
+  removeSuggestionBtn: 'Cire',
+  friendRequestSentBtn: 'An aika buƙata',
+  cancelRequestBtn: 'Soke',
+  yourFriendsTitle: 'Abokanka',
+  findFriendsTitle: 'Mutanen da za ka iya sani',
+  unfriendBtn: 'Cire aboki',
+  noFriendRequestsHint: 'Babu sabuwar buƙatar aboki a yanzu.',
+  noFriendsYetTitle: 'Ba ka da abokan da suka tabbatar tukuna',
+  noFriendsYetDesc:
+    'An ɓoye mutane don kare sirrinka kamar WhatsApp da Facebook. Nemi mutum a Abokai ka danna Ƙara aboki, sai ya Tabbatar kafin ku ga juna ko ku yi hira.',
+  findFriendsBtn: 'Nemi Abokai',
+  shareFriendLinkBtn: 'Aika Link ɗin Abota',
+  friendLinkCopiedToast: 'An kwafi link ɗin abotarka!',
+  friendRequestSentToast: 'An aika buƙatar ƙara aboki!',
+  friendConfirmedToast: 'An tabbatar da abota! Yanzu za ku iya magana.',
+  friendRemovedToast: 'An cire daga jerin abokai.',
+  friendsOnlyFeedNotice: 'Rubutun abokan da suka tabbatar kaɗai ake nunawa anan.',
+  friendsOnlyLockedTitle: 'Sirrin Abota — Sai An Tabbatar',
+  friendsOnlyLockedDesc:
+    'An ɓoye wannan shafin har sai an yi addin kuma wanda aka aika wa ya tabbatar da buƙatar aboki.',
+  notifFriendRequest: 'ya aiko maka buƙatar ƙara aboki',
+  notifFriendAccept: 'ya tabbatar da buƙatar abotarka',
 };
 
 const ENGLISH: Translations = {
@@ -1253,7 +1306,7 @@ const ENGLISH: Translations = {
   otpSentInfoPrefix: 'An SMS verification code was sent to',
   navHome: 'Updates',
   navUpdates: 'Updates',
-  navCommunities: 'Communities',
+  navCommunities: 'Friends',
   navSearch: 'Search',
   navChat: 'Chats',
   navNotifications: 'Alerts',
@@ -1816,6 +1869,33 @@ const ENGLISH: Translations = {
   coursesEnrolledBadge: 'Enrolled',
   coursesAddLessonBtn: 'Add Lesson',
   coursesFeeNote: '90% instructor share · 10% World Connection platform fee.',
+  friendsTitle: 'Friends',
+  friendRequestsTitle: 'Friend Requests',
+  confirmFriendBtn: 'Confirm',
+  deleteRequestBtn: 'Delete',
+  addFriendBtn: 'Add Friend',
+  removeSuggestionBtn: 'Remove',
+  friendRequestSentBtn: 'Request Sent',
+  cancelRequestBtn: 'Cancel',
+  yourFriendsTitle: 'Your Friends',
+  findFriendsTitle: 'People You May Know',
+  unfriendBtn: 'Unfriend',
+  noFriendRequestsHint: 'No pending friend requests right now.',
+  noFriendsYetTitle: 'No confirmed friends yet',
+  noFriendsYetDesc:
+    'People are hidden for privacy like WhatsApp and Facebook. Send a friend request in Friends and wait for confirmation before chatting, calling, or viewing posts.',
+  findFriendsBtn: 'Find Friends',
+  shareFriendLinkBtn: 'Share Friend Link',
+  friendLinkCopiedToast: 'Friend invite link copied!',
+  friendRequestSentToast: 'Friend request sent!',
+  friendConfirmedToast: 'Friend confirmed! You can now chat and call.',
+  friendRemovedToast: 'Removed from friends.',
+  friendsOnlyFeedNotice: 'Only posts from confirmed friends are shown here.',
+  friendsOnlyLockedTitle: 'Friends Only — Confirmation Required',
+  friendsOnlyLockedDesc:
+    'Profiles, chats, and calls stay hidden until one sends a friend request and the other confirms it.',
+  notifFriendRequest: 'sent you a friend request',
+  notifFriendAccept: 'confirmed your friend request',
 };
 
 export function getTranslations(lang: Language): Translations {

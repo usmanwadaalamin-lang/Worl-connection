@@ -32,6 +32,7 @@ import {
   CreatorEarningsSummary,
   DataTransactionItem,
   DataWalletSummary,
+  FriendRequestItem,
   GroupRoom,
   NotificationItem,
   PayoutRequestItem,
@@ -45,6 +46,7 @@ import {
 import { auth, db, handleFirestoreError, OperationType } from './lib/firebase';
 import {
   addFirestoreComment,
+  confirmFriendRequest,
   createFirestoreChannel,
   createFirestoreGroup,
   createFirestorePost,
@@ -59,9 +61,11 @@ import {
   markFirestoreNotificationRead,
   markRoomReadCursor,
   PostMediaAttachment,
+  removeFriendOrRequest,
   resolveChannelInvite,
   revokeChannelVipAccess,
   saveFirestorePostAnalysis,
+  sendFriendRequest,
   subscribeUserDataTransactions,
   subscribeUserDataWallet,
   toggleFirestoreChannelFollow,
@@ -75,6 +79,7 @@ import {
 } from './lib/firestoreSocial';
 import { subscribeActiveVerifiedBadges } from './lib/firestoreServices';
 import {
+  parsePendingFriendInviteFromUrl,
   parsePendingRoomInviteFromUrl,
   PendingRoomInvite,
 } from './lib/inviteLinks';
@@ -163,6 +168,7 @@ export default function App() {
     Array<Omit<UserProfile, 'following' | 'followersCount' | 'followingCount'>>
   >([]);
   const [sentFollowIds, setSentFollowIds] = useState<Set<string>>(new Set());
+  const [friendRequests, setFriendRequests] = useState<FriendRequestItem[]>([]);
   const [followerCounts, setFollowerCounts] = useState<Map<string, number>>(
     new Map(),
   );
@@ -231,7 +237,11 @@ export default function App() {
   const [pendingInvite, setPendingInvite] = useState<PendingRoomInvite | null>(
     () => parsePendingRoomInviteFromUrl(),
   );
+  const [pendingFriendInviteId, setPendingFriendInviteId] = useState<
+    string | null
+  >(() => parsePendingFriendInviteFromUrl());
   const processingInviteRef = useRef(false);
+  const processingFriendInviteRef = useRef(false);
   const [toast, setToast] = useState<string | null>(null);
   const pwa = usePWAInstall();
   const webNotif = useWebNotifications();
@@ -375,6 +385,44 @@ export default function App() {
 
     void runInvite();
   }, [authUser, isEmailVerified, pendingInvite, t]);
+
+  useEffect(() => {
+    if (!authUser || !isEmailVerified || !pendingFriendInviteId) return;
+    if (processingFriendInviteRef.current) return;
+    processingFriendInviteRef.current = true;
+    const targetUserId = pendingFriendInviteId;
+    const uid = authUser.uid;
+    const myName =
+      authUser.displayName ||
+      authUser.email?.split('@')[0] ||
+      authUser.phoneNumber ||
+      'Member';
+
+    const runFriendInvite = async () => {
+      try {
+        if (targetUserId === uid) return;
+        setMobileThreadOpen(false);
+        setTab('communities');
+        const outcome = await sendFriendRequest({
+          currentUserId: uid,
+          currentUserName: myName,
+          targetUserId,
+        });
+        setToast(
+          outcome === 'accepted'
+            ? t.friendConfirmedToast
+            : t.friendRequestSentToast,
+        );
+      } catch (err) {
+        setToast(err instanceof Error ? err.message : t.inviteNotFoundErr);
+      } finally {
+        setPendingFriendInviteId(null);
+        processingFriendInviteRef.current = false;
+      }
+    };
+
+    void runFriendInvite();
+  }, [authUser, isEmailVerified, pendingFriendInviteId, t]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setPresenceNowMs(Date.now()), 30000);
@@ -542,6 +590,7 @@ export default function App() {
             id: d.id,
             type: (data.type as NotificationItem['type']) ?? 'like',
             actor: String(data.actorName ?? 'Someone'),
+            actorId: typeof data.actorId === 'string' ? data.actorId : undefined,
             message: String(data.message ?? ''),
             time: label,
             createdAtMs: ms,
@@ -554,6 +603,75 @@ export default function App() {
       },
       (error) => {
         handleFirestoreError(error, OperationType.LIST, 'notifications');
+      },
+    );
+
+    let friendReqAMap = new Map<string, FriendRequestItem>();
+    let friendReqBMap = new Map<string, FriendRequestItem>();
+    let readyFriendsA = false;
+    let readyFriendsB = false;
+
+    const syncFriendRequests = () => {
+      if (!readyFriendsA || !readyFriendsB) return;
+      const merged = new Map<string, FriendRequestItem>([
+        ...friendReqAMap,
+        ...friendReqBMap,
+      ]);
+      const list = Array.from(merged.values()).sort(
+        (a, b) => b.updatedAtMs - a.updatedAtMs,
+      );
+      setFriendRequests(list);
+    };
+
+    const parseFriendReq = (
+      id: string,
+      data: Record<string, unknown>,
+    ): FriendRequestItem => {
+      const created = formatFirestoreTime(data.createdAt);
+      const updated = formatFirestoreTime(data.updatedAt);
+      return {
+        id,
+        participantA: String(data.participantA ?? ''),
+        participantB: String(data.participantB ?? ''),
+        requesterId: String(data.requesterId ?? ''),
+        recipientId: String(data.recipientId ?? ''),
+        status: data.status === 'accepted' ? 'accepted' : 'pending',
+        createdAt: created.label,
+        createdAtMs: created.ms,
+        updatedAt: updated.label,
+        updatedAtMs: updated.ms,
+      };
+    };
+
+    const unsubFriendReqA = onSnapshot(
+      query(collection(db, 'friendRequests'), where('participantA', '==', uid)),
+      (snap) => {
+        const next = new Map<string, FriendRequestItem>();
+        for (const d of snap.docs) {
+          next.set(d.id, parseFriendReq(d.id, d.data()));
+        }
+        friendReqAMap = next;
+        readyFriendsA = true;
+        syncFriendRequests();
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'friendRequests');
+      },
+    );
+
+    const unsubFriendReqB = onSnapshot(
+      query(collection(db, 'friendRequests'), where('participantB', '==', uid)),
+      (snap) => {
+        const next = new Map<string, FriendRequestItem>();
+        for (const d of snap.docs) {
+          next.set(d.id, parseFriendReq(d.id, d.data()));
+        }
+        friendReqBMap = next;
+        readyFriendsB = true;
+        syncFriendRequests();
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'friendRequests');
       },
     );
 
@@ -968,6 +1086,8 @@ export default function App() {
       unsubUsers();
       unsubPosts();
       unsubNotifications();
+      unsubFriendReqA();
+      unsubFriendReqB();
       unsubChatsA();
       unsubChatsB();
       unsubGroups();
@@ -1118,13 +1238,41 @@ export default function App() {
     return () => unsub();
   }, [authUser, isEmailVerified, activeChannelIdForFollowSync]);
 
+  const { confirmedFriendIds, incomingFriendRequests, sentFriendRequestIds } =
+    useMemo(() => {
+      const uid = authUser?.uid ?? '';
+      const confirmed = new Set<string>();
+      const incoming: FriendRequestItem[] = [];
+      const sent = new Set<string>();
+      for (const req of friendRequests) {
+        const peerId =
+          req.participantA === uid ? req.participantB : req.participantA;
+        if (!peerId) continue;
+        if (req.status === 'accepted') {
+          confirmed.add(peerId);
+        } else if (req.recipientId === uid) {
+          incoming.push(req);
+        } else if (req.requesterId === uid) {
+          sent.add(peerId);
+        }
+      }
+      incoming.sort((a, b) => b.createdAtMs - a.createdAtMs);
+      return {
+        confirmedFriendIds: confirmed,
+        incomingFriendRequests: incoming,
+        sentFriendRequestIds: sent,
+      };
+    }, [friendRequests, authUser?.uid]);
+
   const users: UserProfile[] = useMemo(() => {
     const ONLINE_TTL_MS = 3 * 60 * 1000;
     return rawUsers.map((u) => {
       const isSelf = u.id === authUser?.uid;
+      const canSeePresence = isSelf || confirmedFriendIds.has(u.id);
       const isActiveOnline =
         isSelf ||
-        (Boolean(u.isOnline) &&
+        (canSeePresence &&
+          Boolean(u.isOnline) &&
           typeof u.lastActiveAtMs === 'number' &&
           u.lastActiveAtMs > 0 &&
           presenceNowMs - u.lastActiveAtMs < ONLINE_TTL_MS);
@@ -1139,6 +1287,7 @@ export default function App() {
   }, [
     rawUsers,
     authUser?.uid,
+    confirmedFriendIds,
     presenceNowMs,
     sentFollowIds,
     followerCounts,
@@ -1560,7 +1709,11 @@ export default function App() {
   };
 
   const unreadCount = notifications.filter((n) => !n.read).length;
-  const unreadDmCount = dmThreads.reduce((sum, th) => sum + th.unreadCount, 0);
+  const unreadDmCount = dmThreads.reduce(
+    (sum, th) =>
+      confirmedFriendIds.has(th.peerId) ? sum + th.unreadCount : sum,
+    0,
+  );
   const unreadGroupCount = groups.reduce((sum, grp) => {
     if (grp.lastSenderId === currentUser.id) return sum;
     const readSeq = readSeqByRoom.get(`group_${grp.id}`) ?? 0;
@@ -1792,7 +1945,50 @@ export default function App() {
     await signOut(auth);
   };
 
+  const handleSendFriendRequest = async (targetUserId: string) => {
+    const outcome = await sendFriendRequest({
+      currentUserId: currentUser.id,
+      currentUserName: currentUser.name,
+      targetUserId,
+    });
+    setToast(
+      outcome === 'accepted'
+        ? t.friendConfirmedToast
+        : t.friendRequestSentToast,
+    );
+  };
+
+  const handleConfirmFriendRequest = async (requesterId: string) => {
+    await confirmFriendRequest({
+      currentUserId: currentUser.id,
+      currentUserName: currentUser.name,
+      requesterId,
+    });
+    setToast(t.friendConfirmedToast);
+  };
+
+  const handleRemoveFriendOrRequest = async (targetUserId: string) => {
+    await removeFriendOrRequest({
+      currentUserId: currentUser.id,
+      targetUserId,
+    });
+    if (
+      activeConversation.kind === 'dm' &&
+      activeConversation.userId === targetUserId
+    ) {
+      setActiveConversation({ kind: 'deep_think' });
+      setMobileThreadOpen(false);
+    }
+    setToast(t.friendRemovedToast);
+  };
+
   const openPrivateChat = (userId: string) => {
+    if (!confirmedFriendIds.has(userId)) {
+      setMobileThreadOpen(false);
+      setTab('communities');
+      setToast(t.friendsOnlyLockedTitle);
+      return;
+    }
     setActiveConversation({ kind: 'dm', userId });
     setMobileThreadOpen(true);
     setTab('chat');
@@ -1811,7 +2007,12 @@ export default function App() {
       badge: unreadChatsCount,
     },
     { id: 'updates', label: t.navUpdates, icon: CircleDot },
-    { id: 'communities', label: t.navCommunities, icon: Users },
+    {
+      id: 'communities',
+      label: t.navCommunities,
+      icon: Users,
+      badge: incomingFriendRequests.length,
+    },
     {
       id: 'notifications',
       label: t.navNotifications,
@@ -2065,6 +2266,7 @@ export default function App() {
           {tab === 'chat' && (
             <ChatView
               users={users}
+              confirmedFriendIds={confirmedFriendIds}
               currentUser={currentUser}
               currentUserId={currentUser.id}
               currentUserName={currentUser.name}
@@ -2079,6 +2281,12 @@ export default function App() {
               deepThinkMessages={deepThinkMessages}
               t={t}
               onSelectConversation={(conv, openMobile) => {
+                if (conv.kind === 'dm' && !confirmedFriendIds.has(conv.userId)) {
+                  setMobileThreadOpen(false);
+                  setTab('communities');
+                  setToast(t.friendsOnlyLockedTitle);
+                  return;
+                }
                 setActiveConversation(conv);
                 if (openMobile) setMobileThreadOpen(true);
               }}
@@ -2090,6 +2298,10 @@ export default function App() {
                 setEditingGroup(group ?? null);
                 setRoomModalMode(mode);
               }}
+              onOpenFriendsTab={() => {
+                setMobileThreadOpen(false);
+                setTab('communities');
+              }}
               onOpenVipManager={(channel) => {
                 setVipManagingChannelId(channel.id);
               }}
@@ -2097,6 +2309,10 @@ export default function App() {
                 void handleToggleFollowChannel(channelId, currentlyFollowing)
               }
               onStartCall={(peer, callType) => {
+                if (!confirmedFriendIds.has(peer.id)) {
+                  setToast(t.friendsOnlyLockedTitle);
+                  return;
+                }
                 setOutgoingCall({ peer, callType });
               }}
               onShowToast={(msg) => setToast(msg)}
@@ -2111,12 +2327,14 @@ export default function App() {
               sponsoredPosts={sponsoredPosts}
               isAdmin={isOwnerAdmin}
               users={users}
+              confirmedFriendIds={confirmedFriendIds}
               currentUser={currentUser}
               t={t}
               onOpenCreateChannel={() => {
                 setEditingGroup(null);
                 setRoomModalMode('channel');
               }}
+              onOpenFriendsTab={() => setTab('communities')}
               onOpenSponsoredModal={() => setSponsoredModalOpen(true)}
               onOpenChannel={(channelId) => {
                 setActiveConversation({ kind: 'channel', channelId });
@@ -2146,6 +2364,9 @@ export default function App() {
               groups={groups}
               users={users}
               currentUserId={currentUser.id}
+              confirmedFriendIds={confirmedFriendIds}
+              incomingRequests={incomingFriendRequests}
+              sentRequestIds={sentFriendRequestIds}
               verifiedBadges={verifiedBadges}
               t={t}
               onOpenCreateGroup={() => {
@@ -2158,7 +2379,14 @@ export default function App() {
                 setTab('chat');
               }}
               onOpenPrivateChat={openPrivateChat}
-              onToggleFollow={(id) => void handleToggleFollow(id)}
+              onSendFriendRequest={(id) => void handleSendFriendRequest(id)}
+              onConfirmFriendRequest={(id) =>
+                void handleConfirmFriendRequest(id)
+              }
+              onRemoveFriendOrRequest={(id) =>
+                void handleRemoveFriendOrRequest(id)
+              }
+              onShowToast={(msg) => setToast(msg)}
             />
           )}
 
@@ -2173,6 +2401,7 @@ export default function App() {
                 )
               }
               onMarkRead={(id) => void markFirestoreNotificationRead(id)}
+              onOpenFriendsTab={() => setTab('communities')}
             />
           )}
 
@@ -2217,8 +2446,15 @@ export default function App() {
           <DeepThinkPanel
             users={users}
             currentUserId={currentUser.id}
+            confirmedFriendIds={confirmedFriendIds}
+            incomingRequests={incomingFriendRequests}
             t={t}
-            onToggleFollow={(id) => void handleToggleFollow(id)}
+            onConfirmFriendRequest={(id) => void handleConfirmFriendRequest(id)}
+            onRemoveFriendOrRequest={(id) =>
+              void handleRemoveFriendOrRequest(id)
+            }
+            onOpenFriendsTab={() => setTab('communities')}
+            onOpenPrivateChat={openPrivateChat}
             onOpenDeepThinkChat={() => {
               setActiveConversation({ kind: 'deep_think' });
               setMobileThreadOpen(true);
@@ -2295,6 +2531,7 @@ export default function App() {
       <CreateRoomModal
         mode={roomModalMode}
         users={users}
+        confirmedFriendIds={confirmedFriendIds}
         currentUserId={currentUser.id}
         currentUserName={currentUser.name}
         existingGroup={editingGroup}

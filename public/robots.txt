@@ -1,5 +1,5 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://worl-connection-9d3c.vercel.app/sitemap.xml
+Sitemap: https://www.world-connections.name.ng/sitemap.xml
 

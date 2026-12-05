@@ -1,4 +1,10 @@
-import { CheckCheck, Heart, MessageCircle, UserPlus } from 'lucide-react';
+import {
+  CheckCheck,
+  Heart,
+  MessageCircle,
+  UserCheck,
+  UserPlus,
+} from 'lucide-react';
 import { NotificationItem, UserProfile } from '../types/social';
 import { Avatar } from './Avatar';
 import { Translations } from '../lib/i18n';
@@ -9,6 +15,7 @@ interface NotificationsViewProps {
   t: Translations;
   onMarkAllRead: () => void;
   onMarkRead: (id: string) => void;
+  onOpenFriendsTab?: () => void;
 }
 
 export function NotificationsView({
@@ -17,6 +24,7 @@ export function NotificationsView({
   t,
   onMarkAllRead,
   onMarkRead,
+  onOpenFriendsTab,
 }: NotificationsViewProps) {
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -28,6 +36,10 @@ export function NotificationsView({
         return <UserPlus className="w-4 h-4 text-blue-600" />;
       case 'comment':
         return <MessageCircle className="w-4 h-4 text-emerald-600" />;
+      case 'friend_request':
+        return <UserPlus className="w-4 h-4 text-blue-600" />;
+      case 'friend_accept':
+        return <UserCheck className="w-4 h-4 text-emerald-600" />;
     }
   };
 
@@ -35,6 +47,8 @@ export function NotificationsView({
     if (item.type === 'like') return t.notifLiked;
     if (item.type === 'follow') return t.notifFollowed;
     if (item.type === 'comment') return t.notifCommented;
+    if (item.type === 'friend_request') return t.notifFriendRequest;
+    if (item.type === 'friend_accept') return t.notifFriendAccept;
     return item.message;
   };
 
@@ -74,14 +88,25 @@ export function NotificationsView({
           </div>
         ) : (
           notifications.map((item) => {
-            const actorProfile = users.find(
-              (u) => u.name.toLowerCase() === item.actor.toLowerCase(),
-            );
+            const actorProfile =
+              (item.actorId
+                ? users.find((u) => u.id === item.actorId)
+                : undefined) ??
+              users.find(
+                (u) => u.name.toLowerCase() === item.actor.toLowerCase(),
+              );
+            const isFriendNotif =
+              item.type === 'friend_request' || item.type === 'friend_accept';
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => onMarkRead(item.id)}
+                onClick={() => {
+                  onMarkRead(item.id);
+                  if (isFriendNotif) {
+                    onOpenFriendsTab?.();
+                  }
+                }}
                 className={`w-full text-left px-5 py-4 flex items-center gap-3.5 transition-colors min-h-[64px] ${
                   item.read
                     ? 'hover:bg-slate-50 dark:hover:bg-slate-800/50'

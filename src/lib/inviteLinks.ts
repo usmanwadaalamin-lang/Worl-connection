@@ -110,6 +110,27 @@ export async function shortenRoomInviteLink(
   };
 }
 
+export function buildFriendInviteLink(userId: string): string {
+  if (typeof window === 'undefined') return '';
+  return `${window.location.origin}/?addFriend=${encodeURIComponent(userId)}`;
+}
+
+export function parsePendingFriendInviteFromUrl(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const url = new URL(window.location.href);
+    const addFriend = url.searchParams.get('addFriend')?.trim() ?? '';
+    if (addFriend && VALID_ROOM_ID_RE.test(addFriend)) {
+      url.searchParams.delete('addFriend');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+      return addFriend;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 export function parsePendingRoomInviteFromUrl(): PendingRoomInvite | null {
   if (typeof window === 'undefined') return null;
   try {

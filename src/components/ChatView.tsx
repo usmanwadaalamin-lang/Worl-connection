@@ -122,6 +122,7 @@ import { RoomModalMode } from './CreateRoomModal';
 
 interface ChatViewProps {
   users: UserProfile[];
+  confirmedFriendIds: Set<string>;
   currentUser: UserProfile;
   currentUserId: string;
   currentUserName: string;
@@ -139,6 +140,7 @@ interface ChatViewProps {
   onCloseMobileThread: () => void;
   onAddDeepThinkMessage: (msg: ChatMessage) => void;
   onOpenRoomModal: (mode: RoomModalMode, group?: GroupRoom) => void;
+  onOpenFriendsTab: () => void;
   onOpenVipManager: (channel: ChannelRoom) => void;
   onToggleFollowChannel: (channelId: string, currentlyFollowing: boolean) => void;
   onStartCall: (peer: UserProfile, callType: CallType) => void;
@@ -218,6 +220,7 @@ function getConversationRoomKey(conv: ActiveConversation): string {
 
 export function ChatView({
   users,
+  confirmedFriendIds,
   currentUser,
   currentUserId,
   currentUserName,
@@ -235,6 +238,7 @@ export function ChatView({
   onCloseMobileThread,
   onAddDeepThinkMessage,
   onOpenRoomModal,
+  onOpenFriendsTab,
   onOpenVipManager,
   onToggleFollowChannel,
   onStartCall,
@@ -372,8 +376,11 @@ export function ChatView({
   useBackHandler(summaryOpenRoomKey !== null, () => setSummaryOpenRoomKey(null));
 
   const peers = useMemo(
-    () => users.filter((u) => u.id !== currentUserId),
-    [users, currentUserId],
+    () =>
+      users.filter(
+        (u) => u.id !== currentUserId && confirmedFriendIds.has(u.id),
+      ),
+    [users, currentUserId, confirmedFriendIds],
   );
 
   const threadSummaryByPeer = useMemo(() => {
@@ -2701,6 +2708,28 @@ export function ChatView({
               );
             })}
 
+          {showPrivateRows && !q && visiblePeers.length === 0 && (
+            <div className="px-4 py-5 text-center space-y-2.5 bg-slate-50/70 dark:bg-slate-900/50">
+              <div className="w-10 h-10 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center mx-auto">
+                <Lock className="w-4 h-4" />
+              </div>
+              <p className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+                {t.noFriendsYetTitle}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-xs mx-auto">
+                {t.noFriendsYetDesc}
+              </p>
+              <button
+                type="button"
+                onClick={onOpenFriendsTab}
+                className="min-h-[38px] px-4 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 inline-flex items-center gap-1.5 transition-colors"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>{t.findFriendsBtn}</span>
+              </button>
+            </div>
+          )}
+
           {showDeepThinkRow && (
             <button
               type="button"
@@ -3085,6 +3114,20 @@ export function ChatView({
                   </p>
                 </div>
               </>
+            ) : activeConversation.kind === 'dm' && !activePeer ? (
+              <>
+                <div className="w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 flex items-center justify-center shrink-0">
+                  <Lock className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="font-display font-semibold text-sm text-slate-900 dark:text-slate-100 truncate">
+                    {t.friendsOnlyLockedTitle}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                    {t.friendsTitle}
+                  </p>
+                </div>
+              </>
             ) : (
               <>
                 <Avatar name={t.deepThinkTitle} size="sm" isAi />
@@ -3438,13 +3481,35 @@ export function ChatView({
             </>
           )}
 
-          {activeConversation.kind === 'dm' && (
+          {activeConversation.kind === 'dm' && !activePeer && (
+            <div className="h-full flex flex-col items-center justify-center text-center py-12 px-5 space-y-3">
+              <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                <Lock className="w-6 h-6" />
+              </div>
+              <p className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
+                {t.friendsOnlyLockedTitle}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm leading-relaxed">
+                {t.friendsOnlyLockedDesc}
+              </p>
+              <button
+                type="button"
+                onClick={onOpenFriendsTab}
+                className="min-h-[42px] px-5 rounded-xl bg-blue-600 text-white text-xs sm:text-sm font-semibold hover:bg-blue-700 inline-flex items-center gap-2 transition-colors"
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>{t.findFriendsBtn}</span>
+              </button>
+            </div>
+          )}
+
+          {activeConversation.kind === 'dm' && activePeer && (
             <>
               {dmMessages.length === 0 && activePendingOutgoing.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center py-12 px-4">
                   <Lock className="w-6 h-6 text-emerald-600 mb-2" />
                   <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                    {t.emptyChatTitlePrefix} {activePeer?.name ?? ''}
+                    {t.emptyChatTitlePrefix} {activePeer.name}
                   </p>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                     {t.emptyChatHint}
@@ -4645,8 +4710,12 @@ export function ChatView({
             </div>
           )}
 
-        {/* Composer or Channel Read-Only Footer */}
-        {activeConversation.kind === 'channel' && !isChannelOwner ? (
+        {/* Composer or Locked / Channel Read-Only Footer */}
+        {activeConversation.kind === 'dm' && !activePeer ? (
+          <div className="px-4 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 text-center text-xs text-slate-500 dark:text-slate-400 shrink-0">
+            {t.friendsOnlyLockedTitle}
+          </div>
+        ) : activeConversation.kind === 'channel' && !isChannelOwner ? (
           <div className="px-4 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 text-center text-xs text-slate-500 dark:text-slate-400 shrink-0">
             {t.channelReadOnlyHint}
           </div>

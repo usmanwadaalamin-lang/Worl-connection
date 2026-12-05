@@ -291,10 +291,26 @@ export interface SponsoredPost {
   createdAtMs: number;
 }
 
+export type FriendRequestStatus = 'pending' | 'accepted';
+
+export interface FriendRequestItem {
+  id: string;
+  participantA: string;
+  participantB: string;
+  requesterId: string;
+  recipientId: string;
+  status: FriendRequestStatus;
+  createdAt: string;
+  createdAtMs: number;
+  updatedAt: string;
+  updatedAtMs: number;
+}
+
 export interface NotificationItem {
   id: string;
-  type: 'like' | 'follow' | 'comment';
+  type: 'like' | 'follow' | 'comment' | 'friend_request' | 'friend_accept';
   actor: string;
+  actorId?: string;
   message: string;
   time: string;
   createdAtMs: number;

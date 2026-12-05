@@ -1,5 +1,5 @@
-const CACHE_NAME = 'world-connection-shell-v23';
-const RUNTIME_CACHE_NAME = 'world-connection-runtime-v23';
+const CACHE_NAME = 'world-connection-shell-v26';
+const RUNTIME_CACHE_NAME = 'world-connection-runtime-v26';
 const FONT_CACHE_NAME = 'world-connection-fonts-v1';
 
 const STATIC_SHELL_ASSETS = [
@@ -91,7 +91,7 @@ function fetchWithTimeout(request, timeoutMs) {
 function isCacheableSameOriginPath(pathname) {
   if (pathname.startsWith('/assets/')) return true;
   if (CACHEABLE_STATIC_PATHS.has(pathname)) return true;
-  return /\.(?:js|mjs|ts|tsx|css|png|jpg|jpeg|webp|svg|ico|woff|woff2|json)$/i.test(
+  return /\.(?:js|mjs|css|png|jpg|jpeg|webp|svg|ico|woff|woff2|json)$/i.test(
     pathname,
   );
 }
@@ -163,13 +163,16 @@ self.addEventListener('fetch', (event) => {
   // (Google OAuth, Firebase Auth/IdentityToolkit/SecureToken, Cloud Firestore, Paystack, YouTube, TinyURL, etc.)
   if (url.origin !== self.location.origin) return;
 
-  // CRITICAL: Never intercept or cache sw.js, Firebase reserved auth/config endpoints, .well-known verification, or backend /api/* routes
+  // CRITICAL: Never intercept or cache sw.js, Firebase reserved auth/config endpoints, .well-known verification, Vite dev modules, or backend /api/* routes
   if (
     url.pathname === '/sw.js' ||
     url.pathname.startsWith('/__/auth/') ||
     url.pathname.startsWith('/__/firebase/') ||
     url.pathname.startsWith('/.well-known/') ||
-    url.pathname.startsWith('/api/')
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/src/') ||
+    url.pathname.startsWith('/@') ||
+    url.pathname.startsWith('/node_modules/')
   ) {
     return;
   }

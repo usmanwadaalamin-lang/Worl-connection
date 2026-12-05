@@ -133,6 +133,50 @@
       },
       "required": ["followerId", "targetId", "createdAt"]
     },
+    "FriendRequestDoc": {
+      "title": "FriendRequestDoc",
+      "description": "Mutual friend request and confirmed friendship record between two members.",
+      "type": "object",
+      "properties": {
+        "participantA": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "participantB": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requesterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recipientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["participantA", "participantB", "requesterId", "recipientId", "status", "createdAt", "updatedAt"]
+    },
     "Post": {
       "title": "Post",
       "description": "Community post authored by a member.",
@@ -538,7 +582,7 @@
         },
         "type": {
           "type": "string",
-          "enum": ["like", "follow", "comment"]
+          "enum": ["like", "follow", "comment", "friend_request", "friend_accept"]
         },
         "message": {
           "type": "string",
@@ -1820,6 +1864,10 @@
     "/follows/{followId}": {
       "schema": { "$ref": "#/entities/FollowEdge" },
       "description": "Follow relationships between members."
+    },
+    "/friendRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/FriendRequestDoc" },
+      "description": "Mutual friend requests and confirmed friend links between members."
     },
     "/posts/{postId}": {
       "schema": { "$ref": "#/entities/Post" },

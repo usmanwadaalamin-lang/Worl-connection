@@ -547,6 +547,132 @@ export async function toggleFirestoreFollow(params: {
   }
 }
 
+export function getFriendPairParticipants(
+  uid1: string,
+  uid2: string,
+): { pairId: string; participantA: string; participantB: string } {
+  const participantA = uid1 < uid2 ? uid1 : uid2;
+  const participantB = uid1 < uid2 ? uid2 : uid1;
+  return {
+    pairId: `${participantA}_${participantB}`,
+    participantA,
+    participantB,
+  };
+}
+
+export async function sendFriendRequest(params: {
+  currentUserId: string;
+  currentUserName: string;
+  targetUserId: string;
+}): Promise<'requested' | 'accepted'> {
+  const { currentUserId, currentUserName, targetUserId } = params;
+  if (!currentUserId || !targetUserId || currentUserId === targetUserId) {
+    return 'requested';
+  }
+
+  const { pairId, participantA, participantB } = getFriendPairParticipants(
+    currentUserId,
+    targetUserId,
+  );
+  const reqRef = doc(db, 'friendRequests', pairId);
+  const path = `friendRequests/${pairId}`;
+
+  let currentOp: OperationType = OperationType.GET;
+  try {
+    const existingSnap = await retryOnOffline(() => getDoc(reqRef));
+    if (existingSnap.exists()) {
+      const data = existingSnap.data();
+      if (data.status === 'accepted') {
+        return 'accepted';
+      }
+      if (data.status === 'pending' && data.recipientId === currentUserId) {
+        currentOp = OperationType.UPDATE;
+        await updateDoc(reqRef, {
+          status: 'accepted',
+          updatedAt: serverTimestamp(),
+        });
+        void createNotification({
+          recipientId: targetUserId,
+          actorId: currentUserId,
+          actorName: currentUserName,
+          type: 'friend_accept',
+          message: 'confirmed your friend request',
+        }).catch(() => {});
+        return 'accepted';
+      }
+      return 'requested';
+    }
+
+    currentOp = OperationType.CREATE;
+    await setDoc(reqRef, {
+      participantA,
+      participantB,
+      requesterId: currentUserId,
+      recipientId: targetUserId,
+      status: 'pending',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    void createNotification({
+      recipientId: targetUserId,
+      actorId: currentUserId,
+      actorName: currentUserName,
+      type: 'friend_request',
+      message: 'sent you a friend request',
+    }).catch(() => {});
+    return 'requested';
+  } catch (error) {
+    handleFirestoreError(error, currentOp, path);
+  }
+}
+
+export async function confirmFriendRequest(params: {
+  currentUserId: string;
+  currentUserName: string;
+  requesterId: string;
+}): Promise<void> {
+  const { currentUserId, currentUserName, requesterId } = params;
+  if (!currentUserId || !requesterId || currentUserId === requesterId) return;
+
+  const { pairId } = getFriendPairParticipants(currentUserId, requesterId);
+  const reqRef = doc(db, 'friendRequests', pairId);
+  const path = `friendRequests/${pairId}`;
+
+  try {
+    await updateDoc(reqRef, {
+      status: 'accepted',
+      updatedAt: serverTimestamp(),
+    });
+    void createNotification({
+      recipientId: requesterId,
+      actorId: currentUserId,
+      actorName: currentUserName,
+      type: 'friend_accept',
+      message: 'confirmed your friend request',
+    }).catch(() => {});
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeFriendOrRequest(params: {
+  currentUserId: string;
+  targetUserId: string;
+}): Promise<void> {
+  const { currentUserId, targetUserId } = params;
+  if (!currentUserId || !targetUserId || currentUserId === targetUserId) return;
+
+  const { pairId } = getFriendPairParticipants(currentUserId, targetUserId);
+  const reqRef = doc(db, 'friendRequests', pairId);
+  const path = `friendRequests/${pairId}`;
+
+  try {
+    await deleteDoc(reqRef);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function updateFirestoreProfile(
   uid: string,
   name: string,
@@ -733,7 +859,7 @@ async function createNotification(params: {
   recipientId: string;
   actorId: string;
   actorName: string;
-  type: 'like' | 'follow' | 'comment';
+  type: 'like' | 'follow' | 'comment' | 'friend_request' | 'friend_accept';
   message: string;
 }): Promise<void> {
   const notifRef = doc(collection(db, 'notifications'));

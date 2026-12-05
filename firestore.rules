@@ -98,6 +98,33 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidFriendRequest(data) {
+      return data.keys().hasAll(['participantA', 'participantB', 'requesterId', 'recipientId', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['participantA', 'participantB', 'requesterId', 'recipientId', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.participantA)
+        && isValidId(data.participantB)
+        && data.participantA < data.participantB
+        && isValidId(data.requesterId)
+        && isValidId(data.recipientId)
+        && data.requesterId != data.recipientId
+        && (
+          (data.participantA == data.requesterId && data.participantB == data.recipientId)
+          || (data.participantB == data.requesterId && data.participantA == data.recipientId)
+        )
+        && data.status in ['pending', 'accepted']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function friendPairDocId(uid1, uid2) {
+      return uid1 < uid2 ? (uid1 + '_' + uid2) : (uid2 + '_' + uid1);
+    }
+
+    function areConfirmedFriends(uid1, uid2) {
+      return exists(/databases/$(database)/documents/friendRequests/$(friendPairDocId(uid1, uid2)))
+        && get(/databases/$(database)/documents/friendRequests/$(friendPairDocId(uid1, uid2))).data.status == 'accepted';
+    }
+
     function isValidMediaMimeType(mime) {
       return mime is string
         && mime.size() >= 3
@@ -278,7 +305,7 @@ service cloud.firestore {
         && isValidId(data.recipientId)
         && isValidId(data.actorId)
         && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80
-        && data.type in ['like', 'follow', 'comment']
+        && data.type in ['like', 'follow', 'comment', 'friend_request', 'friend_accept']
         && data.message is string && data.message.size() >= 1 && data.message.size() <= 240
         && data.read is bool
         && data.createdAt is timestamp;
@@ -902,6 +929,46 @@ service cloud.firestore {
         && existing().followerId == request.auth.uid;
     }
 
+    match /friendRequests/{requestId} {
+      allow get: if isSignedIn()
+        && isValidId(requestId)
+        && (
+          (resource == null
+            && requestId.split('_').size() == 2
+            && request.auth.uid in requestId.split('_'))
+          || (resource != null
+            && (existing().participantA == request.auth.uid || existing().participantB == request.auth.uid))
+        );
+      allow list: if isSignedIn()
+        && (existing().participantA == request.auth.uid || existing().participantB == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidFriendRequest(incoming())
+        && incoming().requesterId == request.auth.uid
+        && incoming().status == 'pending'
+        && requestId == (incoming().participantA + '_' + incoming().participantB)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(incoming().recipientId));
+      allow update: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidFriendRequest(incoming())
+        && existing().status == 'pending'
+        && incoming().status == 'accepted'
+        && isOwner(existing().recipientId)
+        && incoming().participantA == existing().participantA
+        && incoming().participantB == existing().participantB
+        && incoming().requesterId == existing().requesterId
+        && incoming().recipientId == existing().recipientId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isVerifiedUser()
+        && isValidId(requestId)
+        && resource != null
+        && (existing().participantA == request.auth.uid || existing().participantB == request.auth.uid);
+    }
+
     match /posts/{postId} {
       allow get: if isSignedIn() && isValidId(postId);
       allow list: if isSignedIn() && existing().visibility == 'public';
@@ -1133,6 +1200,7 @@ service cloud.firestore {
         && isValidChatThread(incoming())
         && threadId == (incoming().participantA + '_' + incoming().participantB)
         && (incoming().participantA == request.auth.uid || incoming().participantB == request.auth.uid)
+        && areConfirmedFriends(incoming().participantA, incoming().participantB)
         && incoming().updatedAt == request.time;
       allow update: if isVerifiedUser()
         && isValidId(threadId)
@@ -1142,7 +1210,8 @@ service cloud.firestore {
         && incoming().participantB == existing().participantB
         && (
           (
-            incoming().updatedAt == request.time
+            areConfirmedFriends(existing().participantA, existing().participantB)
+            && incoming().updatedAt == request.time
             && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'lastSenderId', 'unreadCountA', 'unreadCountB', 'updatedAt'])
           )
           ||
@@ -1183,6 +1252,7 @@ service cloud.firestore {
           && incoming().senderId == request.auth.uid
           && (!('read' in incoming()) || incoming().read == false)
           && incoming().createdAt == request.time
+          && areConfirmedFriends(incoming().senderId, incoming().recipientId)
           && exists(/databases/$(database)/documents/chats/$(threadId))
           && (
             (
@@ -1622,6 +1692,7 @@ service cloud.firestore {
         && !('answerSdp' in incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
+        && areConfirmedFriends(incoming().callerId, incoming().calleeId)
         && exists(/databases/$(database)/documents/users/$(incoming().calleeId));
       allow update: if isVerifiedUser()
         && isValidId(callId)

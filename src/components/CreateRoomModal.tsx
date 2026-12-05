@@ -44,6 +44,7 @@ export type RoomModalMode = 'group' | 'channel' | 'private' | 'group_members';
 interface CreateRoomModalProps {
   mode: RoomModalMode | null;
   users: UserProfile[];
+  confirmedFriendIds: Set<string>;
   currentUserId: string;
   currentUserName?: string;
   existingGroup?: GroupRoom | null;
@@ -86,6 +87,7 @@ interface CreateRoomModalProps {
 export function CreateRoomModal({
   mode,
   users,
+  confirmedFriendIds,
   currentUserId,
   currentUserName,
   existingGroup,
@@ -227,7 +229,13 @@ export function CreateRoomModal({
 
   if (!mode) return null;
 
-  const peers = users.filter((u) => u.id !== currentUserId);
+  const peers = users.filter((u) => {
+    if (u.id === currentUserId) return false;
+    if (mode === 'group_members' && existingGroup?.memberIds.includes(u.id)) {
+      return true;
+    }
+    return confirmedFriendIds.has(u.id);
+  });
   const q = memberSearch.trim().toLowerCase();
   const filteredPeers = q
     ? peers.filter(
@@ -565,8 +573,8 @@ export function CreateRoomModal({
 
             <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-[340px] overflow-y-auto">
               {filteredPeers.length === 0 ? (
-                <p className="py-8 text-center text-sm text-slate-500 dark:text-slate-400">
-                  {t.noSearchResultsHint}
+                <p className="py-8 px-3 text-center text-sm text-slate-500 dark:text-slate-400">
+                  {q ? t.noSearchResultsHint : t.noFriendsYetDesc}
                 </p>
               ) : (
                 filteredPeers.map((user) => (
@@ -957,8 +965,8 @@ export function CreateRoomModal({
 
                 <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl px-2">
                   {filteredPeers.length === 0 ? (
-                    <p className="py-5 text-center text-xs text-slate-500 dark:text-slate-400">
-                      {t.noSearchResultsHint}
+                    <p className="py-5 px-3 text-center text-xs text-slate-500 dark:text-slate-400">
+                      {q ? t.noSearchResultsHint : t.noFriendsYetDesc}
                     </p>
                   ) : (
                     filteredPeers.map((peer) => {

@@ -300,7 +300,10 @@ async function testConnection() {
     }
 
     if (typeof navigator === 'undefined' || navigator.onLine) {
-      console.error('Please check your Firebase configuration.');
+      console.warn(
+        'Firestore endpoint temporarily unreachable; the SDK will reconnect automatically.',
+      );
+      void enableNetwork(db).catch(() => {});
     }
   }
 }
