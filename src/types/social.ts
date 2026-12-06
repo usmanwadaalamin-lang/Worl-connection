@@ -287,6 +287,13 @@ export interface SponsoredPost {
   text: string;
   ctaLabel: string;
   actionUrl: string;
+  mediaUrl?: string;
+  mediaType?: 'image' | 'video';
+  mediaMimeType?: string;
+  mediaPoster?: string;
+  mediaDuration?: number;
+  mediaWidth?: number;
+  mediaHeight?: number;
   status: 'active' | 'paused';
   createdAt: string;
   createdAtMs: number;

@@ -969,6 +969,10 @@ export default function App() {
           const list: SponsoredPost[] = snap.docs.map((d) => {
             const data = d.data();
             const { label, ms } = formatFirestoreTime(data.createdAt);
+            const mediaType =
+              data.mediaType === 'image' || data.mediaType === 'video'
+                ? data.mediaType
+                : undefined;
             return {
               id: d.id,
               authorId: String(data.authorId ?? ''),
@@ -977,6 +981,31 @@ export default function App() {
               text: String(data.text ?? ''),
               ctaLabel: String(data.ctaLabel ?? 'Duba Yanzu'),
               actionUrl: String(data.actionUrl ?? ''),
+              mediaUrl:
+                typeof data.mediaUrl === 'string' && data.mediaUrl
+                  ? data.mediaUrl
+                  : undefined,
+              mediaType,
+              mediaMimeType:
+                typeof data.mediaMimeType === 'string'
+                  ? data.mediaMimeType
+                  : undefined,
+              mediaPoster:
+                typeof data.mediaPoster === 'string'
+                  ? data.mediaPoster
+                  : undefined,
+              mediaDuration:
+                typeof data.mediaDuration === 'number'
+                  ? data.mediaDuration
+                  : undefined,
+              mediaWidth:
+                typeof data.mediaWidth === 'number'
+                  ? data.mediaWidth
+                  : undefined,
+              mediaHeight:
+                typeof data.mediaHeight === 'number'
+                  ? data.mediaHeight
+                  : undefined,
               status: data.status === 'paused' ? 'paused' : 'active',
               createdAt: label,
               createdAtMs: ms,

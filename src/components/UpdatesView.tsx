@@ -5,6 +5,7 @@ import {
   Image as ImageIcon,
   Lock,
   Megaphone,
+  Play,
   Plus,
   Sparkles,
   Tv,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 import { ChannelRoom, Post, SponsoredPost, UserProfile, VerifiedBadgeItem } from '../types/social';
 import { Translations } from '../lib/i18n';
+import { formatMediaDuration } from '../lib/mediaPosts';
 import { Avatar } from './Avatar';
 import { PostCard } from './PostCard';
 import { VideoReelsModal } from './VideoReelsModal';
@@ -76,6 +78,7 @@ export function UpdatesView({
   };
   const [feedFilter, setFeedFilter] = useState<'all' | 'video' | 'image'>('all');
   const [reelsIndex, setReelsIndex] = useState<number | null>(null);
+  const [playingAdIds, setPlayingAdIds] = useState<Set<string>>(() => new Set());
   const activeAds = sponsoredPosts.filter((ad) => ad.status === 'active');
   const visiblePosts = posts.filter(
     (p) => p.authorId === currentUser.id || confirmedFriendIds.has(p.authorId),
@@ -332,6 +335,71 @@ export function UpdatesView({
                 <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-wrap break-words">
                   {ad.text}
                 </p>
+
+                {ad.mediaUrl && ad.mediaType === 'image' && (
+                  <div className="rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-amber-200/70 dark:border-amber-800/60">
+                    <img
+                      src={ad.mediaUrl}
+                      alt={ad.headline}
+                      referrerPolicy="no-referrer"
+                      className="w-full max-h-[400px] object-cover"
+                      loading="lazy"
+                    />
+                  </div>
+                )}
+
+                {ad.mediaUrl && ad.mediaType === 'video' && (
+                  <div className="rounded-2xl overflow-hidden bg-slate-950 border border-amber-200/70 dark:border-amber-800/60 relative">
+                    {playingAdIds.has(ad.id) ? (
+                      <video
+                        src={ad.mediaUrl}
+                        poster={ad.mediaPoster || undefined}
+                        controls
+                        autoPlay
+                        loop
+                        playsInline
+                        className="w-full max-h-[440px] object-contain mx-auto bg-black"
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPlayingAdIds((prev) => {
+                            const next = new Set(prev);
+                            next.add(ad.id);
+                            return next;
+                          })
+                        }
+                        className="relative w-full min-h-[220px] max-h-[400px] flex items-center justify-center bg-slate-900 group overflow-hidden"
+                      >
+                        {ad.mediaPoster ? (
+                          <img
+                            src={ad.mediaPoster}
+                            alt={ad.headline}
+                            className="w-full max-h-[400px] object-cover opacity-85 group-hover:opacity-75 transition-opacity"
+                          />
+                        ) : (
+                          <div className="w-full h-56 bg-gradient-to-br from-slate-800 to-slate-950" />
+                        )}
+                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-950/25">
+                          <span className="w-14 h-14 rounded-full bg-amber-600/95 group-hover:bg-amber-500 text-white shadow-lg flex items-center justify-center transition-transform group-hover:scale-105">
+                            <Play className="w-6 h-6 fill-current ml-0.5" />
+                          </span>
+                          <span className="px-3 py-1 rounded-full bg-slate-950/75 text-white text-xs font-semibold backdrop-blur-xs">
+                            {t.tapToPlayVideo}
+                          </span>
+                        </div>
+                        {typeof ad.mediaDuration === 'number' &&
+                          ad.mediaDuration > 0 && (
+                            <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-slate-950/75 text-white text-[11px] font-semibold backdrop-blur-xs inline-flex items-center gap-1">
+                              <Video className="w-3 h-3 text-amber-400" />
+                              <span>{formatMediaDuration(ad.mediaDuration)}</span>
+                            </span>
+                          )}
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {safeUrl && (
                   <div className="pt-1">

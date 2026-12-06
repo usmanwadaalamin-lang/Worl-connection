@@ -1,14 +1,25 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ExternalLink,
+  Image as ImageIcon,
+  Loader2,
   Megaphone,
   Pause,
   Play,
   Trash2,
+  Video,
   X,
 } from 'lucide-react';
 import { SponsoredPost } from '../types/social';
+import { SponsoredAdMediaAttachment } from '../lib/firestoreSocial';
 import { Translations } from '../lib/i18n';
+import {
+  formatMediaDuration,
+  ProcessedPostMedia,
+  processImageForPost,
+  processShortVideoForPost,
+  uploadSponsoredAdMedia,
+} from '../lib/mediaPosts';
 
 interface SponsoredPostModalProps {
   isOpen: boolean;
@@ -21,6 +32,7 @@ interface SponsoredPostModalProps {
     text: string;
     ctaLabel: string;
     actionUrl: string;
+    media?: SponsoredAdMediaAttachment;
   }) => Promise<void>;
   onToggleStatus: (
     adId: string,
@@ -47,11 +59,102 @@ export function SponsoredPostModal({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [selectedMedia, setSelectedMedia] =
+    useState<ProcessedPostMedia | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [processingMedia, setProcessingMedia] = useState(false);
+  const [compressProgress, setCompressProgress] = useState<number | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+      }
+    };
+  }, [previewUrl]);
+
   if (!isOpen) return null;
+
+  const clearSelectedMedia = () => {
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl);
+    }
+    setSelectedMedia(null);
+    setPreviewUrl(null);
+    setCompressProgress(null);
+    setUploadProgress(null);
+  };
+
+  const handleClose = () => {
+    if (processingMedia) return;
+    if (submitting) {
+      uploadAbortRef.current?.abort();
+      uploadAbortRef.current = null;
+      return;
+    }
+    clearSelectedMedia();
+    setError(null);
+    onClose();
+  };
+
+  const mapMediaError = (err: unknown): string => {
+    const code = err instanceof Error ? err.message : '';
+    if (code === 'VIDEO_TOO_LONG') return t.videoTooLongErr;
+    if (code === 'VIDEO_TOO_LARGE') return t.videoTooLargeErr;
+    if (code === 'INVALID_MEDIA') return t.invalidMediaErr;
+    return err instanceof Error && err.message ? err.message : t.invalidMediaErr;
+  };
+
+  const handlePickPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || processingMedia || submitting) return;
+
+    clearSelectedMedia();
+    setProcessingMedia(true);
+    setError(null);
+    try {
+      const processed = await processImageForPost(file);
+      setSelectedMedia(processed);
+      setPreviewUrl(URL.createObjectURL(processed.blob));
+    } catch (err) {
+      setError(mapMediaError(err));
+    } finally {
+      setProcessingMedia(false);
+    }
+  };
+
+  const handlePickVideo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || processingMedia || submitting) return;
+
+    clearSelectedMedia();
+    setProcessingMedia(true);
+    setError(null);
+    setCompressProgress(null);
+    try {
+      const processed = await processShortVideoForPost(file, (pct) => {
+        setCompressProgress(pct);
+      });
+      setSelectedMedia(processed);
+      setPreviewUrl(URL.createObjectURL(processed.blob));
+    } catch (err) {
+      setError(mapMediaError(err));
+    } finally {
+      setProcessingMedia(false);
+      setCompressProgress(null);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || processingMedia) return;
     setError(null);
 
     const cleanBiz = businessName.trim();
@@ -68,22 +171,50 @@ export function SponsoredPostModal({
       return;
     }
 
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
     setSubmitting(true);
     try {
+      let mediaAttachment: SponsoredAdMediaAttachment | undefined;
+      if (selectedMedia) {
+        setUploadProgress(0);
+        const uploaded = await uploadSponsoredAdMedia({
+          media: selectedMedia,
+          onProgress: (pct) => setUploadProgress(pct),
+          signal: controller.signal,
+        });
+        mediaAttachment = {
+          mediaUrl: uploaded.mediaUrl,
+          mediaType: selectedMedia.mediaType,
+          mediaMimeType: selectedMedia.mimeType,
+          mediaPoster: selectedMedia.posterDataUrl,
+          mediaDuration: selectedMedia.durationSec,
+          mediaWidth: selectedMedia.width,
+          mediaHeight: selectedMedia.height,
+        };
+      }
+
       await onCreateAd({
         businessName: cleanBiz,
         headline: cleanHeadline,
         text: cleanText,
         ctaLabel: ctaLabel.trim() || 'Duba Yanzu',
         actionUrl: cleanUrl,
+        media: mediaAttachment,
       });
       setBusinessName('');
       setHeadline('');
       setText('');
       setActionUrl('');
+      clearSelectedMedia();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to publish ad.');
+      if (err instanceof Error && err.message === 'ABORTED') {
+        setUploadProgress(null);
+        return;
+      }
+      setError(mapMediaError(err));
     } finally {
+      uploadAbortRef.current = null;
       setSubmitting(false);
     }
   };
@@ -95,8 +226,8 @@ export function SponsoredPostModal({
       aria-modal="true"
       aria-label={t.sponsoredModalTitle}
     >
-      <div className="w-full sm:max-w-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl shadow-xl overflow-hidden max-h-[90vh] flex flex-col">
-        <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+      <div className="w-full sm:max-w-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl shadow-xl overflow-hidden max-h-[92dvh] flex flex-col">
+        <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
               <Megaphone className="w-4 h-4" />
@@ -113,9 +244,10 @@ export function SponsoredPostModal({
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
+            disabled={processingMedia}
             aria-label={t.cancel}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -185,6 +317,139 @@ export function SponsoredPostModal({
               />
             </div>
 
+            {/* Optional Ad Video or Photo */}
+            <input
+              ref={imageInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/*"
+              onChange={(e) => void handlePickPhoto(e)}
+              className="hidden"
+            />
+            <input
+              ref={videoInputRef}
+              type="file"
+              accept="video/mp4,video/webm,video/quicktime,video/*"
+              onChange={(e) => void handlePickVideo(e)}
+              className="hidden"
+            />
+
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+                {t.adMediaLabel}
+              </p>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => videoInputRef.current?.click()}
+                  disabled={processingMedia || submitting}
+                  className="min-h-[44px] px-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-300 text-xs font-semibold hover:bg-amber-100 dark:hover:bg-amber-900/50 disabled:opacity-50 transition-colors inline-flex items-center justify-center gap-2"
+                >
+                  <Video className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{t.adVideoBtn}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => imageInputRef.current?.click()}
+                  disabled={processingMedia || submitting}
+                  className="min-h-[44px] px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/50 disabled:opacity-50 transition-colors inline-flex items-center justify-center gap-2"
+                >
+                  <ImageIcon className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{t.adPhotoBtn}</span>
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {t.shortVideoDurationHint}
+              </p>
+            </div>
+
+            {processingMedia && (
+              <div className="rounded-xl p-3 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  <Loader2 className="w-4 h-4 animate-spin text-amber-600" />
+                  <span>
+                    {compressProgress !== null
+                      ? `${t.compressingVideoLabel} ${compressProgress}%`
+                      : t.compressingVideoLabel}
+                  </span>
+                </div>
+                {compressProgress !== null && (
+                  <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                    <div
+                      className="h-full bg-amber-600 transition-all duration-200"
+                      style={{ width: `${compressProgress}%` }}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {selectedMedia && previewUrl && (
+              <div className="relative rounded-2xl overflow-hidden bg-slate-950 border border-slate-200 dark:border-slate-700">
+                {selectedMedia.mediaType === 'image' ? (
+                  <img
+                    src={previewUrl}
+                    alt={t.adPhotoBtn}
+                    className="w-full max-h-[240px] object-contain mx-auto bg-slate-950"
+                  />
+                ) : (
+                  <video
+                    src={previewUrl}
+                    poster={selectedMedia.posterDataUrl || undefined}
+                    controls
+                    playsInline
+                    muted
+                    className="w-full max-h-[240px] object-contain mx-auto bg-black"
+                  />
+                )}
+
+                <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between pointer-events-none">
+                  <span className="px-2.5 py-1 rounded-full bg-slate-950/75 text-white text-[11px] font-semibold backdrop-blur-xs inline-flex items-center gap-1">
+                    {selectedMedia.mediaType === 'video' ? (
+                      <>
+                        <Video className="w-3 h-3 text-amber-400" />
+                        <span>{formatMediaDuration(selectedMedia.durationSec)}</span>
+                      </>
+                    ) : (
+                      <>
+                        <ImageIcon className="w-3 h-3 text-emerald-400" />
+                        <span>{t.adPhotoBtn}</span>
+                      </>
+                    )}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={clearSelectedMedia}
+                    disabled={submitting}
+                    aria-label={t.removeMediaBtn}
+                    className="pointer-events-auto min-h-[34px] px-2.5 rounded-full bg-slate-950/80 hover:bg-rose-600 text-white text-xs font-semibold inline-flex items-center gap-1 transition-colors disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{t.removeMediaBtn}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {submitting && uploadProgress !== null && (
+              <div className="rounded-xl p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-semibold text-amber-800 dark:text-amber-300">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>{t.uploadingMediaLabel}</span>
+                  </span>
+                  <span className="tabular-nums">{uploadProgress}%</span>
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-amber-200/70 dark:bg-amber-900 overflow-hidden">
+                  <div
+                    className="h-full bg-amber-600 transition-all duration-150"
+                    style={{ width: `${uploadProgress}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label
@@ -225,10 +490,11 @@ export function SponsoredPostModal({
             <div className="flex justify-end pt-1">
               <button
                 type="submit"
-                disabled={submitting}
-                className="min-h-[44px] px-5 rounded-xl bg-amber-600 text-white text-sm font-semibold hover:bg-amber-700 disabled:opacity-50 transition-colors whitespace-nowrap"
+                disabled={submitting || processingMedia}
+                className="min-h-[44px] px-5 rounded-xl bg-amber-600 text-white text-sm font-semibold hover:bg-amber-700 disabled:opacity-50 transition-colors whitespace-nowrap inline-flex items-center gap-2"
               >
-                {submitting ? t.saving : t.publishAdBtn}
+                {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>{submitting ? t.uploadingMediaLabel : t.publishAdBtn}</span>
               </button>
             </div>
           </form>
@@ -267,6 +533,17 @@ export function SponsoredPostModal({
                             >
                               {active ? t.adStatusActive : t.adStatusPaused}
                             </span>
+                            {ad.mediaType === 'video' && (
+                              <span className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1">
+                                <Video className="w-3 h-3" />
+                                <span>
+                                  {typeof ad.mediaDuration === 'number' &&
+                                  ad.mediaDuration > 0
+                                    ? formatMediaDuration(ad.mediaDuration)
+                                    : 'Video'}
+                                </span>
+                              </span>
+                            )}
                           </div>
                           <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mt-0.5">
                             {ad.headline}
@@ -323,6 +600,26 @@ export function SponsoredPostModal({
                       <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2">
                         {ad.text}
                       </p>
+
+                      {ad.mediaUrl && ad.mediaType === 'video' && (
+                        <video
+                          src={ad.mediaUrl}
+                          poster={ad.mediaPoster || undefined}
+                          controls
+                          playsInline
+                          preload="metadata"
+                          className="w-full max-h-[180px] rounded-xl bg-black object-contain"
+                        />
+                      )}
+
+                      {ad.mediaUrl && ad.mediaType === 'image' && (
+                        <img
+                          src={ad.mediaUrl}
+                          alt={ad.headline}
+                          className="w-full max-h-[180px] rounded-xl object-cover"
+                          loading="lazy"
+                        />
+                      )}
 
                       {ad.actionUrl && /^https?:\/\//i.test(ad.actionUrl) && (
                         <a

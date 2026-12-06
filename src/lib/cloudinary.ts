@@ -27,6 +27,7 @@ export interface CloudinaryUploadResult {
 }
 
 const DEFAULT_CLOUDINARY_CLOUD_NAME = 'arv5g9vg';
+const DEFAULT_CLOUDINARY_UPLOAD_PRESET = 'world_connection';
 export const MAX_CLOUDINARY_IMAGE_BYTES = 10 * 1024 * 1024;
 export const MAX_CLOUDINARY_VIDEO_BYTES = 100 * 1024 * 1024;
 
@@ -35,7 +36,8 @@ export function getCloudinaryConfig(): CloudinaryConfig {
     import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || DEFAULT_CLOUDINARY_CLOUD_NAME
   ).trim();
   const uploadPreset = (
-    import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET || ''
+    import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET ||
+    DEFAULT_CLOUDINARY_UPLOAD_PRESET
   ).trim();
   return { cloudName, uploadPreset };
 }

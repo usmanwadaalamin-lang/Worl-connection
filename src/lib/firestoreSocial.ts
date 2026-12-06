@@ -175,7 +175,40 @@ async function retryOnOffline<T>(fn: () => Promise<T>, attempts = 3): Promise<T>
   throw lastError;
 }
 
+const inFlightEnsureByUid = new Map<string, Promise<boolean>>();
+
+function isSafeProfileAvatarString(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  if (value.length > 160000) return false;
+  if (/[\r\n]/.test(value)) return false;
+  if (value.trim() !== value) return false;
+  return (
+    value.length === 0 ||
+    /^https?:\/\/[^\r\n]+$/.test(value) ||
+    /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value)
+  );
+}
+
+function sanitizeAvatarFallback(value: string): string {
+  const cleaned = value.replace(/[\r\n]+/g, '').trim().slice(0, 160000);
+  return isSafeProfileAvatarString(cleaned) ? cleaned : '';
+}
+
 export async function ensureUserProfile(user: User): Promise<boolean> {
+  const existingInFlight = inFlightEnsureByUid.get(user.uid);
+  if (existingInFlight) {
+    return existingInFlight;
+  }
+  const run = ensureUserProfileInternal(user).finally(() => {
+    if (inFlightEnsureByUid.get(user.uid) === run) {
+      inFlightEnsureByUid.delete(user.uid);
+    }
+  });
+  inFlightEnsureByUid.set(user.uid, run);
+  return run;
+}
+
+async function ensureUserProfileInternal(user: User): Promise<boolean> {
   const userPath = `users/${user.uid}`;
   const privatePath = `users/${user.uid}/private/info`;
   const userRef = doc(db, 'users', user.uid);
@@ -197,17 +230,10 @@ export async function ensureUserProfile(user: User): Promise<boolean> {
         user.email?.split('@')[0] ||
         'World Connection Member'
       )
+        .replace(/[\r\n]+/g, ' ')
         .trim()
         .slice(0, 80);
-      const rawAvatar = (user.photoURL || '')
-        .replace(/[\r\n]+/g, '')
-        .trim()
-        .slice(0, 160000);
-      const safeAvatarUrl =
-        /^https?:\/\//.test(rawAvatar) ||
-        /^data:image\/(jpeg|jpg|png|webp);base64,/.test(rawAvatar)
-          ? rawAvatar
-          : '';
+      const safeAvatarUrl = sanitizeAvatarFallback(user.photoURL || '');
 
       await setDoc(userRef, {
         uid: user.uid,
@@ -249,16 +275,11 @@ export async function ensureUserProfile(user: User): Promise<boolean> {
     const disallowedKeys = keys.filter((k) => !allowedKeys.has(k));
     const existingAvatar =
       typeof existingData.avatarUrl === 'string'
-        ? existingData.avatarUrl.trim()
+        ? existingData.avatarUrl.replace(/[\r\n]+/g, '').trim()
         : '';
-    const hasValidExistingAvatar =
-      typeof existingData.avatarUrl === 'string' &&
-      existingData.avatarUrl.length <= 160000 &&
-      (existingData.avatarUrl.length === 0 ||
-        /^https?:\/\//.test(existingData.avatarUrl) ||
-        /^data:image\/(jpeg|jpg|png|webp);base64,/.test(
-          existingData.avatarUrl,
-        ));
+    const hasValidExistingAvatar = isSafeProfileAvatarString(
+      existingData.avatarUrl,
+    );
     const hasValidExistingHandle =
       typeof existingData.handle === 'string' &&
       existingData.handle.length >= 2 &&
@@ -267,6 +288,7 @@ export async function ensureUserProfile(user: User): Promise<boolean> {
     const hasValidExistingName =
       typeof existingData.name === 'string' &&
       existingData.name.trim().length >= 1 &&
+      existingData.name.trim() === existingData.name &&
       existingData.name.length <= 80;
     const hasValidExistingBio =
       typeof existingData.bio === 'string' && existingData.bio.length <= 280;
@@ -286,16 +308,14 @@ export async function ensureUserProfile(user: User): Promise<boolean> {
       ('lastActiveAt' in existingData &&
         !(existingData.lastActiveAt instanceof Timestamp));
 
+    let attemptedBranch = 'none';
+    let attemptedPatchKeys: string[] = [];
+
     try {
       if (needsSchemaNormalization) {
-        const rawFallbackAvatar = (existingAvatar || user.photoURL || '')
-          .trim()
-          .slice(0, 160000);
-        const safeAvatarUrl =
-          /^https?:\/\//.test(rawFallbackAvatar) ||
-          /^data:image\/(jpeg|jpg|png|webp);base64,/.test(rawFallbackAvatar)
-            ? rawFallbackAvatar
-            : '';
+        const safeAvatarUrl = sanitizeAvatarFallback(
+          existingAvatar || user.photoURL || '',
+        );
         const shouldUseGoogleName =
           Boolean(user.displayName && user.displayName.trim()) &&
           (!hasValidExistingName ||
@@ -303,15 +323,16 @@ export async function ensureUserProfile(user: User): Promise<boolean> {
             existingData.name === 'World Connection Member');
         const resolvedName = (
           shouldUseGoogleName
-            ? user.displayName!.trim()
+            ? user.displayName!.replace(/[\r\n]+/g, ' ').trim()
             : hasValidExistingName
               ? existingData.name.trim()
-              : user.displayName?.trim() ||
+              : user.displayName?.replace(/[\r\n]+/g, ' ').trim() ||
                 user.email?.split('@')[0] ||
                 'World Connection Member'
         ).slice(0, 80);
 
         if (hasValidCreatedAt) {
+          attemptedBranch = 'normalize_patch';
           const patch: Record<string, unknown> = {
             updatedAt: serverTimestamp(),
           };
@@ -333,7 +354,10 @@ export async function ensureUserProfile(user: User): Promise<boolean> {
           if (!hasValidExistingBio) patch.bio = 'My Social Profile';
           if (!hasValidExistingAvatar) patch.avatarUrl = safeAvatarUrl;
           if (existingData.isPublic !== true) patch.isPublic = true;
-          if ('isOnline' in existingData && typeof existingData.isOnline !== 'boolean') {
+          if (
+            'isOnline' in existingData &&
+            typeof existingData.isOnline !== 'boolean'
+          ) {
             patch.isOnline = true;
           }
           if (
@@ -342,9 +366,11 @@ export async function ensureUserProfile(user: User): Promise<boolean> {
           ) {
             patch.lastActiveAt = serverTimestamp();
           }
+          attemptedPatchKeys = Object.keys(patch);
           await updateDoc(userRef, patch);
         } else {
-          await setDoc(userRef, {
+          attemptedBranch = 'normalize_set';
+          const fullPayload = {
             uid: user.uid,
             name: resolvedName || 'Member',
             handle: hasValidExistingHandle
@@ -370,7 +396,9 @@ export async function ensureUserProfile(user: User): Promise<boolean> {
                 : serverTimestamp(),
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
-          });
+          };
+          attemptedPatchKeys = Object.keys(fullPayload);
+          await setDoc(userRef, fullPayload);
         }
       } else if (
         user.displayName &&
@@ -378,8 +406,10 @@ export async function ensureUserProfile(user: User): Promise<boolean> {
         (existingData.name === 'Al Amana Member' ||
           existingData.name === 'World Connection Member')
       ) {
+        attemptedBranch = 'sync_google_name';
+        attemptedPatchKeys = ['name', 'updatedAt'];
         await updateDoc(userRef, {
-          name: user.displayName.trim().slice(0, 80),
+          name: user.displayName.replace(/[\r\n]+/g, ' ').trim().slice(0, 80),
           updatedAt: serverTimestamp(),
         });
       }
@@ -387,8 +417,10 @@ export async function ensureUserProfile(user: User): Promise<boolean> {
       if (isTransientOfflineError(error)) {
         return false;
       }
-      console.warn('ensureUserProfile update diagnostic:', {
-        needsSchemaNormalization,
+      const diag = {
+        branch: attemptedBranch,
+        patchKeys: attemptedPatchKeys,
+        existingKeys: keys,
         disallowedKeys,
         uidMatch: existingData.uid === user.uid,
         hasValidExistingName,
@@ -398,8 +430,10 @@ export async function ensureUserProfile(user: User): Promise<boolean> {
         isPublic: existingData.isPublic === true,
         hasValidCreatedAt,
         hasValidUpdatedAt,
-      });
-      handleFirestoreError(error, OperationType.UPDATE, userPath);
+      };
+      const baseMsg = error instanceof Error ? error.message : String(error);
+      const enriched = new Error(`${baseMsg} | diag=${JSON.stringify(diag)}`);
+      handleFirestoreError(enriched, OperationType.UPDATE, userPath);
     }
   }
 
@@ -2771,6 +2805,16 @@ export async function publishFirestoreChannelPost(params: {
   }
 }
 
+export interface SponsoredAdMediaAttachment {
+  mediaUrl: string;
+  mediaType: 'image' | 'video';
+  mediaMimeType?: string;
+  mediaPoster?: string;
+  mediaDuration?: number;
+  mediaWidth?: number;
+  mediaHeight?: number;
+}
+
 export async function createSponsoredPost(params: {
   authorId: string;
   businessName: string;
@@ -2778,6 +2822,7 @@ export async function createSponsoredPost(params: {
   text: string;
   ctaLabel: string;
   actionUrl: string;
+  media?: SponsoredAdMediaAttachment;
 }): Promise<string> {
   const cleanBiz = params.businessName.trim().slice(0, 80);
   const cleanHeadline = params.headline.trim().slice(0, 120);
@@ -2794,18 +2839,58 @@ export async function createSponsoredPost(params: {
 
   const adRef = doc(collection(db, 'sponsored_posts'));
   const path = `sponsored_posts/${adRef.id}`;
+  const payload: Record<string, unknown> = {
+    authorId: params.authorId,
+    businessName: cleanBiz,
+    headline: cleanHeadline,
+    text: cleanText,
+    ctaLabel: cleanCta,
+    actionUrl: cleanUrl,
+    status: 'active',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (params.media && /^https:\/\//i.test(params.media.mediaUrl)) {
+    payload.mediaUrl = params.media.mediaUrl.trim().slice(0, 1024);
+    payload.mediaType = params.media.mediaType;
+    if (params.media.mediaMimeType) {
+      payload.mediaMimeType = params.media.mediaMimeType.slice(0, 80);
+    }
+    if (
+      params.media.mediaPoster &&
+      params.media.mediaPoster.length <= 120000
+    ) {
+      payload.mediaPoster = params.media.mediaPoster;
+    }
+    if (typeof params.media.mediaDuration === 'number') {
+      payload.mediaDuration = Math.max(
+        0,
+        Math.min(180, Math.round(params.media.mediaDuration)),
+      );
+    }
+    if (
+      typeof params.media.mediaWidth === 'number' &&
+      params.media.mediaWidth >= 1
+    ) {
+      payload.mediaWidth = Math.min(
+        4096,
+        Math.round(params.media.mediaWidth),
+      );
+    }
+    if (
+      typeof params.media.mediaHeight === 'number' &&
+      params.media.mediaHeight >= 1
+    ) {
+      payload.mediaHeight = Math.min(
+        4096,
+        Math.round(params.media.mediaHeight),
+      );
+    }
+  }
+
   try {
-    await setDoc(adRef, {
-      authorId: params.authorId,
-      businessName: cleanBiz,
-      headline: cleanHeadline,
-      text: cleanText,
-      ctaLabel: cleanCta,
-      actionUrl: cleanUrl,
-      status: 'active',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(adRef, payload);
     return adRef.id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);

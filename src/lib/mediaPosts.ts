@@ -22,7 +22,7 @@ import {
   uploadToCloudinary,
 } from './cloudinary';
 
-export const MAX_SHORT_VIDEO_SECONDS = 60;
+export const MAX_SHORT_VIDEO_SECONDS = 120;
 export const MAX_CHAT_VIDEO_SECONDS = 180;
 export const MAX_CHANNEL_VIDEO_SECONDS = 1200;
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
@@ -494,7 +494,7 @@ export async function processVideoForUpload(
     if (meta.duration <= 0) {
       throw new Error('INVALID_MEDIA');
     }
-    if (meta.duration > options.maxDurationSec) {
+    if (meta.duration > options.maxDurationSec + 0.5) {
       throw new Error('VIDEO_TOO_LONG');
     }
 
@@ -709,9 +709,7 @@ export async function processShortVideoForPost(
 ): Promise<ProcessedPostMedia> {
   const cloudinaryReady = isCloudinaryConfigured();
   return processVideoForUpload(file, {
-    maxDurationSec: cloudinaryReady
-      ? MAX_CHAT_VIDEO_SECONDS
-      : MAX_SHORT_VIDEO_SECONDS,
+    maxDurationSec: MAX_SHORT_VIDEO_SECONDS,
     maxBytes: cloudinaryReady ? MAX_CLOUDINARY_VIDEO_BYTES : MAX_UPLOAD_BYTES,
     allowRealtimeCompression: !cloudinaryReady,
     onCompressProgress,
@@ -761,6 +759,27 @@ export async function uploadFeedPostMedia(params: {
     signal,
   });
   return { mediaId };
+}
+
+export async function uploadSponsoredAdMedia(params: {
+  media: ProcessedPostMedia;
+  onProgress?: (pct: number) => void;
+  signal?: AbortSignal;
+}): Promise<{ mediaUrl: string }> {
+  const { media, onProgress, signal } = params;
+  if (signal?.aborted) {
+    throw new Error('ABORTED');
+  }
+  const uploaded = await uploadToCloudinary({
+    file: media.blob,
+    resourceType: media.mediaType,
+    scope: 'posts',
+    optimizePreset:
+      media.mediaType === 'video' ? 'feed_video' : 'feed_image',
+    onProgress,
+    signal,
+  });
+  return { mediaUrl: uploaded.optimizedUrl };
 }
 
 export async function uploadAvatarToCloudinary(

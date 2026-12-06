@@ -1164,6 +1164,36 @@
           "maxLength": 512,
           "pattern": "^(|https?://.*)$"
         },
+        "mediaUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "pattern": "^https://(firebasestorage\\.googleapis\\.com|storage\\.googleapis\\.com|res\\.cloudinary\\.com/[a-zA-Z0-9_\\-]+/(image|video)/upload)/.*$"
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["image", "video"]
+        },
+        "mediaMimeType": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80,
+          "pattern": "^(image/(jpeg|jpg|png|webp)|video/(mp4|webm|quicktime))$"
+        },
+        "mediaPoster": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120000
+        },
+        "mediaDuration": {
+          "type": "integer"
+        },
+        "mediaWidth": {
+          "type": "integer"
+        },
+        "mediaHeight": {
+          "type": "integer"
+        },
         "status": {
           "type": "string",
           "enum": ["active", "paused"]

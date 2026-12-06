@@ -231,7 +231,9 @@ service cloud.firestore {
           'authorId', 'businessName', 'headline', 'text', 'ctaLabel', 'actionUrl', 'status', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'authorId', 'businessName', 'headline', 'text', 'ctaLabel', 'actionUrl', 'status', 'createdAt', 'updatedAt'
+          'authorId', 'businessName', 'headline', 'text', 'ctaLabel', 'actionUrl', 'status',
+          'mediaUrl', 'mediaType', 'mediaMimeType', 'mediaPoster',
+          'mediaDuration', 'mediaWidth', 'mediaHeight', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.authorId)
         && data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 80
@@ -239,6 +241,14 @@ service cloud.firestore {
         && data.text is string && data.text.size() >= 1 && data.text.size() <= 2000
         && data.ctaLabel is string && data.ctaLabel.size() >= 1 && data.ctaLabel.size() <= 40
         && data.actionUrl is string && data.actionUrl.size() <= 512 && data.actionUrl.matches('^(|https?://.*)$')
+        && (!('mediaUrl' in data) || isValidStorageMediaUrl(data.mediaUrl))
+        && (!('mediaType' in data) || data.mediaType in ['image', 'video'])
+        && (('mediaType' in data) == ('mediaUrl' in data))
+        && (!('mediaMimeType' in data) || isValidMediaMimeType(data.mediaMimeType))
+        && (!('mediaPoster' in data) || isValidMediaPoster(data.mediaPoster))
+        && (!('mediaDuration' in data) || (data.mediaDuration is int && data.mediaDuration >= 0 && data.mediaDuration <= 180))
+        && (!('mediaWidth' in data) || (data.mediaWidth is int && data.mediaWidth >= 1 && data.mediaWidth <= 4096))
+        && (!('mediaHeight' in data) || (data.mediaHeight is int && data.mediaHeight >= 1 && data.mediaHeight <= 4096))
         && data.status in ['active', 'paused']
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -866,7 +876,7 @@ service cloud.firestore {
             && (
               (
                 incoming().updatedAt == request.time
-                && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'bio', 'avatarUrl', 'updatedAt'])
+                && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'bio', 'avatarUrl', 'isOnline', 'lastActiveAt', 'updatedAt'])
               )
               ||
               (

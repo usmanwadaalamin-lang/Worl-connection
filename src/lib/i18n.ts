@@ -231,6 +231,9 @@ export interface Translations {
   noSponsoredAds: string;
   toastAdPublished: string;
   errInvalidUrl: string;
+  adMediaLabel: string;
+  adPhotoBtn: string;
+  adVideoBtn: string;
   vipBadge: string;
   vipChannelToggleLabel: string;
   vipChannelToggleHint: string;
@@ -855,6 +858,9 @@ const HAUSA: Translations = {
   noSponsoredAds: 'Babu talla tukuna. Ƙirƙiri tallanka na farko a sama.',
   toastAdPublished: 'An wallafa sabon talla!',
   errInvalidUrl: 'Link dole ya fara da https:// ko http://',
+  adMediaLabel: 'Bidiyo ko Hoton Talla (Na Zaɓi)',
+  adPhotoBtn: 'Hoton Talla',
+  adVideoBtn: 'Bidiyon Talla (har minti 2)',
   vipBadge: 'VIP',
   vipChannelToggleLabel: 'VIP Channel (Na Kuɗi)',
   vipChannelToggleHint:
@@ -1060,10 +1066,10 @@ const HAUSA: Translations = {
   shortVideosFilter: 'Gajerun Bidiyo',
   photosFilter: 'Hotuna',
   allPostsFilter: 'Duka',
-  shortVideoDurationHint: 'Gajeran bidiyo har zuwa daƙiƙa 60 (≤ 10MB)',
-  videoTooLongErr: 'Bidiyon ya wuce daƙiƙa 60. Zaɓi gajeran bidiyo (≤ 60s).',
+  shortVideoDurationHint: 'Bidiyo har zuwa minti 2 (≤ 100MB)',
+  videoTooLongErr: 'Bidiyon ya wuce minti 2. Zaɓi bidiyo mai tsawon ≤ minti 2.',
   videoTooLargeErr:
-    'Girman fayil ɗin ya yi yawa (max 10MB). Rage tsawon bidiyon ka sake gwadawa.',
+    'Girman fayil ɗin ya yi yawa (max 100MB). Rage girman bidiyon ka sake gwadawa.',
   invalidMediaErr: 'Ba a gane wannan hoto ko bidiyon ba. Zaɓi JPG/PNG/WebP ko MP4/WebM.',
   compressingVideoLabel: 'Ana rage girman bidiyo...',
   uploadingMediaLabel: 'Ana ɗaurawa...',
@@ -1489,6 +1495,9 @@ const ENGLISH: Translations = {
   noSponsoredAds: 'No sponsored posts yet. Create your first promotion above.',
   toastAdPublished: 'Sponsored post published!',
   errInvalidUrl: 'Link must start with https:// or http://',
+  adMediaLabel: 'Ad Video or Photo (Optional)',
+  adPhotoBtn: 'Ad Photo',
+  adVideoBtn: 'Ad Video (up to 2m)',
   vipBadge: 'VIP',
   vipChannelToggleLabel: 'VIP Channel (Paid Access)',
   vipChannelToggleHint:
@@ -1693,10 +1702,10 @@ const ENGLISH: Translations = {
   shortVideosFilter: 'Short Videos',
   photosFilter: 'Photos',
   allPostsFilter: 'All',
-  shortVideoDurationHint: 'Short video up to 60 seconds (≤ 10MB)',
-  videoTooLongErr: 'Video exceeds 60 seconds. Please pick a shorter clip.',
+  shortVideoDurationHint: 'Video up to 2 minutes (≤ 100MB)',
+  videoTooLongErr: 'Video exceeds 2 minutes. Please pick a clip up to 2 minutes.',
   videoTooLargeErr:
-    'File size is too large (max 10MB). Please trim the clip and try again.',
+    'File size is too large (max 100MB). Please trim the clip and try again.',
   invalidMediaErr: 'Unsupported photo or video format. Please choose JPG/PNG/WebP or MP4/WebM.',
   compressingVideoLabel: 'Optimizing video...',
   uploadingMediaLabel: 'Uploading...',
