@@ -141,7 +141,7 @@ export function AuthPage({
   };
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-4 sm:p-6 gap-5">
+    <div className="relative min-h-[100dvh] overflow-hidden bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-4 sm:p-6 gap-5">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(16,185,129,0.10),transparent_45%),radial-gradient(circle_at_bottom_right,rgba(20,184,166,0.08),transparent_45%)] dark:bg-[radial-gradient(circle_at_top_left,rgba(16,185,129,0.14),transparent_48%),radial-gradient(circle_at_bottom_right,rgba(20,184,166,0.10),transparent_48%)]"

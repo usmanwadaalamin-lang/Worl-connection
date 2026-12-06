@@ -2520,8 +2520,8 @@ export function ChatView({
       className={`relative bg-white dark:bg-slate-900 lg:border lg:border-slate-200/80 dark:lg:border-slate-800/90 lg:rounded-3xl overflow-hidden grid grid-cols-1 md:grid-cols-[340px_1fr] lg:grid-cols-[364px_1fr] lg:shadow-[0_1px_3px_rgba(15,23,42,0.04)] ${
         mobileThreadOpen
           ? 'h-[100dvh] lg:h-[calc(100dvh-2rem)]'
-          : 'h-[calc(100dvh-7.5rem)] lg:h-[calc(100dvh-2rem)]'
-      } min-h-[420px] lg:min-h-[600px]`}
+          : 'flex-1 min-h-0 h-full lg:flex-none lg:h-[calc(100dvh-2rem)]'
+      } lg:min-h-[600px]`}
     >
       {/* Left Pane: Modern Chats List */}
       <aside

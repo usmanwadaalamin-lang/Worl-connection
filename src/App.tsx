@@ -1755,7 +1755,7 @@ export default function App() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-6">
+      <div className="min-h-[100dvh] bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-6">
         <div className="flex items-center gap-3 text-sm font-medium text-slate-600 dark:text-slate-300">
           <Loader2 className="w-5 h-5 animate-spin text-emerald-600" />
           <span>{t.connectingApp}</span>
@@ -2031,30 +2031,36 @@ export default function App() {
   const isMobileChatThread = tab === 'chat' && mobileThreadOpen;
 
   return (
-    <div className="min-h-screen bg-slate-50/70 lg:bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div
+      className={`bg-slate-50/70 lg:bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 ${
+        tab === 'chat'
+          ? 'h-[100dvh] overflow-hidden flex flex-col lg:block lg:h-auto lg:min-h-[100dvh] lg:overflow-visible'
+          : 'min-h-[100dvh]'
+      }`}
+    >
       {/* Modern Compact Sticky Top Bar (hidden inside active chat thread for full-screen chat) */}
       {!isMobileChatThread && (
-        <header className="lg:hidden sticky top-0 z-30 h-14 px-3.5 sm:px-5 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-b border-slate-200/70 dark:border-slate-800/80 flex items-center justify-between gap-2">
+        <header className="lg:hidden sticky top-0 z-30 shrink-0 h-14 px-2.5 sm:px-5 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-b border-slate-200/70 dark:border-slate-800/80 flex items-center justify-between gap-1.5 sm:gap-2 overflow-hidden">
           <button
             type="button"
             onClick={() => {
               setMobileThreadOpen(false);
               setTab('chat');
             }}
-            className="inline-flex items-center gap-2 text-left min-w-0 shrink-0"
+            className="inline-flex items-center gap-1.5 sm:gap-2 text-left min-w-0 flex-1"
           >
             <img
               src="/pwa-192x192.png"
               alt=""
               aria-hidden="true"
-              className="w-7 h-7 rounded-xl object-cover ring-1 ring-emerald-500/20 shadow-xs shrink-0"
+              className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg sm:rounded-xl object-cover ring-1 ring-emerald-500/20 shadow-xs shrink-0"
             />
-            <span className="font-display text-[17px] sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
+            <span className="font-display text-[15px] sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 truncate">
               {t.appName}
             </span>
           </button>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setServicesHubOpen(true)}
@@ -2129,16 +2135,16 @@ export default function App() {
 
       {/* Full-Width Responsive Shell (Edge-to-edge on mobile, wide 2-or-3 column workspace on desktop) */}
       <div
-        className={`w-full max-w-[1600px] mx-auto grid grid-cols-1 items-start ${
+        className={`w-full max-w-[1600px] mx-auto ${
           tab === 'chat'
-            ? 'lg:grid-cols-[248px_minmax(0,1fr)]'
-            : 'lg:grid-cols-[248px_minmax(0,1fr)] xl:grid-cols-[248px_minmax(0,1fr)_312px]'
+            ? 'flex-1 min-h-0 flex flex-col lg:grid lg:flex-none lg:grid-cols-[248px_minmax(0,1fr)] items-stretch lg:items-start'
+            : 'grid grid-cols-1 items-start lg:grid-cols-[248px_minmax(0,1fr)] xl:grid-cols-[248px_minmax(0,1fr)_312px]'
         } ${
           isMobileChatThread
             ? 'px-0 py-0 lg:px-6 lg:py-4 gap-0 lg:gap-5'
             : tab === 'chat'
-              ? 'px-0 py-0 pb-16 lg:px-6 lg:py-4 lg:pb-4 gap-0 lg:gap-5'
-              : 'px-3 sm:px-6 lg:px-6 py-3.5 lg:py-4 pb-22 lg:pb-8 gap-5'
+              ? 'px-0 py-0 pb-[calc(4.25rem+env(safe-area-inset-bottom))] lg:px-6 lg:py-4 lg:pb-4 gap-0 lg:gap-5'
+              : 'px-3 sm:px-6 lg:px-6 py-3.5 lg:py-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-8 gap-5'
         }`}
       >
         {/* Desktop Left Navigation Rail */}
@@ -2306,14 +2312,24 @@ export default function App() {
         </aside>
 
         {/* Center Viewport */}
-        <main className="min-w-0 space-y-4">
-          {!isMobileChatThread && <PWAInstallBanner pwa={pwa} t={t} />}
-          {!isMobileChatThread && !pwa.showInstallBanner && (
-            <NotificationPromptBanner
-              notif={webNotif}
-              t={t}
-              onShowToast={(msg) => setToast(msg)}
-            />
+        <main
+          className={`min-w-0 ${
+            tab === 'chat'
+              ? 'flex-1 min-h-0 flex flex-col lg:block lg:space-y-4'
+              : 'space-y-4'
+          }`}
+        >
+          {!isMobileChatThread && (
+            <div className={tab === 'chat' ? 'shrink-0 px-3 pt-2 lg:px-0 lg:pt-0 empty:hidden' : 'empty:hidden'}>
+              <PWAInstallBanner pwa={pwa} t={t} />
+              {!pwa.showInstallBanner && (
+                <NotificationPromptBanner
+                  notif={webNotif}
+                  t={t}
+                  onShowToast={(msg) => setToast(msg)}
+                />
+              )}
+            </div>
           )}
           {tab === 'chat' && (
             <ChatView
@@ -2520,7 +2536,7 @@ export default function App() {
       {!isMobileChatThread && (
         <nav
           aria-label="Mobile Navigation"
-          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 pb-[env(safe-area-inset-bottom)] bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-t border-slate-200/70 dark:border-slate-800/80 grid grid-cols-5 items-center shadow-[0_-4px_20px_rgba(15,23,42,0.04)]"
+          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 min-h-[64px] pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-t border-slate-200/70 dark:border-slate-800/80 grid grid-cols-5 items-center shadow-[0_-4px_20px_rgba(15,23,42,0.04)]"
         >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -2536,14 +2552,14 @@ export default function App() {
                 setTab(item.id);
               }}
               aria-current={active ? 'page' : undefined}
-              className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-all relative ${
+              className={`min-h-[48px] py-0.5 flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-all relative ${
                 active
                   ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
                   : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
               }`}
             >
               <div
-                className={`relative px-4 py-1 rounded-full transition-all ${
+                className={`relative px-3 py-1 rounded-full transition-all ${
                   active
                     ? 'bg-emerald-500/12 dark:bg-emerald-500/20'
                     : 'bg-transparent'
@@ -2551,12 +2567,12 @@ export default function App() {
               >
                 <Icon className="w-[19px] h-[19px]" />
                 {typeof item.badge === 'number' && item.badge > 0 && (
-                  <span className="absolute -top-0.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-emerald-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums ring-2 ring-white dark:ring-slate-900">
+                  <span className="absolute -top-0.5 right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-emerald-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums ring-2 ring-white dark:ring-slate-900">
                     {item.badge > 99 ? '99+' : item.badge}
                   </span>
                 )}
               </div>
-              <span className="truncate max-w-[74px] text-[10px] tracking-tight">
+              <span className="truncate max-w-[74px] text-[10px] leading-tight tracking-tight">
                 {item.label}
               </span>
             </button>
