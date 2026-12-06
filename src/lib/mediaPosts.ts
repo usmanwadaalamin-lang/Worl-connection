@@ -15,6 +15,12 @@ import {
   uploadBytesResumable,
 } from 'firebase/storage';
 import { db, handleFirestoreError, OperationType, storage } from './firebase';
+import {
+  isCloudinaryConfigured,
+  MAX_CLOUDINARY_IMAGE_BYTES,
+  MAX_CLOUDINARY_VIDEO_BYTES,
+  uploadToCloudinary,
+} from './cloudinary';
 
 export const MAX_SHORT_VIDEO_SECONDS = 60;
 export const MAX_CHAT_VIDEO_SECONDS = 180;
@@ -701,12 +707,81 @@ export async function processShortVideoForPost(
   file: File,
   onCompressProgress?: (pct: number) => void,
 ): Promise<ProcessedPostMedia> {
+  const cloudinaryReady = isCloudinaryConfigured();
   return processVideoForUpload(file, {
-    maxDurationSec: MAX_SHORT_VIDEO_SECONDS,
-    maxBytes: MAX_UPLOAD_BYTES,
-    allowRealtimeCompression: true,
+    maxDurationSec: cloudinaryReady
+      ? MAX_CHAT_VIDEO_SECONDS
+      : MAX_SHORT_VIDEO_SECONDS,
+    maxBytes: cloudinaryReady ? MAX_CLOUDINARY_VIDEO_BYTES : MAX_UPLOAD_BYTES,
+    allowRealtimeCompression: !cloudinaryReady,
     onCompressProgress,
   });
+}
+
+export async function uploadFeedPostMedia(params: {
+  authorId: string;
+  media: ProcessedPostMedia;
+  onProgress?: (pct: number) => void;
+  signal?: AbortSignal;
+}): Promise<{ mediaId?: string; mediaUrl?: string }> {
+  const { authorId, media, onProgress, signal } = params;
+  if (signal?.aborted) {
+    throw new Error('ABORTED');
+  }
+
+  if (isCloudinaryConfigured()) {
+    try {
+      const uploaded = await uploadToCloudinary({
+        file: media.blob,
+        resourceType: media.mediaType,
+        scope: 'posts',
+        optimizePreset:
+          media.mediaType === 'video' ? 'feed_video' : 'feed_image',
+        onProgress,
+        signal,
+      });
+      return { mediaUrl: uploaded.optimizedUrl };
+    } catch (err) {
+      if (err instanceof Error && err.message === 'ABORTED') {
+        throw err;
+      }
+      if (
+        media.blob.size > MAX_UPLOAD_BYTES ||
+        media.durationSec > MAX_SHORT_VIDEO_SECONDS
+      ) {
+        throw err;
+      }
+    }
+  }
+
+  const mediaId = await uploadPostMedia({
+    authorId,
+    media,
+    onProgress,
+    signal,
+  });
+  return { mediaId };
+}
+
+export async function uploadAvatarToCloudinary(
+  file: File,
+): Promise<string | null> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Please choose a JPEG, PNG, or WebP image.');
+  }
+  if (file.size > MAX_CLOUDINARY_IMAGE_BYTES) {
+    throw new Error('Selected image is too large. Please try a smaller photo.');
+  }
+  if (!isCloudinaryConfigured()) {
+    return null;
+  }
+  const uploaded = await uploadToCloudinary({
+    file,
+    resourceType: 'image',
+    scope: 'avatars',
+    optimizePreset: 'avatar',
+  });
+  return uploaded.optimizedUrl;
 }
 
 export async function uploadPostMedia(params: {
@@ -954,6 +1029,26 @@ export async function uploadChatOrChannelMedia(params: {
 
   if (signal?.aborted) {
     throw new Error('ABORTED');
+  }
+
+  if (isCloudinaryConfigured()) {
+    try {
+      const uploaded = await uploadToCloudinary({
+        file: media.blob,
+        resourceType: media.mediaType,
+        scope,
+        optimizePreset:
+          media.mediaType === 'video' ? 'chat_video' : 'chat_image',
+        onProgress,
+        signal,
+      });
+      return { mediaUrl: uploaded.optimizedUrl };
+    } catch (err) {
+      if (err instanceof Error && err.message === 'ABORTED') {
+        throw err;
+      }
+      // Fall back to Firebase Storage or Firestore chunk storage if needed
+    }
   }
 
   const storageEnabled =

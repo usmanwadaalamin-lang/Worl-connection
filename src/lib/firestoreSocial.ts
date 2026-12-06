@@ -178,12 +178,20 @@ async function retryOnOffline<T>(fn: () => Promise<T>, attempts = 3): Promise<T>
 export async function ensureUserProfile(user: User): Promise<boolean> {
   const userPath = `users/${user.uid}`;
   const privatePath = `users/${user.uid}/private/info`;
+  const userRef = doc(db, 'users', user.uid);
 
+  let snap;
   try {
-    const userRef = doc(db, 'users', user.uid);
-    const snap = await retryOnOffline(() => getDoc(userRef));
+    snap = await retryOnOffline(() => getDoc(userRef));
+  } catch (error) {
+    if (isTransientOfflineError(error)) {
+      return false;
+    }
+    handleFirestoreError(error, OperationType.GET, userPath);
+  }
 
-    if (!snap.exists()) {
+  if (!snap.exists()) {
+    try {
       const displayName = (
         user.displayName ||
         user.email?.split('@')[0] ||
@@ -191,6 +199,15 @@ export async function ensureUserProfile(user: User): Promise<boolean> {
       )
         .trim()
         .slice(0, 80);
+      const rawAvatar = (user.photoURL || '')
+        .replace(/[\r\n]+/g, '')
+        .trim()
+        .slice(0, 160000);
+      const safeAvatarUrl =
+        /^https?:\/\//.test(rawAvatar) ||
+        /^data:image\/(jpeg|jpg|png|webp);base64,/.test(rawAvatar)
+          ? rawAvatar
+          : '';
 
       await setDoc(userRef, {
         uid: user.uid,
@@ -202,29 +219,188 @@ export async function ensureUserProfile(user: User): Promise<boolean> {
           user.uid,
         ),
         bio: 'My Social Profile',
-        avatarUrl: (user.photoURL || '').slice(0, 160000),
+        avatarUrl: safeAvatarUrl,
         isPublic: true,
-        isOnline: true,
-        lastActiveAt: serverTimestamp(),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-    } else if (
-      user.displayName &&
-      user.displayName.trim() &&
-      (snap.data().name === 'Al Amana Member' ||
-        snap.data().name === 'World Connection Member')
-    ) {
-      await updateDoc(userRef, {
-        name: user.displayName.trim().slice(0, 80),
-        updatedAt: serverTimestamp(),
+      void updateUserPresence(user.uid, true);
+    } catch (error) {
+      if (isTransientOfflineError(error)) {
+        return false;
+      }
+      handleFirestoreError(error, OperationType.CREATE, userPath);
+    }
+  } else {
+    const existingData = snap.data();
+    const allowedKeys = new Set([
+      'uid',
+      'name',
+      'handle',
+      'bio',
+      'avatarUrl',
+      'isPublic',
+      'isOnline',
+      'lastActiveAt',
+      'createdAt',
+      'updatedAt',
+    ]);
+    const keys = Object.keys(existingData);
+    const disallowedKeys = keys.filter((k) => !allowedKeys.has(k));
+    const existingAvatar =
+      typeof existingData.avatarUrl === 'string'
+        ? existingData.avatarUrl.trim()
+        : '';
+    const hasValidExistingAvatar =
+      typeof existingData.avatarUrl === 'string' &&
+      existingData.avatarUrl.length <= 160000 &&
+      (existingData.avatarUrl.length === 0 ||
+        /^https?:\/\//.test(existingData.avatarUrl) ||
+        /^data:image\/(jpeg|jpg|png|webp);base64,/.test(
+          existingData.avatarUrl,
+        ));
+    const hasValidExistingHandle =
+      typeof existingData.handle === 'string' &&
+      existingData.handle.length >= 2 &&
+      existingData.handle.length <= 40 &&
+      /^@[a-zA-Z0-9_]+$/.test(existingData.handle);
+    const hasValidExistingName =
+      typeof existingData.name === 'string' &&
+      existingData.name.trim().length >= 1 &&
+      existingData.name.length <= 80;
+    const hasValidExistingBio =
+      typeof existingData.bio === 'string' && existingData.bio.length <= 280;
+    const hasValidCreatedAt = existingData.createdAt instanceof Timestamp;
+    const hasValidUpdatedAt = existingData.updatedAt instanceof Timestamp;
+    const needsSchemaNormalization =
+      disallowedKeys.length > 0 ||
+      existingData.uid !== user.uid ||
+      !hasValidExistingName ||
+      !hasValidExistingHandle ||
+      !hasValidExistingBio ||
+      !hasValidExistingAvatar ||
+      existingData.isPublic !== true ||
+      !hasValidCreatedAt ||
+      !hasValidUpdatedAt ||
+      ('isOnline' in existingData && typeof existingData.isOnline !== 'boolean') ||
+      ('lastActiveAt' in existingData &&
+        !(existingData.lastActiveAt instanceof Timestamp));
+
+    try {
+      if (needsSchemaNormalization) {
+        const rawFallbackAvatar = (existingAvatar || user.photoURL || '')
+          .trim()
+          .slice(0, 160000);
+        const safeAvatarUrl =
+          /^https?:\/\//.test(rawFallbackAvatar) ||
+          /^data:image\/(jpeg|jpg|png|webp);base64,/.test(rawFallbackAvatar)
+            ? rawFallbackAvatar
+            : '';
+        const shouldUseGoogleName =
+          Boolean(user.displayName && user.displayName.trim()) &&
+          (!hasValidExistingName ||
+            existingData.name === 'Al Amana Member' ||
+            existingData.name === 'World Connection Member');
+        const resolvedName = (
+          shouldUseGoogleName
+            ? user.displayName!.trim()
+            : hasValidExistingName
+              ? existingData.name.trim()
+              : user.displayName?.trim() ||
+                user.email?.split('@')[0] ||
+                'World Connection Member'
+        ).slice(0, 80);
+
+        if (hasValidCreatedAt) {
+          const patch: Record<string, unknown> = {
+            updatedAt: serverTimestamp(),
+          };
+          for (const badKey of disallowedKeys) {
+            patch[badKey] = deleteField();
+          }
+          if (existingData.uid !== user.uid) patch.uid = user.uid;
+          if (!hasValidExistingName || shouldUseGoogleName) {
+            patch.name = resolvedName || 'Member';
+          }
+          if (!hasValidExistingHandle) {
+            patch.handle = buildHandle(
+              user.displayName,
+              user.email,
+              user.phoneNumber,
+              user.uid,
+            );
+          }
+          if (!hasValidExistingBio) patch.bio = 'My Social Profile';
+          if (!hasValidExistingAvatar) patch.avatarUrl = safeAvatarUrl;
+          if (existingData.isPublic !== true) patch.isPublic = true;
+          if ('isOnline' in existingData && typeof existingData.isOnline !== 'boolean') {
+            patch.isOnline = true;
+          }
+          if (
+            'lastActiveAt' in existingData &&
+            !(existingData.lastActiveAt instanceof Timestamp)
+          ) {
+            patch.lastActiveAt = serverTimestamp();
+          }
+          await updateDoc(userRef, patch);
+        } else {
+          await setDoc(userRef, {
+            uid: user.uid,
+            name: resolvedName || 'Member',
+            handle: hasValidExistingHandle
+              ? existingData.handle
+              : buildHandle(
+                  user.displayName,
+                  user.email,
+                  user.phoneNumber,
+                  user.uid,
+                ),
+            bio: hasValidExistingBio
+              ? existingData.bio
+              : 'My Social Profile',
+            avatarUrl: safeAvatarUrl,
+            isPublic: true,
+            isOnline:
+              typeof existingData.isOnline === 'boolean'
+                ? existingData.isOnline
+                : true,
+            lastActiveAt:
+              existingData.lastActiveAt instanceof Timestamp
+                ? existingData.lastActiveAt
+                : serverTimestamp(),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } else if (
+        user.displayName &&
+        user.displayName.trim() &&
+        (existingData.name === 'Al Amana Member' ||
+          existingData.name === 'World Connection Member')
+      ) {
+        await updateDoc(userRef, {
+          name: user.displayName.trim().slice(0, 80),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch (error) {
+      if (isTransientOfflineError(error)) {
+        return false;
+      }
+      console.warn('ensureUserProfile update diagnostic:', {
+        needsSchemaNormalization,
+        disallowedKeys,
+        uidMatch: existingData.uid === user.uid,
+        hasValidExistingName,
+        hasValidExistingHandle,
+        hasValidExistingBio,
+        hasValidExistingAvatar,
+        isPublic: existingData.isPublic === true,
+        hasValidCreatedAt,
+        hasValidUpdatedAt,
       });
+      handleFirestoreError(error, OperationType.UPDATE, userPath);
     }
-  } catch (error) {
-    if (isTransientOfflineError(error)) {
-      return false;
-    }
-    handleFirestoreError(error, OperationType.WRITE, userPath);
   }
 
   try {
@@ -341,7 +517,8 @@ export async function compressAvatarImage(file: File): Promise<string> {
 }
 
 export interface PostMediaAttachment {
-  mediaId: string;
+  mediaId?: string;
+  mediaUrl?: string;
   mediaType: 'image' | 'video';
   mediaMimeType: string;
   mediaPoster: string;
@@ -376,7 +553,12 @@ export async function createFirestorePost(
   };
 
   if (media) {
-    payload.mediaId = media.mediaId;
+    if (media.mediaId) {
+      payload.mediaId = media.mediaId;
+    }
+    if (media.mediaUrl) {
+      payload.mediaUrl = media.mediaUrl.slice(0, 1024);
+    }
     payload.mediaType = media.mediaType;
     payload.mediaMimeType = media.mediaMimeType.slice(0, 80);
     payload.mediaPoster =
@@ -385,7 +567,7 @@ export async function createFirestorePost(
         : '';
     payload.mediaDuration = Math.max(
       0,
-      Math.min(60, Math.round(media.mediaDuration)),
+      Math.min(180, Math.round(media.mediaDuration)),
     );
     payload.mediaWidth = Math.max(1, Math.min(4096, Math.round(media.mediaWidth)));
     payload.mediaHeight = Math.max(

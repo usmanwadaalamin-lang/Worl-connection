@@ -68,7 +68,9 @@ export function PostCard({
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [showAnalysis, setShowAnalysis] = useState(Boolean(post.analysis));
 
-  const [resolvedMediaUrl, setResolvedMediaUrl] = useState<string | null>(null);
+  const [resolvedMediaUrl, setResolvedMediaUrl] = useState<string | null>(
+    post.mediaType === 'image' ? (post.mediaUrl ?? null) : null,
+  );
   const [mediaLoading, setMediaLoading] = useState(false);
   const [mediaLoadError, setMediaLoadError] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -77,9 +79,15 @@ export function PostCard({
 
   useBackHandler(lightboxOpen, () => setLightboxOpen(false));
 
-  // Automatically load full-resolution image for photo posts (or use poster immediately)
   useEffect(() => {
-    if (post.mediaType !== 'image' || !post.mediaId) return;
+    setResolvedMediaUrl(
+      post.mediaType === 'image' ? (post.mediaUrl ?? null) : null,
+    );
+  }, [post.mediaType, post.mediaUrl, post.mediaId]);
+
+  // Automatically load full-resolution image for photo posts (or use poster/mediaUrl immediately)
+  useEffect(() => {
+    if (post.mediaType !== 'image' || post.mediaUrl || !post.mediaId) return;
     let cancelled = false;
     loadPostMediaUrl(post.mediaId, post.mediaMimeType)
       .then((url) => {
@@ -91,7 +99,7 @@ export function PostCard({
     return () => {
       cancelled = true;
     };
-  }, [post.mediaId, post.mediaType, post.mediaMimeType]);
+  }, [post.mediaId, post.mediaUrl, post.mediaType, post.mediaMimeType]);
 
   useEffect(() => {
     const likePath = `posts/${post.id}/likes/${currentUserId}`;
@@ -186,6 +194,10 @@ export function PostCard({
   const handlePlayShortVideo = async () => {
     if (onOpenReels) {
       onOpenReels(post);
+      return;
+    }
+    if (post.mediaUrl) {
+      setResolvedMediaUrl(post.mediaUrl);
       return;
     }
     if (!post.mediaId || mediaLoading) return;
@@ -311,6 +323,7 @@ export function PostCard({
                 <img
                   src={displayImageSrc}
                   alt={post.text || `${post.user} photo`}
+                  referrerPolicy="no-referrer"
                   className="w-full max-h-[440px] object-cover hover:opacity-95 transition-opacity"
                   loading="lazy"
                 />

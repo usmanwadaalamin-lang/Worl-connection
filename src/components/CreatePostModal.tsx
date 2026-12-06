@@ -15,7 +15,7 @@ import {
   ProcessedPostMedia,
   processImageForPost,
   processShortVideoForPost,
-  uploadPostMedia,
+  uploadFeedPostMedia,
 } from '../lib/mediaPosts';
 
 interface CreatePostModalProps {
@@ -55,6 +55,7 @@ export function CreatePostModal({
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const triggeredInitialPickRef = useRef(false);
+  const uploadAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (!isOpen) {
@@ -96,7 +97,12 @@ export function CreatePostModal({
   };
 
   const resetAndClose = () => {
-    if (publishing || processingMedia) return;
+    if (processingMedia) return;
+    if (publishing) {
+      uploadAbortRef.current?.abort();
+      uploadAbortRef.current = null;
+      return;
+    }
     clearSelectedMedia();
     setText('');
     setDraftPrompt('');
@@ -163,19 +169,23 @@ export function CreatePostModal({
     const trimmed = text.trim();
     if ((!trimmed && !selectedMedia) || publishing || processingMedia) return;
 
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
     setPublishing(true);
     setMediaError(null);
     try {
       let attachment: PostMediaAttachment | undefined;
       if (selectedMedia) {
         setUploadProgress(0);
-        const mediaId = await uploadPostMedia({
+        const uploaded = await uploadFeedPostMedia({
           authorId,
           media: selectedMedia,
           onProgress: (pct) => setUploadProgress(pct),
+          signal: controller.signal,
         });
         attachment = {
-          mediaId,
+          mediaId: uploaded.mediaId,
+          mediaUrl: uploaded.mediaUrl,
           mediaType: selectedMedia.mediaType,
           mediaMimeType: selectedMedia.mimeType,
           mediaPoster: selectedMedia.posterDataUrl,
@@ -194,8 +204,13 @@ export function CreatePostModal({
       setUploadProgress(null);
       onClose();
     } catch (err) {
+      if (err instanceof Error && err.message === 'ABORTED') {
+        setUploadProgress(null);
+        return;
+      }
       setMediaError(mapMediaError(err));
     } finally {
+      uploadAbortRef.current = null;
       setPublishing(false);
     }
   };
@@ -248,7 +263,7 @@ export function CreatePostModal({
           <button
             type="button"
             onClick={resetAndClose}
-            disabled={publishing || processingMedia}
+            disabled={processingMedia}
             aria-label={t.cancel}
             className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 disabled:opacity-40 transition-colors"
           >
@@ -451,7 +466,7 @@ export function CreatePostModal({
             <button
               type="button"
               onClick={resetAndClose}
-              disabled={publishing || processingMedia}
+              disabled={processingMedia}
               className="min-h-[44px] px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors whitespace-nowrap"
             >
               {t.cancel}

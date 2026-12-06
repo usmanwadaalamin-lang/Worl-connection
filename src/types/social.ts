@@ -43,6 +43,7 @@ export interface Post {
   createdAtMs: number;
   analysis?: string;
   mediaId?: string;
+  mediaUrl?: string;
   mediaType?: 'image' | 'video';
   mediaMimeType?: string;
   mediaPoster?: string;

@@ -30,6 +30,7 @@ import {
   VerifiedBadgeItem,
 } from '../types/social';
 import { compressAvatarImage } from '../lib/firestoreSocial';
+import { uploadAvatarToCloudinary } from '../lib/mediaPosts';
 import { Language, Translations } from '../lib/i18n';
 import { PWAInstallState } from '../lib/usePWAInstall';
 import { WebNotificationsState } from '../lib/useWebNotifications';
@@ -130,8 +131,18 @@ export function ProfileView({
     setPhotoError(null);
     setPhotoUploading(true);
     try {
-      const compressed = await compressAvatarImage(file);
-      await onUpdateProfile(currentUser.name, currentUser.bio, compressed);
+      let nextAvatarUrl: string | null = null;
+      try {
+        nextAvatarUrl = await uploadAvatarToCloudinary(file);
+      } catch (cloudErr) {
+        if (!file.type.startsWith('image/')) {
+          throw cloudErr;
+        }
+      }
+      if (!nextAvatarUrl) {
+        nextAvatarUrl = await compressAvatarImage(file);
+      }
+      await onUpdateProfile(currentUser.name, currentUser.bio, nextAvatarUrl);
     } catch (err) {
       setPhotoError(
         err instanceof Error ? err.message : 'Unable to update profile photo.',
@@ -150,8 +161,18 @@ export function ProfileView({
     setPhotoError(null);
     setPhotoUploading(true);
     try {
-      const compressed = await compressAvatarImage(file);
-      setAvatarInput(compressed);
+      let nextAvatarUrl: string | null = null;
+      try {
+        nextAvatarUrl = await uploadAvatarToCloudinary(file);
+      } catch (cloudErr) {
+        if (!file.type.startsWith('image/')) {
+          throw cloudErr;
+        }
+      }
+      if (!nextAvatarUrl) {
+        nextAvatarUrl = await compressAvatarImage(file);
+      }
+      setAvatarInput(nextAvatarUrl);
     } catch (err) {
       setPhotoError(
         err instanceof Error ? err.message : 'Unable to process image.',

@@ -1,0 +1,227 @@
+export type CloudinaryFolderScope =
+  | 'posts'
+  | 'dm'
+  | 'group'
+  | 'channel'
+  | 'avatars';
+
+export type CloudinaryOptimizePreset =
+  | 'feed_image'
+  | 'feed_video'
+  | 'chat_image'
+  | 'chat_video'
+  | 'avatar';
+
+export interface CloudinaryConfig {
+  cloudName: string;
+  uploadPreset: string;
+}
+
+export interface CloudinaryUploadResult {
+  secureUrl: string;
+  optimizedUrl: string;
+  publicId: string;
+  width?: number;
+  height?: number;
+  duration?: number;
+}
+
+const DEFAULT_CLOUDINARY_CLOUD_NAME = 'arv5g9vg';
+export const MAX_CLOUDINARY_IMAGE_BYTES = 10 * 1024 * 1024;
+export const MAX_CLOUDINARY_VIDEO_BYTES = 100 * 1024 * 1024;
+
+export function getCloudinaryConfig(): CloudinaryConfig {
+  const cloudName = (
+    import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || DEFAULT_CLOUDINARY_CLOUD_NAME
+  ).trim();
+  const uploadPreset = (
+    import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET || ''
+  ).trim();
+  return { cloudName, uploadPreset };
+}
+
+export function isCloudinaryConfigured(): boolean {
+  const { cloudName, uploadPreset } = getCloudinaryConfig();
+  return Boolean(cloudName && uploadPreset);
+}
+
+const PRESET_TRANSFORMS: Record<CloudinaryOptimizePreset, string> = {
+  avatar: 'c_fill,g_face,w_400,h_400,f_auto,q_auto:good',
+  feed_image: 'c_limit,w_1440,f_auto,q_auto:good',
+  chat_image: 'c_limit,w_1280,f_auto,q_auto:good',
+  feed_video: 'f_auto,q_auto:good',
+  chat_video: 'f_auto,q_auto:good',
+};
+
+export function optimizeCloudinaryUrl(
+  url: string,
+  preset: CloudinaryOptimizePreset,
+): string {
+  if (!url || !url.startsWith('https://res.cloudinary.com/')) {
+    return url;
+  }
+  const transform = PRESET_TRANSFORMS[preset];
+  const marker = url.includes('/video/upload/')
+    ? '/video/upload/'
+    : url.includes('/image/upload/')
+      ? '/image/upload/'
+      : null;
+  if (!marker) return url;
+
+  const idx = url.indexOf(marker);
+  const prefix = url.slice(0, idx + marker.length);
+  const rest = url.slice(idx + marker.length);
+
+  // Skip if an optimization transform segment is already present
+  if (/^(c_|w_|h_|f_|q_)/.test(rest)) {
+    return url;
+  }
+
+  const transformed = `${prefix}${transform}/${rest}`;
+  return transformed.length <= 1024 ? transformed : url;
+}
+
+export async function uploadToCloudinary(params: {
+  file: Blob;
+  resourceType: 'image' | 'video';
+  scope: CloudinaryFolderScope;
+  optimizePreset: CloudinaryOptimizePreset;
+  onProgress?: (pct: number) => void;
+  signal?: AbortSignal;
+}): Promise<CloudinaryUploadResult> {
+  const { file, resourceType, scope, optimizePreset, onProgress, signal } =
+    params;
+
+  if (signal?.aborted) {
+    throw new Error('ABORTED');
+  }
+
+  const { cloudName, uploadPreset } = getCloudinaryConfig();
+  if (!cloudName || !uploadPreset) {
+    throw new Error('CLOUDINARY_NOT_CONFIGURED');
+  }
+
+  const maxBytes =
+    resourceType === 'video'
+      ? MAX_CLOUDINARY_VIDEO_BYTES
+      : MAX_CLOUDINARY_IMAGE_BYTES;
+  if (file.size <= 0) {
+    throw new Error('INVALID_MEDIA');
+  }
+  if (file.size > maxBytes) {
+    throw new Error('VIDEO_TOO_LARGE');
+  }
+
+  const endpoint = `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/${resourceType}/upload`;
+  const formData = new FormData();
+  const ext = resourceType === 'video' ? 'mp4' : 'jpg';
+  const filename =
+    file instanceof File && file.name ? file.name : `upload_${Date.now()}.${ext}`;
+  formData.append('file', file, filename);
+  formData.append('upload_preset', uploadPreset);
+  formData.append('folder', `world_connection/${scope}`);
+
+  onProgress?.(2);
+
+  const responseJson = await new Promise<Record<string, unknown>>(
+    (resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      let settled = false;
+
+      const cleanup = () => {
+        if (signal) {
+          signal.removeEventListener('abort', handleAbort);
+        }
+      };
+
+      const handleAbort = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        try {
+          xhr.abort();
+        } catch {
+          // ignore
+        }
+        reject(new Error('ABORTED'));
+      };
+
+      if (signal) {
+        signal.addEventListener('abort', handleAbort, { once: true });
+      }
+
+      xhr.open('POST', endpoint, true);
+      xhr.timeout = resourceType === 'video' ? 180_000 : 60_000;
+
+      xhr.upload.onprogress = (evt) => {
+        if (settled) return;
+        if (evt.lengthComputable && evt.total > 0) {
+          const pct = Math.min(98, Math.max(2, Math.round((evt.loaded / evt.total) * 98)));
+          onProgress?.(pct);
+        }
+      };
+
+      xhr.onload = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        try {
+          const parsed = JSON.parse(xhr.responseText || '{}') as Record<
+            string,
+            unknown
+          >;
+          if (xhr.status >= 200 && xhr.status < 300 && typeof parsed.secure_url === 'string') {
+            resolve(parsed);
+          } else {
+            const errMsg =
+              typeof (parsed.error as { message?: unknown } | undefined)?.message === 'string'
+                ? String((parsed.error as { message: string }).message)
+                : `CLOUDINARY_HTTP_${xhr.status}`;
+            reject(new Error(errMsg));
+          }
+        } catch {
+          reject(new Error('CLOUDINARY_UPLOAD_FAILED'));
+        }
+      };
+
+      xhr.onerror = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new Error('CLOUDINARY_NETWORK_ERROR'));
+      };
+
+      xhr.ontimeout = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new Error('CLOUDINARY_TIMEOUT'));
+      };
+
+      xhr.send(formData);
+    },
+  );
+
+  const rawSecureUrl = String(responseJson.secure_url || '');
+  if (!rawSecureUrl.startsWith('https://res.cloudinary.com/')) {
+    throw new Error('CLOUDINARY_INVALID_URL');
+  }
+
+  const optimizedUrl = optimizeCloudinaryUrl(rawSecureUrl, optimizePreset);
+  onProgress?.(100);
+
+  return {
+    secureUrl: rawSecureUrl,
+    optimizedUrl,
+    publicId:
+      typeof responseJson.public_id === 'string' ? responseJson.public_id : '',
+    width:
+      typeof responseJson.width === 'number' ? responseJson.width : undefined,
+    height:
+      typeof responseJson.height === 'number' ? responseJson.height : undefined,
+    duration:
+      typeof responseJson.duration === 'number'
+        ? responseJson.duration
+        : undefined,
+  };
+}

@@ -23,7 +23,7 @@ service cloud.firestore {
 
     function isVerifiedUser() {
       return isSignedIn() && (
-        request.auth.token.email_verified == true
+        ('email_verified' in request.auth.token && request.auth.token.email_verified == true)
         || (
           'firebase' in request.auth.token
           && request.auth.token.firebase.sign_in_provider == 'phone'
@@ -146,7 +146,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'authorId', 'authorName', 'authorHandle', 'authorAvatarUrl',
           'text', 'likesCount', 'commentsCount', 'visibility', 'analysis',
-          'mediaId', 'mediaType', 'mediaMimeType', 'mediaPoster',
+          'mediaId', 'mediaUrl', 'mediaType', 'mediaMimeType', 'mediaPoster',
           'mediaDuration', 'mediaWidth', 'mediaHeight', 'createdAt'
         ])
         && isValidId(data.authorId)
@@ -154,13 +154,14 @@ service cloud.firestore {
         && isValidHandle(data.authorHandle)
         && isValidAvatarUrl(data.authorAvatarUrl)
         && data.text is string && data.text.size() <= 2000
-        && (data.text.size() >= 1 || ('mediaId' in data && 'mediaType' in data))
-        && (('mediaId' in data) == ('mediaType' in data))
+        && (data.text.size() >= 1 || ('mediaType' in data && (('mediaId' in data) || ('mediaUrl' in data))))
+        && (('mediaType' in data) == (('mediaId' in data) || ('mediaUrl' in data)))
         && (!('mediaId' in data) || isValidId(data.mediaId))
+        && (!('mediaUrl' in data) || isValidStorageMediaUrl(data.mediaUrl))
         && (!('mediaType' in data) || data.mediaType in ['image', 'video'])
         && (!('mediaMimeType' in data) || isValidMediaMimeType(data.mediaMimeType))
         && (!('mediaPoster' in data) || isValidMediaPoster(data.mediaPoster))
-        && (!('mediaDuration' in data) || (data.mediaDuration is int && data.mediaDuration >= 0 && data.mediaDuration <= 60))
+        && (!('mediaDuration' in data) || (data.mediaDuration is int && data.mediaDuration >= 0 && data.mediaDuration <= 180))
         && (!('mediaWidth' in data) || (data.mediaWidth is int && data.mediaWidth >= 1 && data.mediaWidth <= 4096))
         && (!('mediaHeight' in data) || (data.mediaHeight is int && data.mediaHeight >= 1 && data.mediaHeight <= 4096))
         && data.likesCount is int && data.likesCount >= 0
@@ -260,7 +261,7 @@ service cloud.firestore {
       return url is string
         && url.size() >= 1
         && url.size() <= 1024
-        && url.matches('^https://(firebasestorage\\.googleapis\\.com|storage\\.googleapis\\.com)/.*$');
+        && url.matches('^https://(firebasestorage\\.googleapis\\.com|storage\\.googleapis\\.com|res\\.cloudinary\\.com/[a-zA-Z0-9_\\-]+/(image|video)/upload)/.*$');
     }
 
     function isValidChatMediaFields(data, maxDurationSec) {
@@ -856,18 +857,33 @@ service cloud.firestore {
         && isValidId(userId)
         && isOwner(userId)
         && isValidUserProfile(incoming())
-        && incoming().uid == existing().uid
-        && incoming().createdAt == existing().createdAt
+        && incoming().uid == request.auth.uid
         && (
           (
-            incoming().updatedAt == request.time
-            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'bio', 'avatarUrl', 'updatedAt'])
+            isValidUserProfile(existing())
+            && existing().uid == request.auth.uid
+            && incoming().createdAt == existing().createdAt
+            && (
+              (
+                incoming().updatedAt == request.time
+                && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'bio', 'avatarUrl', 'updatedAt'])
+              )
+              ||
+              (
+                incoming().updatedAt == existing().updatedAt
+                && (!('lastActiveAt' in incoming()) || incoming().lastActiveAt == request.time)
+                && incoming().diff(existing()).affectedKeys().hasOnly(['isOnline', 'lastActiveAt'])
+              )
+            )
           )
           ||
           (
-            incoming().updatedAt == existing().updatedAt
-            && (!('lastActiveAt' in incoming()) || incoming().lastActiveAt == request.time)
-            && incoming().diff(existing()).affectedKeys().hasOnly(['isOnline', 'lastActiveAt'])
+            (!isValidUserProfile(existing()) || !('uid' in existing()) || existing().uid != request.auth.uid)
+            && incoming().updatedAt == request.time
+            && (
+              ('createdAt' in existing() && existing().createdAt is timestamp && incoming().createdAt == existing().createdAt)
+              || ((!('createdAt' in existing()) || !(existing().createdAt is timestamp)) && incoming().createdAt == request.time)
+            )
           )
         );
 

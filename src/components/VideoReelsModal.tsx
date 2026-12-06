@@ -89,7 +89,9 @@ function CommunityReelSlide({
   onShare,
 }: CommunitySlideProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [videoUrl, setVideoUrl] = useState<string | null>(
+    post.mediaUrl ?? null,
+  );
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -117,6 +119,10 @@ function CommunityReelSlide({
 
   // Load media URL for active + next slide
   useEffect(() => {
+    if (post.mediaUrl) {
+      setVideoUrl(post.mediaUrl);
+      return;
+    }
     if (!shouldLoad || !post.mediaId || videoUrl) return;
     let cancelled = false;
     setLoading(true);
@@ -136,7 +142,7 @@ function CommunityReelSlide({
     return () => {
       cancelled = true;
     };
-  }, [shouldLoad, post.mediaId, post.mediaMimeType, videoUrl]);
+  }, [shouldLoad, post.mediaUrl, post.mediaId, post.mediaMimeType, videoUrl]);
 
   // Auto-play active slide, pause & rewind inactive slides
   useEffect(() => {

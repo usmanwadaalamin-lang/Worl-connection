@@ -554,6 +554,8 @@ export default function App() {
               typeof data.analysis === 'string' ? data.analysis : undefined,
             mediaId:
               typeof data.mediaId === 'string' ? data.mediaId : undefined,
+            mediaUrl:
+              typeof data.mediaUrl === 'string' ? data.mediaUrl : undefined,
             mediaType:
               data.mediaType === 'image' || data.mediaType === 'video'
                 ? data.mediaType
