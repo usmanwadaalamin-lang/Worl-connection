@@ -399,9 +399,20 @@ export function CommunitiesView({
           <h3 className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-slate-100">
             {t.findFriendsTitle}
           </h3>
-          <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-            {suggestions.length}
-          </span>
+          <div className="flex items-center gap-2.5">
+            {!q && dismissedIds.length > 0 && (
+              <button
+                type="button"
+                onClick={restoreDismissedSuggestions}
+                className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+              >
+                {t.showDismissedSuggestionsBtn}
+              </button>
+            )}
+            <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+              {suggestions.length}
+            </span>
+          </div>
         </div>
 
         {suggestions.length === 0 ? (

@@ -634,6 +634,8 @@ export interface Translations {
   notifFriendAccept: string;
   friendActionErr: string;
   showDismissedSuggestionsBtn: string;
+  hiddenByFriendsFeedTitle: string;
+  hiddenByFriendsFeedDesc: string;
 }
 
 const HAUSA: Translations = {
@@ -1273,6 +1275,9 @@ const HAUSA: Translations = {
   notifFriendAccept: 'ya tabbatar da buƙatar abotarka',
   friendActionErr: 'Ba a iya kammala wannan aikin abota ba. Sake gwadawa.',
   showDismissedSuggestionsBtn: 'Sake nuna waɗanda aka cire',
+  hiddenByFriendsFeedTitle: 'An ɓoye rubuce-rubuce sai kun zama abokai',
+  hiddenByFriendsFeedDesc:
+    'Akwai rubuce-rubuce da bidiyoyi daga wasu asusu, amma na abokan da suka tabbatar kaɗai ake gani. Shiga Abokai ka aika buƙatar ƙara aboki sannan a tabbatar a ɗayan email ɗin.',
 };
 
 const ENGLISH: Translations = {
@@ -1911,6 +1916,9 @@ const ENGLISH: Translations = {
   notifFriendAccept: 'confirmed your friend request',
   friendActionErr: 'Could not complete friend request. Please try again.',
   showDismissedSuggestionsBtn: 'Show hidden suggestions',
+  hiddenByFriendsFeedTitle: 'Posts stay hidden until you add friends',
+  hiddenByFriendsFeedDesc:
+    'There are posts and videos saved from other accounts, but only posts from confirmed friends appear here. Open Friends, send Add Friend, and confirm on the other account.',
 };
 
 export function getTranslations(lang: Language): Translations {
