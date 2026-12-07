@@ -5,6 +5,7 @@ import {
   Camera,
   Download,
   Edit3,
+  GraduationCap,
   Info,
   Languages,
   Loader2,
@@ -332,19 +333,35 @@ export function ProfileView({
           </button>
 
           {onOpenServicesHub && (
-            <button
-              type="button"
-              onClick={() => onOpenServicesHub('verified')}
-              className="w-full min-h-[48px] px-2 flex items-center justify-between text-sm font-semibold text-emerald-700 dark:text-emerald-400 hover:opacity-85 transition-opacity"
-            >
-              <span className="inline-flex items-center gap-3">
-                <Store className="w-4 h-4" />
-                <span>{t.servicesHubNavBtn}</span>
-              </span>
-              <span className="text-xs text-slate-400">
-                {t.serviceTabBills} · {t.serviceTabEscrow} · {t.serviceTabVerified}
-              </span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => onOpenServicesHub('verified')}
+                className="w-full min-h-[48px] px-2 flex items-center justify-between text-sm font-semibold text-emerald-700 dark:text-emerald-400 hover:opacity-85 transition-opacity"
+              >
+                <span className="inline-flex items-center gap-3">
+                  <Store className="w-4 h-4" />
+                  <span>{t.servicesHubNavBtn}</span>
+                </span>
+                <span className="text-xs text-slate-400">
+                  {t.serviceTabBills} · {t.serviceTabEscrow} · {t.serviceTabCourses}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onOpenServicesHub('courses')}
+                className="w-full min-h-[48px] px-2 flex items-center justify-between text-sm font-semibold text-sky-700 dark:text-sky-400 hover:opacity-85 transition-opacity"
+              >
+                <span className="inline-flex items-center gap-3">
+                  <GraduationCap className="w-4 h-4" />
+                  <span>{t.coursesTitle}</span>
+                </span>
+                <span className="text-xs text-slate-400">
+                  Google Drive · {t.coursesCreateTab}
+                </span>
+              </button>
+            </>
           )}
 
           {isAdmin && onOpenSponsoredModal && (

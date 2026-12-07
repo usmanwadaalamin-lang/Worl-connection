@@ -1025,17 +1025,23 @@ export async function createPaidCourseWithInitialLesson(params: {
 
   try {
     await runTransaction(db, async (tx) => {
+      const rawHandle = params.creatorHandle.trim();
+      const safeCreatorHandle =
+        rawHandle.length >= 2 &&
+        rawHandle.length <= 40 &&
+        /^@[a-zA-Z0-9_]+$/.test(rawHandle)
+          ? rawHandle
+          : '@instructor';
+
       tx.set(courseRef, {
         courseId,
         creatorId: params.creatorId,
         creatorName: params.creatorName.trim().slice(0, 80) || 'Instructor',
-        creatorHandle: /^@[a-zA-Z0-9_]+$/.test(params.creatorHandle)
-          ? params.creatorHandle
-          : '@instructor',
+        creatorHandle: safeCreatorHandle,
         title: params.title.trim().slice(0, 100),
         description: params.description.trim().slice(0, 1000),
         category: params.category,
-        priceNgn: Math.max(100, Math.round(params.priceNgn)),
+        priceNgn: Math.min(10000000, Math.max(100, Math.round(params.priceNgn))),
         lessonsCount: 1,
         enrolledCount: 0,
         lessonIds: [lessonId],
@@ -1056,7 +1062,9 @@ export async function createPaidCourseWithInitialLesson(params: {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
-      const trimmedVideo = params.firstLessonVideoUrl?.trim() ?? '';
+      const trimmedVideo = (params.firstLessonVideoUrl ?? '')
+        .replace(/[\r\n]+/g, '')
+        .trim();
       if (trimmedVideo) {
         if (!/^https?:\/\//i.test(trimmedVideo)) {
           throw new Error('Video URL must start with https:// or http://');
@@ -1118,7 +1126,9 @@ export async function addLessonToCourse(params: {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
-      const trimmedVideo = params.videoUrl?.trim() ?? '';
+      const trimmedVideo = (params.videoUrl ?? '')
+        .replace(/[\r\n]+/g, '')
+        .trim();
       if (trimmedVideo) {
         if (!/^https?:\/\//i.test(trimmedVideo)) {
           throw new Error('Video URL must start with https:// or http://');

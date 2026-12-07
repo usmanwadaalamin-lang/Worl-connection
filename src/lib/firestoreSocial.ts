@@ -18,7 +18,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { deletePostMediaBestEffort } from './mediaPosts';
 import {
   CallType,
@@ -224,38 +224,56 @@ async function ensureUserProfileInternal(user: User): Promise<boolean> {
   }
 
   if (!snap.exists()) {
-    try {
-      const displayName = (
-        user.displayName ||
-        user.email?.split('@')[0] ||
-        'World Connection Member'
-      )
-        .replace(/[\r\n]+/g, ' ')
-        .trim()
-        .slice(0, 80);
-      const safeAvatarUrl = sanitizeAvatarFallback(user.photoURL || '');
+    const displayName = (
+      user.displayName ||
+      user.email?.split('@')[0] ||
+      'World Connection Member'
+    )
+      .replace(/[\r\n\u200B-\u200D\uFEFF]+/g, ' ')
+      .trim()
+      .slice(0, 80);
+    const safeName = displayName || 'Member';
+    const safeHandle = buildHandle(
+      user.displayName,
+      user.email,
+      user.phoneNumber,
+      user.uid,
+    );
+    const safeAvatarUrl = sanitizeAvatarFallback(user.photoURL || '');
+    const createPayload = {
+      uid: user.uid,
+      name: safeName,
+      handle: safeHandle,
+      bio: 'My Social Profile',
+      avatarUrl: safeAvatarUrl,
+      isPublic: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
 
-      await setDoc(userRef, {
-        uid: user.uid,
-        name: displayName || 'Member',
-        handle: buildHandle(
-          user.displayName,
-          user.email,
-          user.phoneNumber,
-          user.uid,
-        ),
-        bio: 'My Social Profile',
-        avatarUrl: safeAvatarUrl,
-        isPublic: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+    try {
+      await user.getIdToken().catch(() => undefined);
+      await setDoc(userRef, createPayload);
       void updateUserPresence(user.uid, true);
     } catch (error) {
       if (isTransientOfflineError(error)) {
         return false;
       }
-      handleFirestoreError(error, OperationType.CREATE, userPath);
+      const diag = {
+        uidMatch: auth?.currentUser?.uid === user.uid,
+        uidValid: /^[a-zA-Z0-9_-]{1,128}$/.test(user.uid),
+        nameLen: safeName.length,
+        handleValid:
+          safeHandle.length >= 2 &&
+          safeHandle.length <= 40 &&
+          /^@[a-zA-Z0-9_]+$/.test(safeHandle),
+        avatarLen: safeAvatarUrl.length,
+        emailVerified: user.emailVerified,
+        providers: user.providerData.map((p) => p.providerId),
+      };
+      const baseMsg = error instanceof Error ? error.message : String(error);
+      const enriched = new Error(`${baseMsg} | diag=${JSON.stringify(diag)}`);
+      handleFirestoreError(enriched, OperationType.CREATE, userPath);
     }
   } else {
     const existingData = snap.data();

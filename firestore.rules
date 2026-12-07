@@ -26,10 +26,12 @@ service cloud.firestore {
         ('email_verified' in request.auth.token && request.auth.token.email_verified == true)
         || (
           'firebase' in request.auth.token
+          && 'sign_in_provider' in request.auth.token.firebase
           && request.auth.token.firebase.sign_in_provider == 'google.com'
         )
         || (
           'firebase' in request.auth.token
+          && 'sign_in_provider' in request.auth.token.firebase
           && request.auth.token.firebase.sign_in_provider == 'phone'
           && 'phone_number' in request.auth.token
           && request.auth.token.phone_number is string
@@ -2493,8 +2495,17 @@ service cloud.firestore {
           && incoming().creatorId == request.auth.uid
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && exists(/databases/$(database)/documents/courses/$(courseId))
-          && get(/databases/$(database)/documents/courses/$(courseId)).data.creatorId == request.auth.uid;
+          && (
+            (
+              exists(/databases/$(database)/documents/courses/$(courseId))
+              && get(/databases/$(database)/documents/courses/$(courseId)).data.creatorId == request.auth.uid
+            )
+            ||
+            (
+              existsAfter(/databases/$(database)/documents/courses/$(courseId))
+              && getAfter(/databases/$(database)/documents/courses/$(courseId)).data.creatorId == request.auth.uid
+            )
+          );
         allow update: if isVerifiedUser()
           && isValidId(courseId)
           && isValidId(lessonId)

@@ -12,6 +12,7 @@ import {
 import {
   Bell,
   CircleDot,
+  GraduationCap,
   Loader2,
   LogOut,
   MessageSquare,
@@ -2154,14 +2155,38 @@ export default function App() {
               onClick={() => setServicesHubOpen(true)}
               aria-label={t.servicesHubNavBtn}
               title={t.servicesHubNavBtn}
-              className={`min-h-[40px] min-w-[40px] sm:px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
-                servicesHubOpen
+              className={`min-h-[38px] min-w-[38px] sm:min-h-[40px] sm:min-w-[40px] sm:px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
+                servicesHubOpen && activeServiceTab !== 'courses'
                   ? 'bg-emerald-600 text-white shadow-xs'
                   : 'bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-700/80'
               }`}
             >
               <Store className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
               <span className="hidden md:inline">{t.servicesHubNavBtn}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveServiceTab('courses');
+                setServicesHubOpen(true);
+              }}
+              aria-label={t.coursesTitle}
+              title={t.coursesTitle}
+              className={`min-h-[38px] min-w-[38px] sm:min-h-[40px] sm:min-w-[40px] sm:px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
+                servicesHubOpen && activeServiceTab === 'courses'
+                  ? 'bg-sky-600 text-white shadow-xs'
+                  : 'bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-700/80'
+              }`}
+            >
+              <GraduationCap
+                className={`w-4 h-4 shrink-0 ${
+                  servicesHubOpen && activeServiceTab === 'courses'
+                    ? 'text-white'
+                    : 'text-sky-600 dark:text-sky-400'
+                }`}
+              />
+              <span className="hidden md:inline">{t.serviceTabCourses}</span>
             </button>
 
             <button
@@ -2343,19 +2368,41 @@ export default function App() {
                   type="button"
                   onClick={() => setServicesHubOpen(true)}
                   className={`w-full min-h-[38px] px-3 rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-2.5 whitespace-nowrap ${
-                    servicesHubOpen
+                    servicesHubOpen && activeServiceTab !== 'courses'
                       ? 'bg-emerald-600 text-white'
                       : 'text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
                   }`}
                 >
                   <Store
                     className={`w-4 h-4 shrink-0 ${
-                      servicesHubOpen
+                      servicesHubOpen && activeServiceTab !== 'courses'
                         ? 'text-white'
                         : 'text-amber-600 dark:text-amber-400'
                     }`}
                   />
                   <span className="truncate">{t.servicesHubNavBtn}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveServiceTab('courses');
+                    setServicesHubOpen(true);
+                  }}
+                  className={`w-full min-h-[38px] px-3 rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-2.5 whitespace-nowrap ${
+                    servicesHubOpen && activeServiceTab === 'courses'
+                      ? 'bg-sky-600 text-white'
+                      : 'text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <GraduationCap
+                    className={`w-4 h-4 shrink-0 ${
+                      servicesHubOpen && activeServiceTab === 'courses'
+                        ? 'text-white'
+                        : 'text-sky-600 dark:text-sky-400'
+                    }`}
+                  />
+                  <span className="truncate">{t.serviceTabCourses}</span>
                 </button>
               </div>
             </div>

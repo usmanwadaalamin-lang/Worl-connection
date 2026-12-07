@@ -537,8 +537,8 @@ export function PaidCoursesPanel({
       setErrorMsg('Enter a valid course title and description.');
       return;
     }
-    if (!Number.isFinite(priceNgn) || priceNgn < 100) {
-      setErrorMsg('Minimum course price is ₦100.');
+    if (!Number.isFinite(priceNgn) || priceNgn < 100 || priceNgn > 10000000) {
+      setErrorMsg('Course price must be between ₦100 and ₦10,000,000.');
       return;
     }
     if (firstLessonTitle.trim().length < 2 || firstLessonContent.trim().length < 10) {

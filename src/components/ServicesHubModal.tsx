@@ -139,7 +139,7 @@ export function ServicesHubModal({
           <div
             role="tablist"
             aria-label={t.servicesHubTitle}
-            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+            className="flex flex-wrap items-center gap-1.5 pb-0.5"
           >
             {tabs.map((tab) => {
               const Icon = tab.icon;
