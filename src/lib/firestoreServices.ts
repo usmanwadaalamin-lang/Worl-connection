@@ -1056,8 +1056,15 @@ export async function createPaidCourseWithInitialLesson(params: {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
-      if (params.firstLessonVideoUrl?.trim() && /^https?:\/\//i.test(params.firstLessonVideoUrl.trim())) {
-        lessonPayload.videoUrl = params.firstLessonVideoUrl.trim().slice(0, 512);
+      const trimmedVideo = params.firstLessonVideoUrl?.trim() ?? '';
+      if (trimmedVideo) {
+        if (!/^https?:\/\//i.test(trimmedVideo)) {
+          throw new Error('Video URL must start with https:// or http://');
+        }
+        if (trimmedVideo.length > 512) {
+          throw new Error('Video URL is too long (max 512 characters).');
+        }
+        lessonPayload.videoUrl = trimmedVideo;
       }
       tx.set(lessonRef, lessonPayload);
     });
@@ -1075,7 +1082,7 @@ export async function addLessonToCourse(params: {
   content: string;
   durationLabel: string;
   videoUrl?: string;
-}): Promise<void> {
+}): Promise<string> {
   if (params.course.lessonIds.length >= 25) {
     throw new Error('Maximum 25 lessons per course reached.');
   }
@@ -1111,8 +1118,15 @@ export async function addLessonToCourse(params: {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
-      if (params.videoUrl?.trim() && /^https?:\/\//i.test(params.videoUrl.trim())) {
-        lessonPayload.videoUrl = params.videoUrl.trim().slice(0, 512);
+      const trimmedVideo = params.videoUrl?.trim() ?? '';
+      if (trimmedVideo) {
+        if (!/^https?:\/\//i.test(trimmedVideo)) {
+          throw new Error('Video URL must start with https:// or http://');
+        }
+        if (trimmedVideo.length > 512) {
+          throw new Error('Video URL is too long (max 512 characters).');
+        }
+        lessonPayload.videoUrl = trimmedVideo;
       }
 
       tx.set(lessonRef, lessonPayload);
@@ -1123,6 +1137,7 @@ export async function addLessonToCourse(params: {
         updatedAt: serverTimestamp(),
       });
     });
+    return lessonId;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `courses/${params.course.courseId}`);
   }

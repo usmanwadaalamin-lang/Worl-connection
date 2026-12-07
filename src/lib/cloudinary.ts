@@ -3,7 +3,8 @@ export type CloudinaryFolderScope =
   | 'dm'
   | 'group'
   | 'channel'
-  | 'avatars';
+  | 'avatars'
+  | 'courses';
 
 export type CloudinaryOptimizePreset =
   | 'feed_image'
@@ -153,7 +154,12 @@ export async function uploadToCloudinary(params: {
       }
 
       xhr.open('POST', endpoint, true);
-      xhr.timeout = resourceType === 'video' ? 180_000 : 60_000;
+      xhr.timeout =
+        resourceType === 'video'
+          ? scope === 'courses' || file.size > 20 * 1024 * 1024
+            ? 600_000
+            : 240_000
+          : 60_000;
 
       xhr.upload.onprogress = (evt) => {
         if (settled) return;

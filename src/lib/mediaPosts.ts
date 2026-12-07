@@ -25,6 +25,7 @@ import {
 export const MAX_SHORT_VIDEO_SECONDS = 120;
 export const MAX_CHAT_VIDEO_SECONDS = 180;
 export const MAX_CHANNEL_VIDEO_SECONDS = 1200;
+export const MAX_COURSE_VIDEO_SECONDS = 14400;
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const MAX_SCOPED_CHUNK_UPLOAD_BYTES = 200 * 1024 * 1024;
 export const MAX_CHANNEL_STORAGE_BYTES = 200 * 1024 * 1024;
@@ -782,6 +783,76 @@ export async function uploadSponsoredAdMedia(params: {
   return { mediaUrl: uploaded.optimizedUrl };
 }
 
+export async function uploadCourseLessonVideo(params: {
+  file: File;
+  onProgress?: (pct: number) => void;
+  signal?: AbortSignal;
+}): Promise<{
+  videoUrl: string;
+  durationSec: number;
+  durationLabel: string;
+  posterDataUrl: string;
+}> {
+  const { file, onProgress, signal } = params;
+  if (signal?.aborted) {
+    throw new Error('ABORTED');
+  }
+  if (!isCloudinaryConfigured()) {
+    throw new Error('VIDEO_UPLOAD_UNAVAILABLE');
+  }
+
+  const meta = await prepareChatVideoMetadata(
+    file,
+    MAX_COURSE_VIDEO_SECONDS,
+    MAX_CLOUDINARY_VIDEO_BYTES,
+  );
+
+  if (signal?.aborted) {
+    throw new Error('ABORTED');
+  }
+
+  let uploadBlob: Blob = meta.file;
+  if (uploadBlob.size > MAX_CLOUDINARY_VIDEO_BYTES) {
+    const compressed = await maybeCompressChatVideo({
+      meta,
+      maxBytes: MAX_CLOUDINARY_VIDEO_BYTES,
+      onProgress: (pct) => onProgress?.(Math.min(45, Math.round(pct * 0.45))),
+      signal,
+    });
+    uploadBlob = compressed.blob;
+  }
+
+  const hasCompressionStep = meta.file.size > MAX_CLOUDINARY_VIDEO_BYTES;
+  const uploaded = await uploadToCloudinary({
+    file: uploadBlob,
+    resourceType: 'video',
+    scope: 'courses',
+    optimizePreset: 'chat_video',
+    onProgress: (pct) =>
+      onProgress?.(
+        hasCompressionStep
+          ? Math.min(100, 45 + Math.round(pct * 0.55))
+          : pct,
+      ),
+    signal,
+  });
+
+  const candidateUrl =
+    uploaded.optimizedUrl.length <= 512
+      ? uploaded.optimizedUrl
+      : uploaded.secureUrl;
+  if (!candidateUrl || candidateUrl.length > 512) {
+    throw new Error('VIDEO_URL_TOO_LONG');
+  }
+
+  return {
+    videoUrl: candidateUrl,
+    durationSec: meta.durationSec,
+    durationLabel: formatMediaDuration(meta.durationSec),
+    posterDataUrl: meta.posterDataUrl,
+  };
+}
+
 export async function uploadAvatarToCloudinary(
   file: File,
 ): Promise<string | null> {
@@ -1213,7 +1284,11 @@ export async function deletePostMediaBestEffort(mediaId: string): Promise<void> 
 export function formatMediaDuration(seconds?: number): string {
   if (!seconds || !Number.isFinite(seconds) || seconds <= 0) return '0:00';
   const total = Math.floor(seconds);
-  const mins = Math.floor(total / 60);
+  const hours = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
   const secs = total % 60;
+  if (hours > 0) {
+    return `${hours}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  }
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }

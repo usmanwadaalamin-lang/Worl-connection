@@ -606,6 +606,45 @@ export interface Translations {
   coursesEnrolledBadge: string;
   coursesAddLessonBtn: string;
   coursesFeeNote: string;
+  coursesUploadVideoBtn: string;
+  coursesUploadingVideo: string;
+  coursesVideoAttached: string;
+  coursesYoutubeDetected: string;
+  coursesRemoveVideoBtn: string;
+  coursesVideoUrlPlaceholder: string;
+  coursesOpenLessonsBtn: string;
+  coursesHideLessonsBtn: string;
+  coursesCreatorBadge: string;
+  coursesNoCoursesYet: string;
+  coursesPublishBtn: string;
+  coursesTitleLabel: string;
+  coursesPriceLabel: string;
+  coursesCategoryLabel: string;
+  coursesOverviewLabel: string;
+  coursesLesson1Header: string;
+  coursesCurriculumLabel: string;
+  coursesAddNewLessonHeader: string;
+  coursesSaveLessonBtn: string;
+  coursesOpenExternalVideo: string;
+  coursesVideoUploadHint: string;
+  coursesLessonsCountLabel: string;
+  coursesEnrolledCountLabel: string;
+  coursesLongVideoTip: string;
+  coursesDriveDetected: string;
+  coursesVimeoDetected: string;
+  coursesDriveBtn: string;
+  coursesDriveConnectBtn: string;
+  coursesDriveDisconnectBtn: string;
+  coursesDriveUploadNewBtn: string;
+  coursesDrivePickExistingBtn: string;
+  coursesDriveSearchPlaceholder: string;
+  coursesDriveEmpty: string;
+  coursesDrivePrivateWarn: string;
+  coursesDriveConfirmTitle: string;
+  coursesDriveConfirmDesc: string;
+  coursesDriveConfirmBtn: string;
+  coursesDriveUploadingLabel: string;
+  coursesDriveConnectedAs: string;
   // Friends Privacy & Confirmation System
   friendsTitle: string;
   friendRequestsTitle: string;
@@ -1246,6 +1285,48 @@ const HAUSA: Translations = {
   coursesEnrolledBadge: 'An Buɗe Maka Aji',
   coursesAddLessonBtn: 'Ƙara Darasi',
   coursesFeeNote: '90% na malami · 10% kuɗin dandalin World Connection.',
+  coursesUploadVideoBtn: 'Saka Bidiyo (har awa 4 · 100 MB)',
+  coursesUploadingVideo: 'Ana loda bidiyon darasi...',
+  coursesVideoAttached: 'An haɗa bidiyon darasi a shirye',
+  coursesYoutubeDetected: 'An gano bidiyon YouTube — zai kunnu a cikin manhaja',
+  coursesRemoveVideoBtn: 'Cire Bidiyo',
+  coursesVideoUrlPlaceholder: 'Liƙa link ɗin YouTube (Unlisted), Google Drive, ko Vimeo (https://...)',
+  coursesOpenLessonsBtn: 'Buɗe Darussan Aji',
+  coursesHideLessonsBtn: 'Rufe Darussa',
+  coursesCreatorBadge: 'AjinKa (Malami)',
+  coursesNoCoursesYet: 'Ba a wallafa aji tukuna ba',
+  coursesPublishBtn: 'Wallafa Ajin Biyan Kuɗi',
+  coursesTitleLabel: 'Sunan Aji',
+  coursesPriceLabel: 'Kuɗin Shiga (NGN, mafi ƙanƙanta ₦100)',
+  coursesCategoryLabel: 'Fanni / Category',
+  coursesOverviewLabel: 'Takaitaccen Bayanin Aji',
+  coursesLesson1Header: 'Darasi na 1 (Yana buɗewa bayan biyan kuɗi)',
+  coursesCurriculumLabel: 'Jerin Darussa',
+  coursesAddNewLessonHeader: 'Ƙara Sabon Darasi',
+  coursesSaveLessonBtn: 'Ajiye Darasi',
+  coursesOpenExternalVideo: 'Buɗe Link ɗin Bidiyo',
+  coursesVideoUploadHint: 'Loda MP4/MOV/WebM har awa 4 (max 100 MB) ko link ɗin bidiyo.',
+  coursesLessonsCountLabel: 'darussa',
+  coursesEnrolledCountLabel: 'ɗalibai',
+  coursesLongVideoTip:
+    'Bidiyo sama da awa 1 (ko sama da 100 MB): ɗora shi a YouTube a matsayin "Unlisted" (ɓoyayye) ko Google Drive, sai ka liƙa link ɗin a ƙasa — zai kunnu a cikin darasin ga waɗanda suka biya kaɗai.',
+  coursesDriveDetected: 'An gano bidiyon Google Drive — zai kunnu a cikin manhaja',
+  coursesVimeoDetected: 'An gano bidiyon Vimeo — zai kunnu a cikin manhaja',
+  coursesDriveBtn: 'Google Drive (Bidiyo Mai Tsawo)',
+  coursesDriveConnectBtn: 'Haɗa da Google Drive',
+  coursesDriveDisconnectBtn: 'Cire Haɗi',
+  coursesDriveUploadNewBtn: 'Ɗora Sabon Bidiyo zuwa Drive',
+  coursesDrivePickExistingBtn: 'Zaɓa daga Google Drive',
+  coursesDriveSearchPlaceholder: 'Nemi sunan bidiyo a Drive...',
+  coursesDriveEmpty: 'Ba a sami bidiyo a Google Drive ba.',
+  coursesDrivePrivateWarn:
+    'Wannan bidiyon yana a kulle a Google Drive. A cikin Google Drive, saita Share → Anyone with the link (Viewer) domin ɗalibai su iya kallo.',
+  coursesDriveConfirmTitle: 'Tabbatar da Ɗora Bidiyo zuwa Google Drive',
+  coursesDriveConfirmDesc:
+    'Za a ɗora wannan bidiyon zuwa asusunka na Google Drive sannan a saita izinin kallon link domin ɗaliban da suka biya kuɗin darasin su kalle shi.',
+  coursesDriveConfirmBtn: 'Eh, Ɗora zuwa Drive',
+  coursesDriveUploadingLabel: 'Ana ɗora bidiyo zuwa Google Drive...',
+  coursesDriveConnectedAs: 'An haɗa Drive:',
   friendsTitle: 'Abokai',
   friendRequestsTitle: 'Buƙatar ƙara aboki',
   confirmFriendBtn: 'Tabbatar',
@@ -1887,6 +1968,48 @@ const ENGLISH: Translations = {
   coursesEnrolledBadge: 'Enrolled',
   coursesAddLessonBtn: 'Add Lesson',
   coursesFeeNote: '90% instructor share · 10% World Connection platform fee.',
+  coursesUploadVideoBtn: 'Upload Video (up to 4 hrs · 100 MB)',
+  coursesUploadingVideo: 'Uploading lesson video...',
+  coursesVideoAttached: 'Lesson video attached & ready',
+  coursesYoutubeDetected: 'YouTube video detected — plays inline',
+  coursesRemoveVideoBtn: 'Remove Video',
+  coursesVideoUrlPlaceholder: 'Paste YouTube (Unlisted), Google Drive, or Vimeo link (https://...)',
+  coursesOpenLessonsBtn: 'Open Course Lessons',
+  coursesHideLessonsBtn: 'Hide Lessons',
+  coursesCreatorBadge: 'Your Course',
+  coursesNoCoursesYet: 'No courses published yet',
+  coursesPublishBtn: 'Publish Paid Course',
+  coursesTitleLabel: 'Course Title',
+  coursesPriceLabel: 'Enrollment Price (NGN, min ₦100)',
+  coursesCategoryLabel: 'Category',
+  coursesOverviewLabel: 'Course Overview',
+  coursesLesson1Header: 'Lesson 1 (Locked behind Paywall)',
+  coursesCurriculumLabel: 'Curriculum Outline',
+  coursesAddNewLessonHeader: 'Add New Lesson',
+  coursesSaveLessonBtn: 'Save Lesson',
+  coursesOpenExternalVideo: 'Open Video Link',
+  coursesVideoUploadHint: 'Upload MP4/MOV/WebM up to 4 hrs (max 100 MB) or paste a video link.',
+  coursesLessonsCountLabel: 'lessons',
+  coursesEnrolledCountLabel: 'enrolled',
+  coursesLongVideoTip:
+    'For 1+ hour videos over 100 MB: upload to YouTube as "Unlisted" or Google Drive and paste the link below — it plays right inside the paid lesson.',
+  coursesDriveDetected: 'Google Drive video detected — plays inline',
+  coursesVimeoDetected: 'Vimeo video detected — plays inline',
+  coursesDriveBtn: 'Google Drive (1+ hr)',
+  coursesDriveConnectBtn: 'Sign in with Google Drive',
+  coursesDriveDisconnectBtn: 'Disconnect',
+  coursesDriveUploadNewBtn: 'Upload Video to Drive',
+  coursesDrivePickExistingBtn: 'Pick from My Drive',
+  coursesDriveSearchPlaceholder: 'Search Drive videos...',
+  coursesDriveEmpty: 'No videos found in your Google Drive.',
+  coursesDrivePrivateWarn:
+    'This video is private in Google Drive. Open Drive and set Share → Anyone with the link (Viewer) so enrolled students can watch.',
+  coursesDriveConfirmTitle: 'Confirm Google Drive Upload & Sharing',
+  coursesDriveConfirmDesc:
+    'This will upload the selected video to your Google Drive and enable link viewing so enrolled students can watch it inside this lesson.',
+  coursesDriveConfirmBtn: 'Confirm & Upload to Drive',
+  coursesDriveUploadingLabel: 'Uploading video to Google Drive...',
+  coursesDriveConnectedAs: 'Drive connected:',
   friendsTitle: 'Friends',
   friendRequestsTitle: 'Friend Requests',
   confirmFriendBtn: 'Confirm',
