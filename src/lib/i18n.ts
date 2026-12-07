@@ -632,6 +632,8 @@ export interface Translations {
   friendsOnlyLockedDesc: string;
   notifFriendRequest: string;
   notifFriendAccept: string;
+  friendActionErr: string;
+  showDismissedSuggestionsBtn: string;
 }
 
 const HAUSA: Translations = {
@@ -1269,6 +1271,8 @@ const HAUSA: Translations = {
     'An ɓoye wannan shafin har sai an yi addin kuma wanda aka aika wa ya tabbatar da buƙatar aboki.',
   notifFriendRequest: 'ya aiko maka buƙatar ƙara aboki',
   notifFriendAccept: 'ya tabbatar da buƙatar abotarka',
+  friendActionErr: 'Ba a iya kammala wannan aikin abota ba. Sake gwadawa.',
+  showDismissedSuggestionsBtn: 'Sake nuna waɗanda aka cire',
 };
 
 const ENGLISH: Translations = {
@@ -1905,6 +1909,8 @@ const ENGLISH: Translations = {
     'Profiles, chats, and calls stay hidden until one sends a friend request and the other confirms it.',
   notifFriendRequest: 'sent you a friend request',
   notifFriendAccept: 'confirmed your friend request',
+  friendActionErr: 'Could not complete friend request. Please try again.',
+  showDismissedSuggestionsBtn: 'Show hidden suggestions',
 };
 
 export function getTranslations(lang: Language): Translations {

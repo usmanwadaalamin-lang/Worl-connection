@@ -571,13 +571,26 @@ export async function createFirestorePost(
 
   const postRef = doc(collection(db, 'posts'));
   const path = `posts/${postRef.id}`;
-  const safeAvatar =
-    author.avatarUrl && author.avatarUrl.length <= 160000 ? author.avatarUrl : '';
+  const safeName = (author.name || 'Member').trim().slice(0, 80) || 'Member';
+  const rawHandle = (author.handle || '').trim();
+  const safeHandle = /^@[a-zA-Z0-9_]+$/.test(rawHandle)
+    ? rawHandle.slice(0, 40)
+    : `@member_${author.id.slice(0, 6).replace(/[^a-zA-Z0-9_]/g, '0')}`;
+  const safeAvatar = isSafeProfileAvatarString(author.avatarUrl)
+    ? author.avatarUrl
+    : '';
+  const safePoster =
+    media?.mediaPoster &&
+    media.mediaPoster.length <= 120000 &&
+    !/[\r\n]/.test(media.mediaPoster) &&
+    /^data:image\/(jpeg|jpg|png|webp);base64,/.test(media.mediaPoster)
+      ? media.mediaPoster
+      : '';
 
   const payload: Record<string, unknown> = {
     authorId: author.id,
-    authorName: author.name.slice(0, 80),
-    authorHandle: author.handle.slice(0, 40),
+    authorName: safeName,
+    authorHandle: safeHandle,
     authorAvatarUrl: safeAvatar,
     text: trimmed,
     likesCount: 0,
@@ -591,14 +604,11 @@ export async function createFirestorePost(
       payload.mediaId = media.mediaId;
     }
     if (media.mediaUrl) {
-      payload.mediaUrl = media.mediaUrl.slice(0, 1024);
+      payload.mediaUrl = media.mediaUrl.replace(/[\r\n]+/g, '').trim().slice(0, 1024);
     }
     payload.mediaType = media.mediaType;
     payload.mediaMimeType = media.mediaMimeType.slice(0, 80);
-    payload.mediaPoster =
-      media.mediaPoster && media.mediaPoster.length <= 120000
-        ? media.mediaPoster
-        : '';
+    payload.mediaPoster = safePoster;
     payload.mediaDuration = Math.max(
       0,
       Math.min(180, Math.round(media.mediaDuration)),
@@ -846,15 +856,31 @@ export async function confirmFriendRequest(params: {
   currentUserId: string;
   currentUserName: string;
   requesterId: string;
-}): Promise<void> {
+}): Promise<'accepted' | 'not_found'> {
   const { currentUserId, currentUserName, requesterId } = params;
-  if (!currentUserId || !requesterId || currentUserId === requesterId) return;
+  if (!currentUserId || !requesterId || currentUserId === requesterId) {
+    return 'not_found';
+  }
 
   const { pairId } = getFriendPairParticipants(currentUserId, requesterId);
   const reqRef = doc(db, 'friendRequests', pairId);
   const path = `friendRequests/${pairId}`;
 
+  let currentOp: OperationType = OperationType.GET;
   try {
+    const existingSnap = await retryOnOffline(() => getDoc(reqRef));
+    if (!existingSnap.exists()) {
+      return 'not_found';
+    }
+    const existingData = existingSnap.data();
+    if (existingData.status === 'accepted') {
+      return 'accepted';
+    }
+    if (existingData.recipientId !== currentUserId) {
+      return 'not_found';
+    }
+
+    currentOp = OperationType.UPDATE;
     await updateDoc(reqRef, {
       status: 'accepted',
       updatedAt: serverTimestamp(),
@@ -866,8 +892,9 @@ export async function confirmFriendRequest(params: {
       type: 'friend_accept',
       message: 'confirmed your friend request',
     }).catch(() => {});
+    return 'accepted';
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
+    handleFirestoreError(error, currentOp, path);
   }
 }
 
@@ -883,6 +910,8 @@ export async function removeFriendOrRequest(params: {
   const path = `friendRequests/${pairId}`;
 
   try {
+    const existingSnap = await retryOnOffline(() => getDoc(reqRef));
+    if (!existingSnap.exists()) return;
     await deleteDoc(reqRef);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
@@ -1080,13 +1109,19 @@ async function createNotification(params: {
 }): Promise<void> {
   const notifRef = doc(collection(db, 'notifications'));
   const path = `notifications/${notifRef.id}`;
+  const cleanActorName =
+    (params.actorName || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 80) ||
+    'Member';
+  const cleanMessage =
+    (params.message || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 240) ||
+    'Activity';
   try {
     await setDoc(notifRef, {
       recipientId: params.recipientId,
       actorId: params.actorId,
-      actorName: params.actorName.slice(0, 80),
+      actorName: cleanActorName,
       type: params.type,
-      message: params.message.slice(0, 240),
+      message: cleanMessage,
       read: false,
       createdAt: serverTimestamp(),
     });

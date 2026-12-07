@@ -519,27 +519,40 @@ export function UpdatesView({
             <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
               {feedFilter === 'all' ? t.emptyFeedDesc : t.emptyFilteredMediaDesc}
             </p>
-            <button
-              type="button"
-              onClick={() =>
-                onOpenPostComposer(feedFilter === 'all' ? undefined : feedFilter)
-              }
-              className="min-h-[44px] px-5 rounded-2xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 shadow-xs shadow-emerald-600/20 transition-all inline-flex items-center gap-2"
-            >
-              {feedFilter === 'video' ? (
-                <>
-                  <Video className="w-4 h-4" />
-                  <span>{t.shortVideoBtn}</span>
-                </>
-              ) : feedFilter === 'image' ? (
-                <>
-                  <ImageIcon className="w-4 h-4" />
-                  <span>{t.photoBtn}</span>
-                </>
-              ) : (
-                <span>{t.createFirstPost}</span>
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenPostComposer(feedFilter === 'all' ? undefined : feedFilter)
+                }
+                className="min-h-[44px] px-5 rounded-2xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 shadow-xs shadow-emerald-600/20 transition-all inline-flex items-center gap-2"
+              >
+                {feedFilter === 'video' ? (
+                  <>
+                    <Video className="w-4 h-4" />
+                    <span>{t.shortVideoBtn}</span>
+                  </>
+                ) : feedFilter === 'image' ? (
+                  <>
+                    <ImageIcon className="w-4 h-4" />
+                    <span>{t.photoBtn}</span>
+                  </>
+                ) : (
+                  <span>{t.createFirstPost}</span>
+                )}
+              </button>
+
+              {confirmedFriendIds.size === 0 && onOpenFriendsTab && (
+                <button
+                  type="button"
+                  onClick={onOpenFriendsTab}
+                  className="min-h-[44px] px-5 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-sm font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors inline-flex items-center gap-2"
+                >
+                  <Lock className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>{t.findFriendsBtn}</span>
+                </button>
               )}
-            </button>
+            </div>
           </div>
         ) : (
           <div className="space-y-4">

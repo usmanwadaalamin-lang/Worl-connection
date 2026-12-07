@@ -245,6 +245,9 @@ export default function App() {
   >(() => parsePendingFriendInviteFromUrl());
   const processingInviteRef = useRef(false);
   const processingFriendInviteRef = useRef(false);
+  const [busyFriendIds, setBusyFriendIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [toast, setToast] = useState<string | null>(null);
   const pwa = usePWAInstall();
   const webNotif = useWebNotifications();
@@ -306,6 +309,13 @@ export default function App() {
     if (!authReady || !authUid || !isEmailVerified) return;
     let active = true;
     let retryTimer: number | null = null;
+    let errorAttempts = 0;
+
+    const scheduleRetry = (delayMs: number) => {
+      if (!active) return;
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      retryTimer = window.setTimeout(attemptEnsure, delayMs);
+    };
 
     const attemptEnsure = () => {
       const current = authUserRef.current ?? auth.currentUser;
@@ -314,11 +324,15 @@ export default function App() {
         .then((ok) => {
           if (!active) return;
           if (!ok) {
-            retryTimer = window.setTimeout(attemptEnsure, 5000);
+            scheduleRetry(5000);
           }
         })
         .catch((err) => {
           console.error(err);
+          if (!active || errorAttempts >= 4) return;
+          errorAttempts += 1;
+          void current.getIdToken(true).catch(() => {});
+          scheduleRetry(3500 * errorAttempts);
         });
     };
 
@@ -1982,41 +1996,84 @@ export default function App() {
     await signOut(auth);
   };
 
-  const handleSendFriendRequest = async (targetUserId: string) => {
-    const outcome = await sendFriendRequest({
-      currentUserId: currentUser.id,
-      currentUserName: currentUser.name,
-      targetUserId,
+  const setFriendBusy = (userId: string, busy: boolean) => {
+    setBusyFriendIds((prev) => {
+      const next = new Set(prev);
+      if (busy) {
+        next.add(userId);
+      } else {
+        next.delete(userId);
+      }
+      return next;
     });
-    setToast(
-      outcome === 'accepted'
-        ? t.friendConfirmedToast
-        : t.friendRequestSentToast,
-    );
+  };
+
+  const handleSendFriendRequest = async (targetUserId: string) => {
+    if (!targetUserId || busyFriendIds.has(targetUserId)) return;
+    setFriendBusy(targetUserId, true);
+    try {
+      const outcome = await sendFriendRequest({
+        currentUserId: currentUser.id,
+        currentUserName: currentUser.name,
+        targetUserId,
+      });
+      setToast(
+        outcome === 'accepted'
+          ? t.friendConfirmedToast
+          : t.friendRequestSentToast,
+      );
+    } catch (err) {
+      console.error(err);
+      setToast(t.friendActionErr);
+    } finally {
+      setFriendBusy(targetUserId, false);
+    }
   };
 
   const handleConfirmFriendRequest = async (requesterId: string) => {
-    await confirmFriendRequest({
-      currentUserId: currentUser.id,
-      currentUserName: currentUser.name,
-      requesterId,
-    });
-    setToast(t.friendConfirmedToast);
+    if (!requesterId || busyFriendIds.has(requesterId)) return;
+    setFriendBusy(requesterId, true);
+    try {
+      const outcome = await confirmFriendRequest({
+        currentUserId: currentUser.id,
+        currentUserName: currentUser.name,
+        requesterId,
+      });
+      if (outcome === 'accepted') {
+        setToast(t.friendConfirmedToast);
+      } else {
+        setToast(t.friendActionErr);
+      }
+    } catch (err) {
+      console.error(err);
+      setToast(t.friendActionErr);
+    } finally {
+      setFriendBusy(requesterId, false);
+    }
   };
 
   const handleRemoveFriendOrRequest = async (targetUserId: string) => {
-    await removeFriendOrRequest({
-      currentUserId: currentUser.id,
-      targetUserId,
-    });
-    if (
-      activeConversation.kind === 'dm' &&
-      activeConversation.userId === targetUserId
-    ) {
-      setActiveConversation({ kind: 'deep_think' });
-      setMobileThreadOpen(false);
+    if (!targetUserId || busyFriendIds.has(targetUserId)) return;
+    setFriendBusy(targetUserId, true);
+    try {
+      await removeFriendOrRequest({
+        currentUserId: currentUser.id,
+        targetUserId,
+      });
+      if (
+        activeConversation.kind === 'dm' &&
+        activeConversation.userId === targetUserId
+      ) {
+        setActiveConversation({ kind: 'deep_think' });
+        setMobileThreadOpen(false);
+      }
+      setToast(t.friendRemovedToast);
+    } catch (err) {
+      console.error(err);
+      setToast(t.friendActionErr);
+    } finally {
+      setFriendBusy(targetUserId, false);
     }
-    setToast(t.friendRemovedToast);
   };
 
   const openPrivateChat = (userId: string) => {
@@ -2467,6 +2524,7 @@ export default function App() {
               incomingRequests={incomingFriendRequests}
               sentRequestIds={sentFriendRequestIds}
               verifiedBadges={verifiedBadges}
+              busyUserIds={busyFriendIds}
               t={t}
               onOpenCreateGroup={() => {
                 setEditingGroup(null);
@@ -2547,6 +2605,7 @@ export default function App() {
             currentUserId={currentUser.id}
             confirmedFriendIds={confirmedFriendIds}
             incomingRequests={incomingFriendRequests}
+            busyUserIds={busyFriendIds}
             t={t}
             onConfirmFriendRequest={(id) => void handleConfirmFriendRequest(id)}
             onRemoveFriendOrRequest={(id) =>

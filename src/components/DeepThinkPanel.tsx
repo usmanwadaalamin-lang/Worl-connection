@@ -19,6 +19,7 @@ interface DeepThinkPanelProps {
   currentUserId: string;
   confirmedFriendIds: Set<string>;
   incomingRequests: FriendRequestItem[];
+  busyUserIds?: Set<string>;
   t: Translations;
   onConfirmFriendRequest: (requesterId: string) => void;
   onRemoveFriendOrRequest: (targetUserId: string) => void;
@@ -32,6 +33,7 @@ export function DeepThinkPanel({
   currentUserId,
   confirmedFriendIds,
   incomingRequests,
+  busyUserIds,
   t,
   onConfirmFriendRequest,
   onRemoveFriendOrRequest,
@@ -169,6 +171,7 @@ export function DeepThinkPanel({
             {incomingRequests.slice(0, 3).map((req) => {
               const requester = userById.get(req.requesterId);
               const displayName = requester?.name || 'Member';
+              const isBusy = Boolean(busyUserIds?.has(req.requesterId));
               return (
                 <div
                   key={req.id}
@@ -194,16 +197,22 @@ export function DeepThinkPanel({
                   <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
+                      disabled={isBusy}
                       onClick={() => onConfirmFriendRequest(req.requesterId)}
-                      className="min-h-[34px] px-2 rounded-xl bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-700 inline-flex items-center justify-center gap-1"
+                      className="min-h-[34px] px-2 rounded-xl bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-700 disabled:opacity-60 inline-flex items-center justify-center gap-1"
                     >
-                      <UserCheck className="w-3 h-3" />
+                      {isBusy ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <UserCheck className="w-3 h-3" />
+                      )}
                       <span>{t.confirmFriendBtn}</span>
                     </button>
                     <button
                       type="button"
+                      disabled={isBusy}
                       onClick={() => onRemoveFriendOrRequest(req.requesterId)}
-                      className="min-h-[34px] px-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-semibold hover:bg-slate-300 dark:hover:bg-slate-600 inline-flex items-center justify-center gap-1"
+                      className="min-h-[34px] px-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-semibold hover:bg-slate-300 dark:hover:bg-slate-600 disabled:opacity-60 inline-flex items-center justify-center gap-1"
                     >
                       <X className="w-3 h-3" />
                       <span>{t.deleteRequestBtn}</span>

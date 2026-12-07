@@ -26,6 +26,10 @@ service cloud.firestore {
         ('email_verified' in request.auth.token && request.auth.token.email_verified == true)
         || (
           'firebase' in request.auth.token
+          && request.auth.token.firebase.sign_in_provider == 'google.com'
+        )
+        || (
+          'firebase' in request.auth.token
           && request.auth.token.firebase.sign_in_provider == 'phone'
           && 'phone_number' in request.auth.token
           && request.auth.token.phone_number is string
@@ -1012,7 +1016,7 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/media/$(incoming().mediaId)).data.authorId == request.auth.uid
             && get(/databases/$(database)/documents/media/$(incoming().mediaId)).data.mediaType == incoming().mediaType
             && get(/databases/$(database)/documents/media/$(incoming().mediaId)).data.visibility == 'public'
-            && get(/databases/$(database)/documents/media/$(incoming().mediaId)).data.durationSec <= 60
+            && get(/databases/$(database)/documents/media/$(incoming().mediaId)).data.durationSec <= 180
           )
         );
       allow update: if isVerifiedUser()
