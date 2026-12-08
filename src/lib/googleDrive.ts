@@ -7,10 +7,49 @@ import {
 } from 'firebase/auth';
 import { auth } from './firebase';
 
+export const ADMIN_DRIVE_EMAIL = 'usmanwadaalamin@gmail.com';
+
 export const DRIVE_SCOPES = [
   'https://www.googleapis.com/auth/drive.file',
   'https://www.googleapis.com/auth/drive.readonly',
 ];
+
+const URL_IN_TEXT_RE = /https?:\/\/[^\s<>"')\]}]+/gi;
+
+export function extractGoogleDriveVideoId(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim().replace(/[.,!?;:]+$/, '');
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+  if (host !== 'drive.google.com') return null;
+
+  const fileMatch = parsed.pathname.match(/\/file\/d\/([A-Za-z0-9_-]{10,80})/);
+  if (fileMatch?.[1]) return fileMatch[1];
+
+  const paramId = parsed.searchParams.get('id') || '';
+  return /^[A-Za-z0-9_-]{10,80}$/.test(paramId) ? paramId : null;
+}
+
+export function extractGoogleDriveVideoIds(text: string, limit = 2): string[] {
+  if (!text || typeof text !== 'string') return [];
+  const matches = text.match(URL_IN_TEXT_RE);
+  if (!matches || matches.length === 0) return [];
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const rawUrl of matches) {
+    const id = extractGoogleDriveVideoId(rawUrl);
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      ids.push(id);
+      if (ids.length >= limit) break;
+    }
+  }
+  return ids;
+}
 
 export interface GoogleDriveVideoFile {
   id: string;
@@ -342,9 +381,61 @@ function uploadDriveChunk(params: {
   });
 }
 
+export async function ensureDriveFolder(folderName: string): Promise<string | null> {
+  const token = cachedDriveAccessToken;
+  const cleanName = folderName
+    .replace(/['\\\r\n]+/g, ' ')
+    .trim()
+    .slice(0, 80);
+  if (!token || !cleanName) return null;
+
+  try {
+    const queryParams = new URLSearchParams({
+      q: `mimeType = 'application/vnd.google-apps.folder' and name = '${cleanName}' and trashed = false`,
+      fields: 'files(id,name)',
+      pageSize: '1',
+    });
+    const listRes = await fetch(
+      `https://www.googleapis.com/drive/v3/files?${queryParams.toString()}`,
+      {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    );
+    if (listRes.ok) {
+      const data = (await listRes.json().catch(() => ({}))) as {
+        files?: Array<{ id?: string }>;
+      };
+      const existingId = data.files?.[0]?.id;
+      if (existingId) return existingId;
+    }
+
+    const createRes = await fetch(
+      'https://www.googleapis.com/drive/v3/files?fields=id',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json; charset=UTF-8',
+        },
+        body: JSON.stringify({
+          name: cleanName,
+          mimeType: 'application/vnd.google-apps.folder',
+        }),
+      },
+    );
+    if (!createRes.ok) return null;
+    const created = (await createRes.json().catch(() => ({}))) as { id?: string };
+    return created.id || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function uploadVideoToGoogleDriveResumable(params: {
   file: File;
   shareWithLink: boolean;
+  folderName?: string;
   onProgress?: (pct: number) => void;
   signal?: AbortSignal;
 }): Promise<{
@@ -353,7 +444,7 @@ export async function uploadVideoToGoogleDriveResumable(params: {
   durationSec?: number;
   sharedByLink: boolean;
 }> {
-  const { file, shareWithLink, onProgress, signal } = params;
+  const { file, shareWithLink, folderName, onProgress, signal } = params;
   const token = cachedDriveAccessToken;
   if (!token) {
     throw new Error('DRIVE_NOT_CONNECTED');
@@ -376,6 +467,19 @@ export async function uploadVideoToGoogleDriveResumable(params: {
 
   onProgress?.(1);
 
+  const parentFolderId = folderName ? await ensureDriveFolder(folderName) : null;
+  if (signal?.aborted) {
+    throw new Error('ABORTED');
+  }
+
+  const metadata: Record<string, unknown> = {
+    name: file.name || `course-lesson-${Date.now()}.mp4`,
+    mimeType,
+  };
+  if (parentFolderId) {
+    metadata.parents = [parentFolderId];
+  }
+
   const initRes = await fetch(
     'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name',
     {
@@ -387,10 +491,7 @@ export async function uploadVideoToGoogleDriveResumable(params: {
         'X-Upload-Content-Type': mimeType,
         'X-Upload-Content-Length': String(file.size),
       },
-      body: JSON.stringify({
-        name: file.name || `course-lesson-${Date.now()}.mp4`,
-        mimeType,
-      }),
+      body: JSON.stringify(metadata),
     },
   );
 

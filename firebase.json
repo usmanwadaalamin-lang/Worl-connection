@@ -1,4 +1,8 @@
 {
+  "firestore": {
+    "database": "ai-studio-alamanasocial-1afa6514-87f0-40e9-a18e-b2619238e78b",
+    "rules": "firestore.rules"
+  },
   "hosting": {
     "public": "dist",
     "ignore": [

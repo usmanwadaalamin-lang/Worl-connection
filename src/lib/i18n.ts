@@ -645,6 +645,35 @@ export interface Translations {
   coursesDriveConfirmBtn: string;
   coursesDriveUploadingLabel: string;
   coursesDriveConnectedAs: string;
+  adminDriveBadge: string;
+  adminDriveCourseHint: string;
+  adminDriveAddLessonBtn: string;
+  creatorSendEmailDriveBtn: string;
+  creatorSendEmailDriveTitle: string;
+  creatorSendEmailCourseDesc: string;
+  creatorSendEmailChannelDesc: string;
+  creatorEmailActionBtn: string;
+  creatorCopyAdminEmailBtn: string;
+  adminChannelDriveBtn: string;
+  adminChannelDriveInsertBtn: string;
+  adminChannelDrivePostBtn: string;
+  adminDriveStudioBtn: string;
+  adminDriveStudioTitle: string;
+  adminDriveStudioSub: string;
+  adminStudioSelectChannelLabel: string;
+  adminStudioVipOnlyFilter: string;
+  adminStudioAllChannelsFilter: string;
+  adminStudioSearchChannels: string;
+  adminStudioNoChannels: string;
+  adminStudioCaptionLabel: string;
+  adminStudioCaptionPlaceholder: string;
+  adminStudioPickFileBtn: string;
+  adminStudioUploadPublishBtn: string;
+  adminStudioPublishingLabel: string;
+  adminStudioSuccessTitle: string;
+  adminStudioOpenChannelBtn: string;
+  adminStudioExistingTitle: string;
+  adminStudioPickChannelFirstErr: string;
   // Friends Privacy & Confirmation System
   friendsTitle: string;
   friendRequestsTitle: string;
@@ -1327,6 +1356,39 @@ const HAUSA: Translations = {
   coursesDriveConfirmBtn: 'Eh, Ɗora zuwa Drive',
   coursesDriveUploadingLabel: 'Ana ɗora bidiyo zuwa Google Drive...',
   coursesDriveConnectedAs: 'An haɗa Drive:',
+  adminDriveBadge: 'Admin Drive',
+  adminDriveCourseHint:
+    'A matsayinka na Admin, za ka iya haɗa Google Drive ɗinka don ƙirƙirar babban fayil (folder), ɗora bidiyo, da sanya shi a cikin kowane darasi ko VIP channel.',
+  adminDriveAddLessonBtn: 'Admin: Ƙara Darasi / Drive',
+  creatorSendEmailDriveBtn: 'Tura Bidiyo ta Email (Admin Drive)',
+  creatorSendEmailDriveTitle: 'Tura Bidiyo Mai Tsawo zuwa Admin Google Drive',
+  creatorSendEmailCourseDesc:
+    'Don bidiyo mai girma (sama da 100 MB), tura wa Admin ta email (usmanwadaalamin@gmail.com) tare da bayanin darasin. Admin zai ɗora shi a Google Drive ya haɗa maka a cikin darasin.',
+  creatorSendEmailChannelDesc:
+    'Don dogon bidiyo a VIP Channel, tura wa Admin ta email (usmanwadaalamin@gmail.com) tare da sunan VIP Channel ɗinka. Admin zai ɗora shi a Google Drive ya turo maka link ko ya wallafa a VIP Channel ɗin.',
+  creatorEmailActionBtn: 'Buɗe Email Don Turawa Admin',
+  creatorCopyAdminEmailBtn: 'Kwafi Email na Admin',
+  adminChannelDriveBtn: 'Admin: Ɗora Google Drive',
+  adminChannelDriveInsertBtn: 'Sanya Link a Saƙo',
+  adminChannelDrivePostBtn: 'Wallafa a Channel',
+  adminDriveStudioBtn: 'Drive VIP',
+  adminDriveStudioTitle: 'Admin Studio: Ɗora Bidiyo zuwa VIP Channel',
+  adminDriveStudioSub:
+    'Zaɓi kowane VIP Channel, ɗora bidiyo a Google Drive ɗinka, sannan ya hau channel ɗin kai tsaye.',
+  adminStudioSelectChannelLabel: '1. Zaɓi Channel (Musamman VIP Channel)',
+  adminStudioVipOnlyFilter: 'VIP Channels',
+  adminStudioAllChannelsFilter: 'Duka Channels',
+  adminStudioSearchChannels: 'Nemi sunan channel ko mai shi...',
+  adminStudioNoChannels: 'Ba a sami channel da ya dace ba.',
+  adminStudioCaptionLabel: '2. Taken Bidiyo / Saƙo (Na Zaɓi)',
+  adminStudioCaptionPlaceholder: 'Misali: Darasi na 1 - Cikakken Bidiyo',
+  adminStudioPickFileBtn: 'Zaɓi Bidiyo Daga Na’ura',
+  adminStudioUploadPublishBtn: 'Ɗora a Google Drive & Wallafa a Channel',
+  adminStudioPublishingLabel: 'Ana wallafawa a cikin channel...',
+  adminStudioSuccessTitle: 'An ɗora bidiyon a Google Drive kuma an wallafa a channel!',
+  adminStudioOpenChannelBtn: 'Buɗe Channel ɗin',
+  adminStudioExistingTitle: 'Ko Wallafa Bidiyon da Ke Cikin Google Drive',
+  adminStudioPickChannelFirstErr: 'Da fatan za a zaɓi channel tukuna.',
   friendsTitle: 'Abokai',
   friendRequestsTitle: 'Buƙatar ƙara aboki',
   confirmFriendBtn: 'Tabbatar',
@@ -2010,6 +2072,39 @@ const ENGLISH: Translations = {
   coursesDriveConfirmBtn: 'Confirm & Upload to Drive',
   coursesDriveUploadingLabel: 'Uploading video to Google Drive...',
   coursesDriveConnectedAs: 'Drive connected:',
+  adminDriveBadge: 'Admin Drive',
+  adminDriveCourseHint:
+    'As Admin, connect your Google Drive to create dedicated folders, upload videos, and publish them into any creator course or VIP channel.',
+  adminDriveAddLessonBtn: 'Admin: Add Lesson / Drive',
+  creatorSendEmailDriveBtn: 'Send Video via Admin Email',
+  creatorSendEmailDriveTitle: 'Send Large Video for Admin Google Drive Hosting',
+  creatorSendEmailCourseDesc:
+    'For long or large videos (over 100 MB), email your video to Admin (usmanwadaalamin@gmail.com) with your course details. Admin will upload it to Google Drive and attach it to your course.',
+  creatorSendEmailChannelDesc:
+    'For long VIP Channel videos, email your video to Admin (usmanwadaalamin@gmail.com) with your VIP Channel name. Admin will upload it to Google Drive and publish or link it in your VIP Channel.',
+  creatorEmailActionBtn: 'Email Video to Admin',
+  creatorCopyAdminEmailBtn: 'Copy Admin Email',
+  adminChannelDriveBtn: 'Admin: Google Drive',
+  adminChannelDriveInsertBtn: 'Insert Link in Broadcast',
+  adminChannelDrivePostBtn: 'Post to Channel',
+  adminDriveStudioBtn: 'Drive VIP',
+  adminDriveStudioTitle: 'Admin Studio: Upload Video to VIP Channel',
+  adminDriveStudioSub:
+    'Pick any VIP Channel, upload your video to Admin Google Drive, and publish straight into the channel.',
+  adminStudioSelectChannelLabel: '1. Select Target Channel (VIP Channels)',
+  adminStudioVipOnlyFilter: 'VIP Channels',
+  adminStudioAllChannelsFilter: 'All Channels',
+  adminStudioSearchChannels: 'Search channel or creator...',
+  adminStudioNoChannels: 'No matching channels found.',
+  adminStudioCaptionLabel: '2. Video Title / Broadcast Caption (Optional)',
+  adminStudioCaptionPlaceholder: 'e.g. Lesson 1 - Full HD Video',
+  adminStudioPickFileBtn: 'Choose Video from Device',
+  adminStudioUploadPublishBtn: 'Upload to Google Drive & Post to Channel',
+  adminStudioPublishingLabel: 'Publishing to channel...',
+  adminStudioSuccessTitle: 'Uploaded to Google Drive and published to channel!',
+  adminStudioOpenChannelBtn: 'Open Channel',
+  adminStudioExistingTitle: 'Or Post an Existing Google Drive Video',
+  adminStudioPickChannelFirstErr: 'Please select a target channel first.',
   friendsTitle: 'Friends',
   friendRequestsTitle: 'Friend Requests',
   confirmFriendBtn: 'Confirm',

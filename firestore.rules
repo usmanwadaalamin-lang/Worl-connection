@@ -58,7 +58,11 @@ service cloud.firestore {
     function isValidAvatarUrl(url) {
       return url is string
         && url.size() <= 160000
-        && (url.size() == 0 || url.matches('^(https?://.*|data:image/(jpeg|jpg|png|webp);base64,.*)$'));
+        && (
+          url.size() == 0
+          || url.matches('^https?://.*')
+          || url.matches('^data:image/(jpeg|jpg|png|webp);base64,.*')
+        );
     }
 
     function isValidUserProfile(data) {
@@ -1476,6 +1480,13 @@ service cloud.firestore {
             && exists(/databases/$(database)/documents/channels/$(channelId)/followers/$(request.auth.uid))
             && !existsAfter(/databases/$(database)/documents/channels/$(channelId)/followers/$(request.auth.uid))
           )
+          ||
+          (
+            isAdmin()
+            && incoming().updatedAt == request.time
+            && incoming().messageSeq == existing().messageSeq + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'messageSeq', 'updatedAt'])
+          )
         );
       allow delete: if isVerifiedUser() && isValidId(channelId) && isOwner(existing().creatorId);
 
@@ -1629,10 +1640,12 @@ service cloud.firestore {
           && resource != null
           && (
             existing().visibility == 'public'
+            || isAdmin()
             || (
               existing().visibility == 'vip'
               && (
                 existing().authorId == request.auth.uid
+                || get(/databases/$(database)/documents/channels/$(channelId)).data.creatorId == request.auth.uid
                 || (
                   exists(/databases/$(database)/documents/channels/$(channelId)/vipMembers/$(request.auth.uid))
                   && (
@@ -1651,6 +1664,7 @@ service cloud.firestore {
           && existing().channelId == channelId
           && (
             existing().visibility == 'public'
+            || isAdmin()
             || (
               existing().visibility == 'vip'
               && (
@@ -1667,7 +1681,10 @@ service cloud.firestore {
           && incoming().authorId == request.auth.uid
           && incoming().createdAt == request.time
           && exists(/databases/$(database)/documents/channels/$(channelId))
-          && get(/databases/$(database)/documents/channels/$(channelId)).data.creatorId == request.auth.uid
+          && (
+            get(/databases/$(database)/documents/channels/$(channelId)).data.creatorId == request.auth.uid
+            || isAdmin()
+          )
           && (
             (
               (!('isVip' in get(/databases/$(database)/documents/channels/$(channelId)).data)
@@ -1695,6 +1712,8 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['visibleTo'])
           && (
             isOwner(existing().authorId)
+            || isAdmin()
+            || get(/databases/$(database)/documents/channels/$(channelId)).data.creatorId == request.auth.uid
             || (
               request.auth.uid in incoming().visibleTo
               && incoming().visibleTo.hasAll(existing().visibleTo)
@@ -1705,7 +1724,7 @@ service cloud.firestore {
         allow delete: if isVerifiedUser()
           && isValidId(channelId)
           && isValidId(channelPostId)
-          && isOwner(existing().authorId);
+          && (isOwner(existing().authorId) || isAdmin());
       }
     }
 
@@ -2492,25 +2511,35 @@ service cloud.firestore {
           && isValidCourseLesson(incoming())
           && incoming().lessonId == lessonId
           && incoming().courseId == courseId
-          && incoming().creatorId == request.auth.uid
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && (
             (
-              exists(/databases/$(database)/documents/courses/$(courseId))
-              && get(/databases/$(database)/documents/courses/$(courseId)).data.creatorId == request.auth.uid
+              incoming().creatorId == request.auth.uid
+              && (
+                (
+                  exists(/databases/$(database)/documents/courses/$(courseId))
+                  && get(/databases/$(database)/documents/courses/$(courseId)).data.creatorId == request.auth.uid
+                )
+                ||
+                (
+                  existsAfter(/databases/$(database)/documents/courses/$(courseId))
+                  && getAfter(/databases/$(database)/documents/courses/$(courseId)).data.creatorId == request.auth.uid
+                )
+              )
             )
             ||
             (
-              existsAfter(/databases/$(database)/documents/courses/$(courseId))
-              && getAfter(/databases/$(database)/documents/courses/$(courseId)).data.creatorId == request.auth.uid
+              isAdmin()
+              && exists(/databases/$(database)/documents/courses/$(courseId))
+              && incoming().creatorId == get(/databases/$(database)/documents/courses/$(courseId)).data.creatorId
             )
           );
         allow update: if isVerifiedUser()
           && isValidId(courseId)
           && isValidId(lessonId)
           && isValidCourseLesson(incoming())
-          && isOwner(existing().creatorId)
+          && (isOwner(existing().creatorId) || isAdmin())
           && incoming().lessonId == existing().lessonId
           && incoming().courseId == existing().courseId
           && incoming().creatorId == existing().creatorId

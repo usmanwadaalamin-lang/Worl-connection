@@ -13,6 +13,7 @@ import {
   Bell,
   CircleDot,
   GraduationCap,
+  HardDrive,
   Loader2,
   LogOut,
   MessageSquare,
@@ -108,6 +109,7 @@ import { LegalDocKind, LegalPage } from './components/LegalPage';
 import { PWAInstallBanner } from './components/PWAInstallBanner';
 import { NotificationPromptBanner } from './components/NotificationPromptBanner';
 import { ServicesHubModal } from './components/ServicesHubModal';
+import { AdminChannelDriveModal } from './components/AdminChannelDriveModal';
 
 const SETTINGS_STORAGE_KEY = 'al_amana_settings_v2';
 
@@ -227,6 +229,7 @@ export default function App() {
     'image' | 'video' | null
   >(null);
   const [sponsoredModalOpen, setSponsoredModalOpen] = useState(false);
+  const [adminDriveStudioOpen, setAdminDriveStudioOpen] = useState(false);
   const [vipManagingChannelId, setVipManagingChannelId] = useState<
     string | null
   >(null);
@@ -1745,6 +1748,10 @@ export default function App() {
     setSponsoredModalOpen(false);
   });
 
+  useBackHandler(isAuthedShell && isOwnerAdmin && adminDriveStudioOpen, () => {
+    setAdminDriveStudioOpen(false);
+  });
+
   const openLegalPage = (kind: LegalDocKind) => {
     const nextPath = kind === 'privacy' ? '/privacy' : '/terms';
     if (window.location.pathname !== nextPath) {
@@ -2165,6 +2172,23 @@ export default function App() {
               <span className="hidden md:inline">{t.servicesHubNavBtn}</span>
             </button>
 
+            {isOwnerAdmin && (
+              <button
+                type="button"
+                onClick={() => setAdminDriveStudioOpen(true)}
+                aria-label={t.adminDriveStudioTitle}
+                title={t.adminDriveStudioTitle}
+                className={`min-h-[38px] min-w-[38px] sm:min-h-[40px] sm:min-w-[40px] sm:px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
+                  adminDriveStudioOpen
+                    ? 'bg-sky-600 text-white shadow-xs'
+                    : 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 hover:bg-sky-100 dark:hover:bg-sky-900/60'
+                }`}
+              >
+                <HardDrive className="w-4 h-4 shrink-0" />
+                <span className="hidden md:inline">{t.adminDriveStudioBtn}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -2404,6 +2428,27 @@ export default function App() {
                   />
                   <span className="truncate">{t.serviceTabCourses}</span>
                 </button>
+
+                {isOwnerAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setAdminDriveStudioOpen(true)}
+                    className={`w-full min-h-[38px] px-3 rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-2.5 whitespace-nowrap ${
+                      adminDriveStudioOpen
+                        ? 'bg-sky-600 text-white'
+                        : 'text-sky-700 dark:text-sky-300 hover:bg-white dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <HardDrive
+                      className={`w-4 h-4 shrink-0 ${
+                        adminDriveStudioOpen
+                          ? 'text-white'
+                          : 'text-sky-600 dark:text-sky-400'
+                      }`}
+                    />
+                    <span className="truncate">{t.adminDriveStudioBtn}</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -2473,6 +2518,7 @@ export default function App() {
               currentUser={currentUser}
               currentUserId={currentUser.id}
               currentUserName={currentUser.name}
+              isAdmin={isOwnerAdmin}
               language={settings.language}
               dmThreads={dmThreads}
               groups={groups}
@@ -2518,6 +2564,9 @@ export default function App() {
                 }
                 setOutgoingCall({ peer, callType });
               }}
+              onOpenAdminDriveStudio={
+                isOwnerAdmin ? () => setAdminDriveStudioOpen(true) : undefined
+              }
               onShowToast={(msg) => setToast(msg)}
             />
           )}
@@ -2845,6 +2894,30 @@ export default function App() {
           onDeleteAd={async (adId) => {
             await deleteSponsoredPost(adId);
           }}
+        />
+      )}
+
+      {/* Admin VIP Channel Google Drive Video Uploader */}
+      {isOwnerAdmin && (
+        <AdminChannelDriveModal
+          isOpen={adminDriveStudioOpen}
+          channels={channels}
+          users={users}
+          currentUserId={currentUser.id}
+          currentUserName={currentUser.name}
+          initialChannelId={
+            activeConversation.kind === 'channel'
+              ? activeConversation.channelId
+              : null
+          }
+          t={t}
+          onClose={() => setAdminDriveStudioOpen(false)}
+          onOpenChannel={(channelId) => {
+            setActiveConversation({ kind: 'channel', channelId });
+            setMobileThreadOpen(true);
+            setTab('chat');
+          }}
+          onToast={(msg) => setToast(msg)}
         />
       )}
 

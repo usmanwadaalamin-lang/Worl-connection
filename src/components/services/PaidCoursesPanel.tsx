@@ -43,8 +43,10 @@ import {
   uploadCourseLessonVideo,
 } from '../../lib/mediaPosts';
 import {
+  ADMIN_DRIVE_EMAIL,
   clearDriveAccessToken,
   connectGoogleDriveWithPopup,
+  extractGoogleDriveVideoId,
   getDriveAccessToken,
   getDriveConnectedEmail,
   GoogleDriveVideoFile,
@@ -57,13 +59,15 @@ import {
 } from '../../lib/youtube';
 import { YouTubeEmbed } from '../YouTubeEmbed';
 import { VerifiedBadge } from '../VerifiedBadge';
-import { FolderOpen, HardDrive, RefreshCw, Search } from 'lucide-react';
+import { copyTextToClipboard } from '../../lib/inviteLinks';
+import { Copy, FolderOpen, HardDrive, Mail, RefreshCw, Search } from 'lucide-react';
 
 interface PaidCoursesPanelProps {
   userId: string;
   userName: string;
   userHandle: string;
   userEmail: string;
+  isAdmin: boolean;
   wallet: DataWalletSummary | null;
   verifiedBadges: Record<string, VerifiedBadgeItem>;
   t: Translations;
@@ -94,23 +98,6 @@ function isDirectPlayableVideoUrl(url: string): boolean {
     cleanPath.endsWith('.m4v') ||
     cleanPath.endsWith('.ogg')
   );
-}
-
-function extractGoogleDriveVideoId(rawUrl: string): string | null {
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl.trim());
-  } catch {
-    return null;
-  }
-  const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
-  if (host !== 'drive.google.com') return null;
-
-  const fileMatch = parsed.pathname.match(/\/file\/d\/([A-Za-z0-9_-]{10,80})/);
-  if (fileMatch?.[1]) return fileMatch[1];
-
-  const paramId = parsed.searchParams.get('id') || '';
-  return /^[A-Za-z0-9_-]{10,80}$/.test(paramId) ? paramId : null;
 }
 
 function extractVimeoVideo(
@@ -170,6 +157,7 @@ export function PaidCoursesPanel({
   userName,
   userHandle,
   userEmail,
+  isAdmin,
   wallet,
   verifiedBadges,
   t,
@@ -233,6 +221,7 @@ export function PaidCoursesPanel({
   const [pendingDriveUpload, setPendingDriveUpload] = useState<{
     file: File;
     target: 'first' | 'new';
+    folderLabel?: string;
   } | null>(null);
   const [driveUploadingTarget, setDriveUploadingTarget] = useState<'first' | 'new' | null>(null);
   const [driveUploadPct, setDriveUploadPct] = useState(0);
@@ -310,8 +299,8 @@ export function PaidCoursesPanel({
   };
 
   const handleConfirmDriveUpload = async () => {
-    if (!pendingDriveUpload) return;
-    const { file, target } = pendingDriveUpload;
+    if (!pendingDriveUpload || !isAdmin) return;
+    const { file, target, folderLabel } = pendingDriveUpload;
     setPendingDriveUpload(null);
     setErrorMsg('');
     setDrivePrivateNoticeUrl(null);
@@ -323,9 +312,13 @@ export function PaidCoursesPanel({
     setDriveUploadPct(1);
 
     try {
+      const folderName = folderLabel
+        ? `World Connection - ${folderLabel}`.slice(0, 80)
+        : 'World Connection Courses';
       const uploaded = await uploadVideoToGoogleDriveResumable({
         file,
         shareWithLink: true,
+        folderName,
         signal: controller.signal,
         onProgress: setDriveUploadPct,
       });
@@ -592,7 +585,7 @@ export function PaidCoursesPanel({
     try {
       const newLessonId = await addLessonToCourse({
         course,
-        creatorId: userId,
+        creatorId: course.creatorId,
         title: newLessonTitle.trim(),
         content: newLessonContent.trim(),
         durationLabel: newLessonDuration.trim() || '15 mins',
@@ -637,6 +630,8 @@ export function PaidCoursesPanel({
     uploadPct: number;
     fileInputRef: React.RefObject<HTMLInputElement | null>;
     onCancelUpload: () => void;
+    courseTitleContext?: string;
+    courseIdContext?: string;
   }) => {
     const trimmedUrl = params.videoUrl.trim();
     const ytId = trimmedUrl ? extractYouTubeVideoIdFromUrl(trimmedUrl) : null;
@@ -652,6 +647,33 @@ export function PaidCoursesPanel({
         : vimeoMeta
           ? t.coursesVimeoDetected
           : t.coursesVideoAttached;
+
+    const resolvedCourseName = (
+      params.courseTitleContext ||
+      title ||
+      'Paid Course'
+    ).trim();
+    const resolvedLessonTitle = (
+      params.target === 'first' ? firstLessonTitle : newLessonTitle
+    ).trim();
+    const mailSubject = encodeURIComponent(
+      `[World Connection Course Video] ${resolvedCourseName}`,
+    );
+    const mailBody = encodeURIComponent(
+      [
+        'Hello World Connection Admin,',
+        '',
+        'Please upload this video to Admin Google Drive and attach it to my Paid Course:',
+        `Creator: ${userName} (${userEmail || userHandle})`,
+        `Course: ${resolvedCourseName}${params.courseIdContext ? ` (ID: ${params.courseIdContext})` : ''}`,
+        resolvedLessonTitle ? `Lesson: ${resolvedLessonTitle}` : null,
+        '',
+        '(Attach or share the video file with this email)',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    );
+    const mailtoHref = `mailto:${ADMIN_DRIVE_EMAIL}?subject=${mailSubject}&body=${mailBody}`;
 
     return (
       <div className="space-y-2 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/40 p-2.5">
@@ -697,7 +719,7 @@ export function PaidCoursesPanel({
                 const next =
                   driveDrawerTarget === params.target ? null : params.target;
                 setDriveDrawerTarget(next);
-                if (next && driveConnected && driveVideos.length === 0) {
+                if (isAdmin && next && driveConnected && driveVideos.length === 0) {
                   void loadDriveVideosList('');
                 }
               }}
@@ -707,8 +729,14 @@ export function PaidCoursesPanel({
                   : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
               }`}
             >
-              <HardDrive className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-              <span>{t.coursesDriveBtn}</span>
+              {isAdmin ? (
+                <HardDrive className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+              ) : (
+                <Mail className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+              )}
+              <span>
+                {isAdmin ? t.coursesDriveBtn : t.creatorSendEmailDriveBtn}
+              </span>
             </button>
           </div>
         </div>
@@ -717,12 +745,58 @@ export function PaidCoursesPanel({
           {t.coursesLongVideoTip}
         </p>
 
-        {driveDrawerTarget === params.target && (
+        {driveDrawerTarget === params.target && !isAdmin && (
           <div className="rounded-xl border border-sky-200 dark:border-sky-800/70 bg-white dark:bg-slate-900 p-3 space-y-2.5">
+            <div className="flex items-start gap-2">
+              <Mail className="w-4 h-4 text-sky-600 dark:text-sky-400 mt-0.5 shrink-0" />
+              <div className="space-y-1 min-w-0">
+                <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                  {t.creatorSendEmailDriveTitle}
+                </div>
+                <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                  {t.creatorSendEmailCourseDesc}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={mailtoHref}
+                className="min-h-[38px] px-3.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                <span>{t.creatorEmailActionBtn}</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  void copyTextToClipboard(ADMIN_DRIVE_EMAIL).then(() => {
+                    onToast(`${ADMIN_DRIVE_EMAIL}`);
+                  });
+                }}
+                className="min-h-[38px] px-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>{t.creatorCopyAdminEmailBtn}</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {driveDrawerTarget === params.target && isAdmin && (
+          <div className="rounded-xl border border-sky-200 dark:border-sky-800/70 bg-white dark:bg-slate-900 p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300 font-bold">
+                <HardDrive className="w-3 h-3" />
+                <span>{t.adminDriveBadge}</span>
+              </span>
+              <span className="text-slate-500 dark:text-slate-400 truncate">
+                Folder: World Connection - {resolvedCourseName}
+              </span>
+            </div>
             {!driveConnected ? (
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <p className="text-xs text-slate-600 dark:text-slate-300">
-                  {t.coursesLongVideoTip}
+                  {t.adminDriveCourseHint}
                 </p>
                 <button
                   type="button"
@@ -779,7 +853,11 @@ export function PaidCoursesPanel({
                     onChange={(e) => {
                       const file = e.target.files?.[0];
                       if (file) {
-                        setPendingDriveUpload({ file, target: params.target });
+                        setPendingDriveUpload({
+                          file,
+                          target: params.target,
+                          folderLabel: params.courseTitleContext || title || undefined,
+                        });
                       }
                     }}
                   />
@@ -1084,8 +1162,9 @@ export function PaidCoursesPanel({
           ) : (
             courses.map((course) => {
               const isCreator = course.creatorId === userId;
+              const canManageCourse = isCreator || isAdmin;
               const isEnrolled = enrolledIds.has(course.courseId);
-              const unlocked = isCreator || isEnrolled;
+              const unlocked = isCreator || isEnrolled || isAdmin;
               const isCreatorVerified = Boolean(verifiedBadges[course.creatorId]);
               const isOpen = openCourseId === course.courseId;
               const lessons = lessonsByCourse[course.courseId] || [];
@@ -1182,7 +1261,7 @@ export function PaidCoursesPanel({
                         </span>
                       </button>
 
-                      {isCreator && (
+                      {canManageCourse && (
                         <button
                           type="button"
                           onClick={() =>
@@ -1193,7 +1272,9 @@ export function PaidCoursesPanel({
                           className="min-h-[42px] px-3.5 rounded-xl border border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                         >
                           <Plus className="w-4 h-4" />
-                          <span>{t.coursesAddLessonBtn}</span>
+                          <span>
+                            {isCreator ? t.coursesAddLessonBtn : t.adminDriveAddLessonBtn}
+                          </span>
                         </button>
                       )}
                     </div>
@@ -1244,13 +1325,14 @@ export function PaidCoursesPanel({
                     </div>
                   )}
 
-                  {isCreator && addingLessonCourseId === course.courseId && (
+                  {canManageCourse && addingLessonCourseId === course.courseId && (
                     <form
                       onSubmit={(e) => void handleAddLesson(e, course)}
                       className="rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/50 dark:bg-emerald-950/20 p-3 space-y-2.5"
                     >
                       <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
                         {t.coursesAddNewLessonHeader}
+                        {!isCreator && isAdmin ? ` — ${course.creatorName}` : ''}
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <input
@@ -1286,6 +1368,8 @@ export function PaidCoursesPanel({
                         uploadPct: newLessonUploadPct,
                         fileInputRef: newLessonFileInputRef,
                         onCancelUpload: () => newLessonAbortRef.current?.abort(),
+                        courseTitleContext: course.title,
+                        courseIdContext: course.courseId,
                       })}
 
                       <textarea
@@ -1556,6 +1640,7 @@ export function PaidCoursesPanel({
               uploadPct: firstLessonUploadPct,
               fileInputRef: firstLessonFileInputRef,
               onCancelUpload: () => firstLessonAbortRef.current?.abort(),
+              courseTitleContext: title.trim() || undefined,
             })}
 
             <textarea

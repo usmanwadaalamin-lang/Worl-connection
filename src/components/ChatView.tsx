@@ -21,17 +21,21 @@ import {
   Crown,
   ExternalLink,
   Film,
+  FolderOpen,
+  HardDrive,
   ImagePlus,
   Languages,
   Link2,
   Loader2,
   Lock,
+  Mail,
   Megaphone,
   MessageSquarePlus,
   Mic,
   Phone,
   Plus,
   ReceiptText,
+  RefreshCw,
   RotateCcw,
   Search,
   Send,
@@ -39,6 +43,7 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  Upload,
   UserPlus,
   Users,
   Video,
@@ -79,6 +84,17 @@ import {
 } from '../lib/thinkApi';
 import { extractYouTubeVideoIds } from '../lib/youtube';
 import { YouTubeEmbed } from './YouTubeEmbed';
+import {
+  ADMIN_DRIVE_EMAIL,
+  clearDriveAccessToken,
+  connectGoogleDriveWithPopup,
+  extractGoogleDriveVideoIds,
+  getDriveAccessToken,
+  getDriveConnectedEmail,
+  GoogleDriveVideoFile,
+  listGoogleDriveVideos,
+  uploadVideoToGoogleDriveResumable,
+} from '../lib/googleDrive';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   ChatMediaPayload,
@@ -126,6 +142,7 @@ interface ChatViewProps {
   currentUser: UserProfile;
   currentUserId: string;
   currentUserName: string;
+  isAdmin: boolean;
   language: Language;
   dmThreads: ChatThreadSummary[];
   groups: GroupRoom[];
@@ -144,6 +161,7 @@ interface ChatViewProps {
   onOpenVipManager: (channel: ChannelRoom) => void;
   onToggleFollowChannel: (channelId: string, currentlyFollowing: boolean) => void;
   onStartCall: (peer: UserProfile, callType: CallType) => void;
+  onOpenAdminDriveStudio?: () => void;
   onShowToast?: (msg: string) => void;
 }
 
@@ -204,6 +222,7 @@ interface PendingOutgoingMessage {
     knownGroupMeta?: { memberIds: string[]; messageSeq: number };
     knownChannelMeta?: {
       isVip: boolean;
+      creatorId?: string;
       vipMemberIds?: string[];
       messageSeq: number;
     };
@@ -224,6 +243,7 @@ export function ChatView({
   currentUser,
   currentUserId,
   currentUserName,
+  isAdmin,
   language,
   dmThreads,
   groups,
@@ -242,6 +262,7 @@ export function ChatView({
   onOpenVipManager,
   onToggleFollowChannel,
   onStartCall,
+  onOpenAdminDriveStudio,
   onShowToast,
 }: ChatViewProps) {
   const [filter, setFilter] = useState<ChatFilter>('all');
@@ -262,6 +283,30 @@ export function ChatView({
   const pendingOutgoingRef = useRef<PendingOutgoingMessage[]>([]);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [channelDriveDrawerOpen, setChannelDriveDrawerOpen] = useState(false);
+  const [channelEmailDrawerOpen, setChannelEmailDrawerOpen] = useState(false);
+  const [channelDriveConnected, setChannelDriveConnected] = useState<boolean>(
+    () => Boolean(getDriveAccessToken()),
+  );
+  const [channelDriveEmail, setChannelDriveEmail] = useState<string | null>(() =>
+    getDriveConnectedEmail(),
+  );
+  const [channelDriveConnecting, setChannelDriveConnecting] = useState(false);
+  const [channelDriveLoadingList, setChannelDriveLoadingList] = useState(false);
+  const [channelDriveVideos, setChannelDriveVideos] = useState<
+    GoogleDriveVideoFile[]
+  >([]);
+  const [channelDriveSearch, setChannelDriveSearch] = useState('');
+  const [channelDriveUploading, setChannelDriveUploading] = useState(false);
+  const [channelDriveUploadPct, setChannelDriveUploadPct] = useState(0);
+  const [channelDriveError, setChannelDriveError] = useState<string | null>(
+    null,
+  );
+  const [channelPendingDriveFile, setChannelPendingDriveFile] =
+    useState<File | null>(null);
+  const channelDriveInputRef = useRef<HTMLInputElement | null>(null);
+  const channelDriveAbortRef = useRef<AbortController | null>(null);
 
   const [recording, setRecording] = useState(false);
   const [recordSec, setRecordSec] = useState(0);
@@ -428,6 +473,19 @@ export function ChatView({
   const activeChannelPriceNgn = activeChannel?.priceNgn;
   const activeChannelBillingCycle = activeChannel?.vipBillingCycle;
   const activeChannelVipPriceLabel = activeChannel?.vipPriceLabel;
+
+  useEffect(() => {
+    setChannelDriveDrawerOpen(false);
+    setChannelEmailDrawerOpen(false);
+    setChannelPendingDriveFile(null);
+    setChannelDriveError(null);
+  }, [activeConversation.kind, activeChannelId]);
+
+  useEffect(() => {
+    return () => {
+      channelDriveAbortRef.current?.abort();
+    };
+  }, []);
 
   // Listen to 1-on-1 Private Chat messages
   useEffect(() => {
@@ -945,6 +1003,7 @@ export function ChatView({
     activeChannel &&
       (!activeChannel.isVip ||
         activeChannel.creatorId === currentUserId ||
+        isAdmin ||
         (vipDocState.exists && !isVipExpired)),
   );
 
@@ -1513,12 +1572,18 @@ export function ChatView({
     const channelId = activeChannelId;
     const path = `channels/${channelId}/posts`;
     const postsQuery = activeChannelIsVip
-      ? query(
-          collection(db, 'channels', channelId, 'posts'),
-          where('channelId', '==', channelId),
-          where('visibility', '==', 'vip'),
-          where('visibleTo', 'array-contains', currentUserId),
-        )
+      ? isAdmin && activeChannelCreatorId !== currentUserId
+        ? query(
+            collection(db, 'channels', channelId, 'posts'),
+            where('channelId', '==', channelId),
+            where('visibility', '==', 'vip'),
+          )
+        : query(
+            collection(db, 'channels', channelId, 'posts'),
+            where('channelId', '==', channelId),
+            where('visibility', '==', 'vip'),
+            where('visibleTo', 'array-contains', currentUserId),
+          )
       : query(
           collection(db, 'channels', channelId, 'posts'),
           where('channelId', '==', channelId),
@@ -1596,7 +1661,14 @@ export function ChatView({
     );
 
     return () => unsub();
-  }, [activeChannelId, activeChannelIsVip, canReadActiveChannel, currentUserId]);
+  }, [
+    activeChannelId,
+    activeChannelIsVip,
+    activeChannelCreatorId,
+    canReadActiveChannel,
+    currentUserId,
+    isAdmin,
+  ]);
 
   // Automatically mark visible DM thread as read
   const activePeerUnreadCount = activePeer
@@ -2058,7 +2130,12 @@ export function ChatView({
     let knownThreadExists = false;
     let knownGroupMeta: { memberIds: string[]; messageSeq: number } | undefined;
     let knownChannelMeta:
-      | { isVip: boolean; vipMemberIds?: string[]; messageSeq: number }
+      | {
+          isVip: boolean;
+          creatorId?: string;
+          vipMemberIds?: string[];
+          messageSeq: number;
+        }
       | undefined;
 
     if (kind === 'dm' && activePeer) {
@@ -2075,12 +2152,13 @@ export function ChatView({
     } else if (
       kind === 'channel' &&
       activeChannel &&
-      activeChannel.creatorId === currentUserId
+      (activeChannel.creatorId === currentUserId || isAdmin)
     ) {
       targetId = activeChannel.id;
       roomKey = `channel_${activeChannel.id}`;
       knownChannelMeta = {
         isVip: Boolean(activeChannel.isVip),
+        creatorId: activeChannel.creatorId,
         vipMemberIds: activeChannel.vipMemberIds,
         messageSeq: activeChannel.messageSeq,
       };
@@ -2336,7 +2414,7 @@ export function ChatView({
     const canPostChannel =
       activeConversation.kind === 'channel' &&
       activeChannel &&
-      activeChannel.creatorId === currentUserId;
+      (activeChannel.creatorId === currentUserId || isAdmin);
 
     let kind: 'dm' | 'group' | 'channel';
     let targetId = '';
@@ -2346,7 +2424,12 @@ export function ChatView({
     let knownThreadExists = false;
     let knownGroupMeta: { memberIds: string[]; messageSeq: number } | undefined;
     let knownChannelMeta:
-      | { isVip: boolean; vipMemberIds?: string[]; messageSeq: number }
+      | {
+          isVip: boolean;
+          creatorId?: string;
+          vipMemberIds?: string[];
+          messageSeq: number;
+        }
       | undefined;
 
     if (activeConversation.kind === 'dm' && activePeer) {
@@ -2373,11 +2456,16 @@ export function ChatView({
       isPublicChannel = !activeChannel.isVip;
       scopeAllowedUids = activeChannel.isVip
         ? Array.from(
-            new Set([currentUserId, ...(activeChannel.vipMemberIds ?? [])]),
+            new Set([
+              currentUserId,
+              activeChannel.creatorId,
+              ...(activeChannel.vipMemberIds ?? []),
+            ]),
           )
         : undefined;
       knownChannelMeta = {
         isVip: Boolean(activeChannel.isVip),
+        creatorId: activeChannel.creatorId,
         vipMemberIds: activeChannel.vipMemberIds,
         messageSeq: activeChannel.messageSeq,
       };
@@ -2481,8 +2569,170 @@ export function ChatView({
   const showGroupRows = filter === 'all' || filter === 'groups';
   const showChannelRows = filter === 'all' || filter === 'channels';
 
+  const loadChannelDriveVideos = async (searchText = channelDriveSearch) => {
+    setChannelDriveLoadingList(true);
+    setChannelDriveError(null);
+    try {
+      const files = await listGoogleDriveVideos({ search: searchText });
+      setChannelDriveVideos(files);
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      if (code === 'DRIVE_TOKEN_EXPIRED' || code === 'DRIVE_NOT_CONNECTED') {
+        setChannelDriveConnected(false);
+        setChannelDriveEmail(null);
+      } else {
+        setChannelDriveError(
+          code || 'Unable to load videos from Google Drive.',
+        );
+      }
+    } finally {
+      setChannelDriveLoadingList(false);
+    }
+  };
+
+  const handleConnectChannelDrive = async () => {
+    if (!isAdmin) return;
+    setChannelDriveError(null);
+    setChannelDriveConnecting(true);
+    try {
+      const res = await connectGoogleDriveWithPopup();
+      setChannelDriveConnected(true);
+      setChannelDriveEmail(res.email);
+      await loadChannelDriveVideos('');
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      if (code === 'DRIVE_ACCOUNT_MISMATCH') {
+        setChannelDriveError(
+          'Please sign in with the same Admin Google account used for World Connection.',
+        );
+      } else if (code === 'DRIVE_NO_ACCESS_TOKEN') {
+        setChannelDriveError(
+          'Google did not grant Drive access permission. Please try again.',
+        );
+      } else if (!code.includes('popup-closed-by-user')) {
+        setChannelDriveError(code || 'Unable to connect Google Drive right now.');
+      }
+    } finally {
+      setChannelDriveConnecting(false);
+    }
+  };
+
+  const handleDisconnectChannelDrive = () => {
+    clearDriveAccessToken();
+    setChannelDriveConnected(false);
+    setChannelDriveEmail(null);
+    setChannelDriveVideos([]);
+  };
+
+  const handleInsertDriveLinkInComposer = (
+    videoName: string,
+    videoUrl: string,
+  ) => {
+    const cleanName = videoName.replace(/\.[^/.]+$/, '').trim();
+    const snippet = cleanName ? `${cleanName}\n${videoUrl}` : videoUrl;
+    setInput((prev) => (prev.trim() ? `${prev.trim()}\n${snippet}` : snippet));
+    setChannelDriveDrawerOpen(false);
+    onShowToast?.(t.coursesDriveDetected);
+  };
+
+  const handlePublishDriveBroadcast = (videoName: string, videoUrl: string) => {
+    if (!activeChannel || (!isChannelOwner && !isAdmin)) return;
+    const cleanName = videoName.replace(/\.[^/.]+$/, '').trim();
+    const textToPost = (cleanName ? `${cleanName}\n${videoUrl}` : videoUrl).slice(
+      0,
+      2000,
+    );
+    const nowDate = new Date();
+    const id = createChatDocId();
+    const optimistic: PendingOutgoingMessage = {
+      id,
+      roomKey: `channel_${activeChannel.id}`,
+      kind: 'channel',
+      targetId: activeChannel.id,
+      authorName: currentUserName,
+      text: textToPost,
+      messageType: 'text',
+      timestamp: nowDate.toLocaleTimeString('en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+      ms: nowDate.getTime(),
+      stage: 'sending',
+      progressPct: 100,
+      retryJob: {
+        isPublicChannel: !activeChannel.isVip,
+        scopeAllowedUids: activeChannel.isVip
+          ? Array.from(
+              new Set([
+                currentUserId,
+                activeChannel.creatorId,
+                ...(activeChannel.vipMemberIds ?? []),
+              ]),
+            )
+          : undefined,
+        knownChannelMeta: {
+          isVip: Boolean(activeChannel.isVip),
+          creatorId: activeChannel.creatorId,
+          vipMemberIds: activeChannel.vipMemberIds,
+          messageSeq: activeChannel.messageSeq,
+        },
+      },
+    };
+    setPendingOutgoing((prev) => [...prev, optimistic]);
+    setChannelDriveDrawerOpen(false);
+    void runOutgoingJob(optimistic);
+  };
+
+  const handleConfirmChannelDriveUpload = async () => {
+    if (!channelPendingDriveFile || !activeChannel || !isAdmin) return;
+    const file = channelPendingDriveFile;
+    setChannelPendingDriveFile(null);
+    setChannelDriveError(null);
+
+    const controller = new AbortController();
+    channelDriveAbortRef.current?.abort();
+    channelDriveAbortRef.current = controller;
+    setChannelDriveUploading(true);
+    setChannelDriveUploadPct(1);
+
+    try {
+      const folderName = `${activeChannel.isVip ? 'VIP Channel' : 'Channel'} - ${activeChannel.name}`
+        .trim()
+        .slice(0, 80);
+      const uploaded = await uploadVideoToGoogleDriveResumable({
+        file,
+        shareWithLink: true,
+        folderName,
+        signal: controller.signal,
+        onProgress: setChannelDriveUploadPct,
+      });
+      handleInsertDriveLinkInComposer(file.name, uploaded.videoUrl);
+      await loadChannelDriveVideos(channelDriveSearch);
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      if (code === 'ABORTED') return;
+      if (code === 'DRIVE_TOKEN_EXPIRED' || code === 'DRIVE_NOT_CONNECTED') {
+        setChannelDriveConnected(false);
+        setChannelDriveEmail(null);
+        setChannelDriveError(
+          'Google Drive session expired. Please reconnect Google Drive and try again.',
+        );
+      } else {
+        setChannelDriveError(
+          code || 'Unable to upload video to Google Drive.',
+        );
+      }
+    } finally {
+      setChannelDriveUploading(false);
+      setChannelDriveUploadPct(0);
+      channelDriveAbortRef.current = null;
+    }
+  };
+
   const isChannelOwner =
     activeChannel !== null && activeChannel.creatorId === currentUserId;
+  const canPostInChannel =
+    activeChannel !== null && (isChannelOwner || isAdmin);
   const isChannelFollowed =
     activeChannel !== null && followedChannelIds.has(activeChannel.id);
 
@@ -2610,6 +2860,16 @@ export function ChatView({
               <span className="truncate">{t.newChannelAction}</span>
             </button>
           </div>
+          {isAdmin && onOpenAdminDriveStudio && (
+            <button
+              type="button"
+              onClick={onOpenAdminDriveStudio}
+              className="w-full min-h-[38px] px-3 rounded-xl bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 hover:border-sky-400 text-sky-800 dark:text-sky-300 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+            >
+              <HardDrive className="w-4 h-4 shrink-0" />
+              <span className="truncate">{t.adminDriveStudioTitle}</span>
+            </button>
+          )}
         </div>
 
         {/* Scrollable Unified List */}
@@ -4500,6 +4760,23 @@ export function ChatView({
                                 extractYouTubeVideoIds(item.text).map((vid) => (
                                   <YouTubeEmbed key={vid} videoId={vid} />
                                 ))}
+                              {item.text &&
+                                extractGoogleDriveVideoIds(item.text).map(
+                                  (driveId) => (
+                                    <div
+                                      key={driveId}
+                                      className="mt-1 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-black aspect-video"
+                                    >
+                                      <iframe
+                                        src={`https://drive.google.com/file/d/${driveId}/preview`}
+                                        title="Google Drive video player"
+                                        allow="autoplay; fullscreen; picture-in-picture"
+                                        allowFullScreen
+                                        className="w-full h-full border-0"
+                                      />
+                                    </div>
+                                  ),
+                                )}
                             </>
                           )}
                           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 tabular-nums">
@@ -4724,6 +5001,42 @@ export function ChatView({
                       : t.chatVideoBtn}
                   </span>
                 </button>
+                {activeConversation.kind === 'channel' && isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !channelDriveDrawerOpen;
+                      setChannelDriveDrawerOpen(next);
+                      setAttachMenuOpen(false);
+                      if (
+                        next &&
+                        channelDriveConnected &&
+                        channelDriveVideos.length === 0
+                      ) {
+                        void loadChannelDriveVideos('');
+                      }
+                    }}
+                    className="flex-1 min-w-[160px] min-h-[44px] px-3.5 rounded-xl bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 hover:border-sky-400 text-xs font-semibold text-sky-700 dark:text-sky-300 inline-flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <HardDrive className="w-4 h-4 shrink-0" />
+                    <span>{t.adminChannelDriveBtn}</span>
+                  </button>
+                )}
+                {activeConversation.kind === 'channel' &&
+                  !isAdmin &&
+                  isChannelOwner && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChannelEmailDrawerOpen((prev) => !prev);
+                        setAttachMenuOpen(false);
+                      }}
+                      className="flex-1 min-w-[160px] min-h-[44px] px-3.5 rounded-xl bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 hover:border-sky-400 text-xs font-semibold text-sky-700 dark:text-sky-300 inline-flex items-center justify-center gap-2 transition-colors"
+                    >
+                      <Mail className="w-4 h-4 shrink-0" />
+                      <span>{t.creatorSendEmailDriveBtn}</span>
+                    </button>
+                  )}
               </div>
               {activeConversation.kind === 'channel' && (
                 <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium px-0.5">
@@ -4733,12 +5046,355 @@ export function ChatView({
             </div>
           )}
 
+        {/* Non-Admin Channel Owner: Email Long Video to Admin Drive */}
+        {activeConversation.kind === 'channel' &&
+          activeChannel &&
+          channelEmailDrawerOpen &&
+          !isAdmin &&
+          isChannelOwner &&
+          !recording && (
+            <div className="px-3 py-3 border-t border-sky-200 dark:border-sky-800/70 bg-sky-50/70 dark:bg-slate-900 space-y-2.5 shrink-0">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2 min-w-0">
+                  <Mail className="w-4 h-4 text-sky-600 dark:text-sky-400 mt-0.5 shrink-0" />
+                  <div className="space-y-1 min-w-0">
+                    <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                      {t.creatorSendEmailDriveTitle}
+                    </p>
+                    <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                      {t.creatorSendEmailChannelDesc}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setChannelEmailDrawerOpen(false)}
+                  aria-label={t.cancel}
+                  className="p-1 rounded-lg text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800 shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={`mailto:${ADMIN_DRIVE_EMAIL}?subject=${encodeURIComponent(
+                    `[World Connection ${activeChannel.isVip ? 'VIP Channel' : 'Channel'} Video] ${activeChannel.name}`,
+                  )}&body=${encodeURIComponent(
+                    [
+                      'Hello World Connection Admin,',
+                      '',
+                      'Please upload this video to Admin Google Drive for my channel:',
+                      `Creator: ${currentUserName} (${auth.currentUser?.email || currentUser.handle})`,
+                      `Channel: ${activeChannel.name} (ID: ${activeChannel.id})`,
+                      `Type: ${activeChannel.isVip ? 'VIP Channel' : 'Public Channel'}`,
+                      '',
+                      '(Attach or share the video file with this email)',
+                    ].join('\n'),
+                  )}`}
+                  className="min-h-[38px] px-3.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <Mail className="w-3.5 h-3.5" />
+                  <span>{t.creatorEmailActionBtn}</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void copyTextToClipboard(ADMIN_DRIVE_EMAIL).then(() => {
+                      onShowToast?.(ADMIN_DRIVE_EMAIL);
+                    });
+                  }}
+                  className="min-h-[38px] px-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>{t.creatorCopyAdminEmailBtn}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+        {/* Admin Google Drive Drawer for Channels & VIP Channels */}
+        {activeConversation.kind === 'channel' &&
+          activeChannel &&
+          channelDriveDrawerOpen &&
+          isAdmin &&
+          !recording && (
+            <div className="px-3 py-3 border-t border-sky-200 dark:border-sky-800/70 bg-white dark:bg-slate-900 space-y-2.5 shrink-0 max-h-[52vh] overflow-y-auto">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300 text-[11px] font-bold shrink-0">
+                    <HardDrive className="w-3 h-3" />
+                    <span>{t.adminDriveBadge}</span>
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    Folder: {activeChannel.isVip ? 'VIP Channel' : 'Channel'} -{' '}
+                    {activeChannel.name}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setChannelDriveDrawerOpen(false)}
+                  aria-label={t.cancel}
+                  className="p-1 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {channelDriveError && (
+                <div className="rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 px-2.5 py-2 text-xs text-rose-700 dark:text-rose-300">
+                  {channelDriveError}
+                </div>
+              )}
+
+              {!channelDriveConnected ? (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                    {t.adminDriveCourseHint}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={channelDriveConnecting}
+                    onClick={() => void handleConnectChannelDrive()}
+                    className="min-h-[40px] px-4 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold inline-flex items-center justify-center gap-2 shadow-xs shrink-0"
+                  >
+                    {channelDriveConnecting ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <HardDrive className="w-4 h-4 text-sky-600" />
+                    )}
+                    <span>{t.coursesDriveConnectBtn}</span>
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="font-semibold text-sky-800 dark:text-sky-300 truncate">
+                      {t.coursesDriveConnectedAs}{' '}
+                      {channelDriveEmail || 'Google Drive'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleDisconnectChannelDrive}
+                      className="text-rose-600 dark:text-rose-400 hover:underline font-semibold"
+                    >
+                      {t.coursesDriveDisconnectBtn}
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      ref={channelDriveInputRef}
+                      type="file"
+                      accept="video/mp4,video/webm,video/quicktime,video/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (file) {
+                          setChannelPendingDriveFile(file);
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={channelDriveUploading}
+                      onClick={() => channelDriveInputRef.current?.click()}
+                      className="min-h-[38px] px-3 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{t.coursesDriveUploadNewBtn}</span>
+                    </button>
+
+                    <div className="flex-1 min-w-[150px] flex items-center gap-1.5">
+                      <div className="relative flex-1">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={channelDriveSearch}
+                          onChange={(e) => setChannelDriveSearch(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              void loadChannelDriveVideos(channelDriveSearch);
+                            }
+                          }}
+                          placeholder={t.coursesDriveSearchPlaceholder}
+                          className="w-full min-h-[36px] pl-8 pr-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={channelDriveLoadingList}
+                        onClick={() =>
+                          void loadChannelDriveVideos(channelDriveSearch)
+                        }
+                        aria-label={t.coursesDrivePickExistingBtn}
+                        className="min-h-[36px] min-w-[36px] rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${channelDriveLoadingList ? 'animate-spin' : ''}`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+
+                  {channelPendingDriveFile && (
+                    <div className="rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/30 p-2.5 space-y-2">
+                      <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                        {t.coursesDriveConfirmTitle}
+                      </div>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                        {t.coursesDriveConfirmDesc}
+                      </p>
+                      <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200 truncate">
+                        {channelPendingDriveFile.name} (
+                        {Math.max(
+                          1,
+                          Math.round(
+                            channelPendingDriveFile.size / (1024 * 1024),
+                          ),
+                        )}{' '}
+                        MB)
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleConfirmChannelDriveUpload()}
+                          className="min-h-[34px] px-3 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold"
+                        >
+                          {t.coursesDriveConfirmBtn}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setChannelPendingDriveFile(null)}
+                          className="min-h-[34px] px-3 rounded-lg border border-slate-300 dark:border-slate-600 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                        >
+                          {t.cancel}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {channelDriveUploading && (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-semibold text-sky-700 dark:text-sky-300">
+                        <span>{t.coursesDriveUploadingLabel}</span>
+                        <div className="flex items-center gap-2">
+                          <span className="tabular-nums">
+                            {channelDriveUploadPct}%
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => channelDriveAbortRef.current?.abort()}
+                            className="text-rose-600 dark:text-rose-400 hover:underline inline-flex items-center gap-0.5"
+                          >
+                            <X className="w-3 h-3" />
+                            <span>{t.cancel}</span>
+                          </button>
+                        </div>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                        <div
+                          className="h-full bg-sky-600 transition-all duration-200"
+                          style={{
+                            width: `${Math.max(4, channelDriveUploadPct)}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="max-h-48 overflow-y-auto space-y-1.5">
+                    {channelDriveLoadingList ? (
+                      <div className="py-4 flex items-center justify-center gap-2 text-xs text-slate-500">
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Loading Drive videos...</span>
+                      </div>
+                    ) : channelDriveVideos.length === 0 ? (
+                      <div className="py-4 text-center text-xs text-slate-500 flex flex-col items-center gap-1">
+                        <FolderOpen className="w-5 h-5 text-slate-400" />
+                        <span>{t.coursesDriveEmpty}</span>
+                      </div>
+                    ) : (
+                      channelDriveVideos.map((file) => {
+                        const sizeMb =
+                          file.sizeBytes > 0
+                            ? file.sizeBytes >= 1024 * 1024 * 1024
+                              ? `${(file.sizeBytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
+                              : `${Math.max(1, Math.round(file.sizeBytes / (1024 * 1024)))} MB`
+                            : '';
+                        const durStr = file.durationSec
+                          ? formatMediaDuration(file.durationSec)
+                          : '';
+                        return (
+                          <div
+                            key={file.id}
+                            className="rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/60 px-2.5 py-2 flex flex-wrap items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                {file.name}
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-2">
+                                {durStr && (
+                                  <span className="tabular-nums">{durStr}</span>
+                                )}
+                                {sizeMb && (
+                                  <span className="tabular-nums">{sizeMb}</span>
+                                )}
+                                <span
+                                  className={
+                                    file.shared
+                                      ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                                      : 'text-amber-600 dark:text-amber-400 font-semibold'
+                                  }
+                                >
+                                  {file.shared ? 'Shared' : 'Private in Drive'}
+                                </span>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleInsertDriveLinkInComposer(
+                                    file.name,
+                                    file.webViewLink,
+                                  )
+                                }
+                                className="min-h-[32px] px-2.5 rounded-lg border border-sky-300 dark:border-sky-700 bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300 text-[11px] font-semibold"
+                              >
+                                {t.adminChannelDriveInsertBtn}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handlePublishDriveBroadcast(
+                                    file.name,
+                                    file.webViewLink,
+                                  )
+                                }
+                                className="min-h-[32px] px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold"
+                              >
+                                {t.adminChannelDrivePostBtn}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
         {/* Composer or Locked / Channel Read-Only Footer */}
         {activeConversation.kind === 'dm' && !activePeer ? (
           <div className="px-4 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 text-center text-xs text-slate-500 dark:text-slate-400 shrink-0">
             {t.friendsOnlyLockedTitle}
           </div>
-        ) : activeConversation.kind === 'channel' && !isChannelOwner ? (
+        ) : activeConversation.kind === 'channel' && !canPostInChannel ? (
           <div className="px-4 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 text-center text-xs text-slate-500 dark:text-slate-400 shrink-0">
             {t.channelReadOnlyHint}
           </div>

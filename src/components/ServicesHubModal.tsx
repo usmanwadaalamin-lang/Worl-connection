@@ -227,6 +227,7 @@ export function ServicesHubModal({
               userName={userName}
               userHandle={userHandle}
               userEmail={userEmail}
+              isAdmin={isAdmin}
               wallet={wallet}
               verifiedBadges={verifiedBadges}
               t={t}

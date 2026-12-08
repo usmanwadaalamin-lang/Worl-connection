@@ -1,5 +1,5 @@
-const CACHE_NAME = 'world-connection-shell-v49';
-const RUNTIME_CACHE_NAME = 'world-connection-runtime-v49';
+const CACHE_NAME = 'world-connection-shell-v54';
+const RUNTIME_CACHE_NAME = 'world-connection-runtime-v54';
 const FONT_CACHE_NAME = 'world-connection-fonts-v1';
 
 const STATIC_SHELL_ASSETS = [
@@ -256,7 +256,11 @@ self.addEventListener('fetch', (event) => {
         const cached = await caches.match(request);
         if (cached) return cached;
         const res = await fetch(request);
-        if (res && res.status === 200 && res.type === 'basic') {
+        const contentType = res.headers.get('content-type') || '';
+        const isMismatchHtml =
+          /\.(?:js|mjs|css)$/i.test(url.pathname) &&
+          contentType.includes('text/html');
+        if (res && res.status === 200 && res.type === 'basic' && !isMismatchHtml) {
           const runtimeCache = await caches.open(RUNTIME_CACHE_NAME);
           event.waitUntil(
             runtimeCache.put(request, res.clone()).catch(() => {}),

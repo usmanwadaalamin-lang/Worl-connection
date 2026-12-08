@@ -215,7 +215,9 @@ async function ensureUserProfileInternal(user: User): Promise<boolean> {
 
   let snap;
   try {
-    snap = await retryOnOffline(() => getDoc(userRef));
+    snap = await retryOnOffline(() =>
+      getDocFromServer(userRef).catch(() => getDoc(userRef)),
+    );
   } catch (error) {
     if (isTransientOfflineError(error)) {
       return false;
@@ -252,13 +254,17 @@ async function ensureUserProfileInternal(user: User): Promise<boolean> {
     };
 
     try {
-      await user.getIdToken().catch(() => undefined);
+      await user.getIdToken(true).catch(() => undefined);
       await setDoc(userRef, createPayload);
       void updateUserPresence(user.uid, true);
     } catch (error) {
       if (isTransientOfflineError(error)) {
         return false;
       }
+      const tokenRes = await user.getIdTokenResult().catch(() => null);
+      const tokenClaims = tokenRes?.claims as
+        | { email_verified?: unknown; firebase?: { sign_in_provider?: unknown } }
+        | undefined;
       const diag = {
         uidMatch: auth?.currentUser?.uid === user.uid,
         uidValid: /^[a-zA-Z0-9_-]{1,128}$/.test(user.uid),
@@ -268,7 +274,13 @@ async function ensureUserProfileInternal(user: User): Promise<boolean> {
           safeHandle.length <= 40 &&
           /^@[a-zA-Z0-9_]+$/.test(safeHandle),
         avatarLen: safeAvatarUrl.length,
+        avatarHttp:
+          safeAvatarUrl.length === 0 || /^https?:\/\//.test(safeAvatarUrl),
+        payloadKeys: Object.keys(createPayload),
         emailVerified: user.emailVerified,
+        tokenEmailVerified: tokenClaims?.email_verified ?? null,
+        tokenProvider: tokenClaims?.firebase?.sign_in_provider ?? null,
+        snapFromCache: snap.metadata.fromCache,
         providers: user.providerData.map((p) => p.providerId),
       };
       const baseMsg = error instanceof Error ? error.message : String(error);
@@ -2744,6 +2756,7 @@ export async function publishFirestoreChannelPost(params: {
   postId?: string;
   knownChannelMeta?: {
     isVip: boolean;
+    creatorId?: string;
     vipMemberIds?: string[];
     messageSeq: number;
   };
@@ -2776,6 +2789,7 @@ export async function publishFirestoreChannelPost(params: {
 
   const commitWithMeta = async (channelData: {
     isVip?: unknown;
+    creatorId?: unknown;
     vipMemberIds?: unknown;
     messageSeq?: unknown;
   }) => {
@@ -2796,8 +2810,12 @@ export async function publishFirestoreChannelPost(params: {
       const existingVip = Array.isArray(rawVip)
         ? rawVip.filter((id): id is string => typeof id === 'string')
         : [];
+      const creatorId =
+        typeof channelData.creatorId === 'string' && channelData.creatorId
+          ? [channelData.creatorId]
+          : [];
       postPayload.visibleTo = Array.from(
-        new Set([params.authorId, ...existingVip]),
+        new Set([params.authorId, ...creatorId, ...existingVip]),
       ).slice(0, 50);
     }
 
