@@ -22,7 +22,7 @@ import {
   uploadToCloudinary,
 } from './cloudinary';
 
-export const MAX_SHORT_VIDEO_SECONDS = 120;
+export const MAX_SHORT_VIDEO_SECONDS = 1200;
 export const MAX_CHAT_VIDEO_SECONDS = 180;
 export const MAX_CHANNEL_VIDEO_SECONDS = 1200;
 export const MAX_COURSE_VIDEO_SECONDS = 14400;
@@ -172,7 +172,7 @@ export async function processImageForPost(
   }
 }
 
-function normalizeVideoMimeType(file: File): string {
+function normalizeVideoMimeType(file: File, allowUnknownFallback = false): string {
   const raw = (file.type || '').toLowerCase().split(';')[0].trim();
   if (
     raw === 'video/mp4' ||
@@ -181,13 +181,29 @@ function normalizeVideoMimeType(file: File): string {
   ) {
     return raw;
   }
-  const lowerName = file.name.toLowerCase();
+  const lowerName = (file.name || '').toLowerCase();
   if (lowerName.endsWith('.webm')) return 'video/webm';
   if (lowerName.endsWith('.mov')) return 'video/quicktime';
-  if (lowerName.endsWith('.mp4') || lowerName.endsWith('.m4v')) {
+  if (
+    lowerName.endsWith('.mp4') ||
+    lowerName.endsWith('.m4v') ||
+    lowerName.endsWith('.3gp') ||
+    lowerName.endsWith('.3gpp') ||
+    lowerName.endsWith('.mkv') ||
+    lowerName.endsWith('.avi') ||
+    lowerName.endsWith('.mpeg') ||
+    lowerName.endsWith('.mpg')
+  ) {
     return 'video/mp4';
   }
   if (raw.startsWith('video/')) return 'video/mp4';
+  if (
+    allowUnknownFallback &&
+    !raw.startsWith('image/') &&
+    !raw.startsWith('audio/')
+  ) {
+    return 'video/mp4';
+  }
   return '';
 }
 
@@ -450,6 +466,7 @@ export interface ProcessVideoOptions {
   maxDurationSec: number;
   maxBytes: number;
   allowRealtimeCompression?: boolean;
+  allowUnknownExtension?: boolean;
   onCompressProgress?: (pct: number) => void;
 }
 
@@ -457,7 +474,13 @@ export async function processVideoForUpload(
   file: File,
   options: ProcessVideoOptions,
 ): Promise<ProcessedPostMedia> {
-  const mimeType = normalizeVideoMimeType(file);
+  if (file.size <= 0) {
+    throw new Error('INVALID_MEDIA');
+  }
+  const mimeType = normalizeVideoMimeType(
+    file,
+    Boolean(options.allowUnknownExtension),
+  );
   if (!mimeType) {
     throw new Error('INVALID_MEDIA');
   }
@@ -473,39 +496,79 @@ export async function processVideoForUpload(
       video.preload = 'metadata';
       video.muted = true;
       video.playsInline = true;
-      const timeout = window.setTimeout(
-        () => reject(new Error('INVALID_MEDIA')),
-        10000,
-      );
-      video.onloadedmetadata = () => {
+      let settled = false;
+      const finish = (duration: number, width: number, height: number) => {
+        if (settled) return;
+        settled = true;
         window.clearTimeout(timeout);
-        const duration = Number.isFinite(video.duration) ? video.duration : 0;
-        const width = Math.min(4096, Math.max(1, video.videoWidth || 720));
-        const height = Math.min(4096, Math.max(1, video.videoHeight || 1280));
         video.removeAttribute('src');
         resolve({ duration, width, height });
       };
+      const timeout = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        reject(new Error('INVALID_MEDIA'));
+      }, 15000);
+
+      video.onloadedmetadata = () => {
+        const width = Math.min(4096, Math.max(0, video.videoWidth || 0));
+        const height = Math.min(4096, Math.max(0, video.videoHeight || 0));
+        if (Number.isFinite(video.duration) && video.duration > 0) {
+          finish(video.duration, width || 720, height || 1280);
+          return;
+        }
+        // Some Android WebM/fragmented MP4 files report Infinity duration until sought
+        const fallbackWait = window.setTimeout(() => {
+          const resolvedDuration =
+            Number.isFinite(video.duration) && video.duration > 0
+              ? video.duration
+              : 0;
+          if (resolvedDuration > 0 || (width > 0 && height > 0)) {
+            finish(resolvedDuration, width || 720, height || 1280);
+          } else {
+            settled = true;
+            window.clearTimeout(timeout);
+            reject(new Error('INVALID_MEDIA'));
+          }
+        }, 1200);
+        video.ondurationchange = () => {
+          if (Number.isFinite(video.duration) && video.duration > 0) {
+            window.clearTimeout(fallbackWait);
+            finish(
+              video.duration,
+              Math.min(4096, Math.max(1, video.videoWidth || 720)),
+              Math.min(4096, Math.max(1, video.videoHeight || 1280)),
+            );
+          }
+        };
+        try {
+          if (video.duration === Infinity) {
+            video.currentTime = 1e6;
+          }
+        } catch {
+          // Wait for fallbackWait
+        }
+      };
       video.onerror = () => {
+        if (settled) return;
+        settled = true;
         window.clearTimeout(timeout);
         reject(new Error('INVALID_MEDIA'));
       };
       video.src = objectUrl;
     });
 
-    if (meta.duration <= 0) {
-      throw new Error('INVALID_MEDIA');
-    }
     if (meta.duration > options.maxDurationSec + 0.5) {
       throw new Error('VIDEO_TOO_LONG');
     }
 
-    const durationSec = Math.max(
-      1,
-      Math.min(options.maxDurationSec, Math.round(meta.duration)),
-    );
+    const durationSec =
+      meta.duration > 0
+        ? Math.max(1, Math.min(options.maxDurationSec, Math.round(meta.duration)))
+        : 0;
     const posterDataUrl = await captureVideoPoster(
       objectUrl,
-      meta.duration,
+      meta.duration > 0 ? meta.duration : 1,
       meta.width,
       meta.height,
     );
@@ -524,6 +587,7 @@ export async function processVideoForUpload(
 
     if (
       options.allowRealtimeCompression &&
+      meta.duration > 0 &&
       meta.duration <= MAX_SHORT_VIDEO_SECONDS &&
       file.size <= 45 * 1024 * 1024
     ) {
@@ -713,6 +777,7 @@ export async function processShortVideoForPost(
     maxDurationSec: MAX_SHORT_VIDEO_SECONDS,
     maxBytes: cloudinaryReady ? MAX_CLOUDINARY_VIDEO_BYTES : MAX_UPLOAD_BYTES,
     allowRealtimeCompression: !cloudinaryReady,
+    allowUnknownExtension: true,
     onCompressProgress,
   });
 }
@@ -745,17 +810,20 @@ export async function uploadFeedPostMedia(params: {
         throw err;
       }
       if (
-        media.blob.size > MAX_UPLOAD_BYTES ||
+        media.blob.size > MAX_CLOUDINARY_VIDEO_BYTES ||
         media.durationSec > MAX_SHORT_VIDEO_SECONDS
       ) {
         throw err;
       }
+      onProgress?.(0);
     }
   }
 
   const mediaId = await uploadPostMedia({
     authorId,
     media,
+    maxBytes: MAX_CLOUDINARY_VIDEO_BYTES,
+    maxChunks: MAX_SCOPED_CHUNKS,
     onProgress,
     signal,
   });
@@ -763,24 +831,51 @@ export async function uploadFeedPostMedia(params: {
 }
 
 export async function uploadSponsoredAdMedia(params: {
+  authorId: string;
   media: ProcessedPostMedia;
   onProgress?: (pct: number) => void;
   signal?: AbortSignal;
-}): Promise<{ mediaUrl: string }> {
-  const { media, onProgress, signal } = params;
+}): Promise<{ mediaId?: string; mediaUrl?: string }> {
+  const { authorId, media, onProgress, signal } = params;
   if (signal?.aborted) {
     throw new Error('ABORTED');
   }
-  const uploaded = await uploadToCloudinary({
-    file: media.blob,
-    resourceType: media.mediaType,
-    scope: 'posts',
-    optimizePreset:
-      media.mediaType === 'video' ? 'feed_video' : 'feed_image',
+
+  if (isCloudinaryConfigured()) {
+    try {
+      const uploaded = await uploadToCloudinary({
+        file: media.blob,
+        resourceType: media.mediaType,
+        scope: 'posts',
+        optimizePreset:
+          media.mediaType === 'video' ? 'feed_video' : 'feed_image',
+        onProgress,
+        signal,
+      });
+      return { mediaUrl: uploaded.optimizedUrl };
+    } catch (err) {
+      if (err instanceof Error && err.message === 'ABORTED') {
+        throw err;
+      }
+      if (
+        media.blob.size > MAX_CLOUDINARY_VIDEO_BYTES ||
+        media.durationSec > MAX_SHORT_VIDEO_SECONDS
+      ) {
+        throw err;
+      }
+      onProgress?.(0);
+    }
+  }
+
+  const mediaId = await uploadPostMedia({
+    authorId,
+    media,
+    maxBytes: MAX_CLOUDINARY_VIDEO_BYTES,
+    maxChunks: MAX_SCOPED_CHUNKS,
     onProgress,
     signal,
   });
-  return { mediaUrl: uploaded.optimizedUrl };
+  return { mediaId };
 }
 
 export async function uploadCourseLessonVideo(params: {
@@ -865,13 +960,17 @@ export async function uploadAvatarToCloudinary(
   if (!isCloudinaryConfigured()) {
     return null;
   }
-  const uploaded = await uploadToCloudinary({
-    file,
-    resourceType: 'image',
-    scope: 'avatars',
-    optimizePreset: 'avatar',
-  });
-  return uploaded.optimizedUrl;
+  try {
+    const uploaded = await uploadToCloudinary({
+      file,
+      resourceType: 'image',
+      scope: 'avatars',
+      optimizePreset: 'avatar',
+    });
+    return uploaded.optimizedUrl;
+  } catch {
+    return null;
+  }
 }
 
 export async function uploadPostMedia(params: {

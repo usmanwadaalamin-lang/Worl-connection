@@ -932,7 +932,7 @@ const HAUSA: Translations = {
   errInvalidUrl: 'Link dole ya fara da https:// ko http://',
   adMediaLabel: 'Bidiyo ko Hoton Talla (Na Zaɓi)',
   adPhotoBtn: 'Hoton Talla',
-  adVideoBtn: 'Bidiyon Talla (har minti 2)',
+  adVideoBtn: 'Bidiyon Talla (har minti 20)',
   vipBadge: 'VIP',
   vipChannelToggleLabel: 'VIP Channel (Na Kuɗi)',
   vipChannelToggleHint:
@@ -1138,8 +1138,8 @@ const HAUSA: Translations = {
   shortVideosFilter: 'Gajerun Bidiyo',
   photosFilter: 'Hotuna',
   allPostsFilter: 'Duka',
-  shortVideoDurationHint: 'Bidiyo har zuwa minti 2 (≤ 100MB)',
-  videoTooLongErr: 'Bidiyon ya wuce minti 2. Zaɓi bidiyo mai tsawon ≤ minti 2.',
+  shortVideoDurationHint: 'Bidiyo har zuwa minti 20 (≤ 100MB)',
+  videoTooLongErr: 'Bidiyon ya wuce minti 20. Zaɓi bidiyo mai tsawon ≤ minti 20.',
   videoTooLargeErr:
     'Girman fayil ɗin ya yi yawa (max 100MB). Rage girman bidiyon ka sake gwadawa.',
   invalidMediaErr: 'Ba a gane wannan hoto ko bidiyon ba. Zaɓi JPG/PNG/WebP ko MP4/WebM.',
@@ -1649,7 +1649,7 @@ const ENGLISH: Translations = {
   errInvalidUrl: 'Link must start with https:// or http://',
   adMediaLabel: 'Ad Video or Photo (Optional)',
   adPhotoBtn: 'Ad Photo',
-  adVideoBtn: 'Ad Video (up to 2m)',
+  adVideoBtn: 'Ad Video (up to 20m)',
   vipBadge: 'VIP',
   vipChannelToggleLabel: 'VIP Channel (Paid Access)',
   vipChannelToggleHint:
@@ -1854,8 +1854,8 @@ const ENGLISH: Translations = {
   shortVideosFilter: 'Short Videos',
   photosFilter: 'Photos',
   allPostsFilter: 'All',
-  shortVideoDurationHint: 'Video up to 2 minutes (≤ 100MB)',
-  videoTooLongErr: 'Video exceeds 2 minutes. Please pick a clip up to 2 minutes.',
+  shortVideoDurationHint: 'Video up to 20 minutes (≤ 100MB)',
+  videoTooLongErr: 'Video exceeds 20 minutes. Please pick a clip up to 20 minutes.',
   videoTooLargeErr:
     'File size is too large (max 100MB). Please trim the clip and try again.',
   invalidMediaErr: 'Unsupported photo or video format. Please choose JPG/PNG/WebP or MP4/WebM.',

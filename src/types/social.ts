@@ -287,6 +287,7 @@ export interface SponsoredPost {
   text: string;
   ctaLabel: string;
   actionUrl: string;
+  mediaId?: string;
   mediaUrl?: string;
   mediaType?: 'image' | 'video';
   mediaMimeType?: string;

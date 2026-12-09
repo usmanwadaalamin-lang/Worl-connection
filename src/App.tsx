@@ -164,6 +164,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [isEmailVerified, setIsEmailVerified] = useState(false);
+  const [profileReadyUid, setProfileReadyUid] = useState<string | null>(null);
   const authUid = authUser?.uid ?? null;
   const authUserRef = useRef<User | null>(null);
   authUserRef.current = authUser;
@@ -310,6 +311,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    setProfileReadyUid(null);
     if (!authReady || !authUid || !isEmailVerified) return;
     let active = true;
     let retryTimer: number | null = null;
@@ -327,7 +329,9 @@ export default function App() {
       ensureUserProfile(current)
         .then((ok) => {
           if (!active) return;
-          if (!ok) {
+          if (ok) {
+            setProfileReadyUid(current.uid);
+          } else {
             scheduleRetry(5000);
           }
         })
@@ -335,7 +339,7 @@ export default function App() {
           console.error(err);
           if (!active || errorAttempts >= 4) return;
           errorAttempts += 1;
-          void current.getIdToken(true).catch(() => {});
+          void current.getIdToken().catch(() => {});
           scheduleRetry(3500 * errorAttempts);
         });
     };
@@ -454,7 +458,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!authReady || !authUid || !isEmailVerified) return;
+    if (!authReady || !authUid || !isEmailVerified || profileReadyUid !== authUid) return;
     const uid = authUid;
     let lastBeatMs = 0;
 
@@ -492,7 +496,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onPageHide);
     };
-  }, [authReady, authUid, isEmailVerified]);
+  }, [authReady, authUid, isEmailVerified, profileReadyUid]);
 
   useEffect(() => {
     if (!authReady || !authUid || !isEmailVerified) {
@@ -999,6 +1003,10 @@ export default function App() {
               text: String(data.text ?? ''),
               ctaLabel: String(data.ctaLabel ?? 'Duba Yanzu'),
               actionUrl: String(data.actionUrl ?? ''),
+              mediaId:
+                typeof data.mediaId === 'string' && data.mediaId
+                  ? data.mediaId
+                  : undefined,
               mediaUrl:
                 typeof data.mediaUrl === 'string' && data.mediaUrl
                   ? data.mediaUrl
@@ -2878,6 +2886,7 @@ export default function App() {
       {isOwnerAdmin && (
         <SponsoredPostModal
           isOpen={sponsoredModalOpen}
+          authorId={currentUser.id}
           ads={sponsoredPosts}
           t={t}
           onClose={() => setSponsoredModalOpen(false)}
@@ -2891,8 +2900,8 @@ export default function App() {
           onToggleStatus={async (adId, nextStatus) => {
             await toggleSponsoredPostStatus({ adId, nextStatus });
           }}
-          onDeleteAd={async (adId) => {
-            await deleteSponsoredPost(adId);
+          onDeleteAd={async (adId, mediaId) => {
+            await deleteSponsoredPost(adId, mediaId);
           }}
         />
       )}

@@ -121,9 +121,12 @@ export function CreatePostModal({
   };
 
   const handlePickPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || processingMedia || publishing) return;
+    const inputEl = e.currentTarget;
+    const file = inputEl.files?.[0];
+    if (!file || processingMedia || publishing) {
+      inputEl.value = '';
+      return;
+    }
 
     clearSelectedMedia();
     setProcessingMedia(true);
@@ -136,14 +139,18 @@ export function CreatePostModal({
     } catch (err) {
       setMediaError(mapMediaError(err));
     } finally {
+      inputEl.value = '';
       setProcessingMedia(false);
     }
   };
 
   const handlePickVideo = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || processingMedia || publishing) return;
+    const inputEl = e.currentTarget;
+    const file = inputEl.files?.[0];
+    if (!file || processingMedia || publishing) {
+      inputEl.value = '';
+      return;
+    }
 
     clearSelectedMedia();
     setProcessingMedia(true);
@@ -159,6 +166,7 @@ export function CreatePostModal({
     } catch (err) {
       setMediaError(mapMediaError(err));
     } finally {
+      inputEl.value = '';
       setProcessingMedia(false);
       setCompressProgress(null);
     }

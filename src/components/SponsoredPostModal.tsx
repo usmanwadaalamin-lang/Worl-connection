@@ -20,9 +20,11 @@ import {
   processShortVideoForPost,
   uploadSponsoredAdMedia,
 } from '../lib/mediaPosts';
+import { SponsoredAdMedia } from './SponsoredAdMedia';
 
 interface SponsoredPostModalProps {
   isOpen: boolean;
+  authorId: string;
   ads: SponsoredPost[];
   t: Translations;
   onClose: () => void;
@@ -38,11 +40,12 @@ interface SponsoredPostModalProps {
     adId: string,
     nextStatus: 'active' | 'paused',
   ) => Promise<void>;
-  onDeleteAd: (adId: string) => Promise<void>;
+  onDeleteAd: (adId: string, mediaId?: string) => Promise<void>;
 }
 
 export function SponsoredPostModal({
   isOpen,
+  authorId,
   ads,
   t,
   onClose,
@@ -62,12 +65,12 @@ export function SponsoredPostModal({
   const [selectedMedia, setSelectedMedia] =
     useState<ProcessedPostMedia | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewPlayFailed, setPreviewPlayFailed] = useState(false);
   const [processingMedia, setProcessingMedia] = useState(false);
   const [compressProgress, setCompressProgress] = useState<number | null>(null);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
 
-  const imageInputRef = useRef<HTMLInputElement | null>(null);
-  const videoInputRef = useRef<HTMLInputElement | null>(null);
+  const errorBannerRef = useRef<HTMLDivElement | null>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -78,6 +81,15 @@ export function SponsoredPostModal({
     };
   }, [previewUrl]);
 
+  useEffect(() => {
+    if (error) {
+      errorBannerRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'nearest',
+      });
+    }
+  }, [error]);
+
   if (!isOpen) return null;
 
   const clearSelectedMedia = () => {
@@ -86,6 +98,7 @@ export function SponsoredPostModal({
     }
     setSelectedMedia(null);
     setPreviewUrl(null);
+    setPreviewPlayFailed(false);
     setCompressProgress(null);
     setUploadProgress(null);
   };
@@ -111,9 +124,12 @@ export function SponsoredPostModal({
   };
 
   const handlePickPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || processingMedia || submitting) return;
+    const inputEl = e.currentTarget;
+    const file = inputEl.files?.[0];
+    if (!file || processingMedia || submitting) {
+      inputEl.value = '';
+      return;
+    }
 
     clearSelectedMedia();
     setProcessingMedia(true);
@@ -125,14 +141,18 @@ export function SponsoredPostModal({
     } catch (err) {
       setError(mapMediaError(err));
     } finally {
+      inputEl.value = '';
       setProcessingMedia(false);
     }
   };
 
   const handlePickVideo = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || processingMedia || submitting) return;
+    const inputEl = e.currentTarget;
+    const file = inputEl.files?.[0];
+    if (!file || processingMedia || submitting) {
+      inputEl.value = '';
+      return;
+    }
 
     clearSelectedMedia();
     setProcessingMedia(true);
@@ -147,6 +167,7 @@ export function SponsoredPostModal({
     } catch (err) {
       setError(mapMediaError(err));
     } finally {
+      inputEl.value = '';
       setProcessingMedia(false);
       setCompressProgress(null);
     }
@@ -179,11 +200,13 @@ export function SponsoredPostModal({
       if (selectedMedia) {
         setUploadProgress(0);
         const uploaded = await uploadSponsoredAdMedia({
+          authorId,
           media: selectedMedia,
           onProgress: (pct) => setUploadProgress(pct),
           signal: controller.signal,
         });
         mediaAttachment = {
+          mediaId: uploaded.mediaId,
           mediaUrl: uploaded.mediaUrl,
           mediaType: selectedMedia.mediaType,
           mediaMimeType: selectedMedia.mimeType,
@@ -256,7 +279,11 @@ export function SponsoredPostModal({
         <div className="p-5 space-y-6 overflow-y-auto">
           <form onSubmit={handleSubmit} className="space-y-3.5">
             {error && (
-              <div className="rounded-xl p-3 text-xs font-medium bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+              <div
+                ref={errorBannerRef}
+                role="alert"
+                className="rounded-xl p-3 text-xs font-medium bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800"
+              >
                 {error}
               </div>
             )}
@@ -318,45 +345,50 @@ export function SponsoredPostModal({
             </div>
 
             {/* Optional Ad Video or Photo */}
-            <input
-              ref={imageInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/*"
-              onChange={(e) => void handlePickPhoto(e)}
-              className="hidden"
-            />
-            <input
-              ref={videoInputRef}
-              type="file"
-              accept="video/mp4,video/webm,video/quicktime,video/*"
-              onChange={(e) => void handlePickVideo(e)}
-              className="hidden"
-            />
-
             <div className="space-y-2">
               <p className="text-xs font-semibold text-slate-600 dark:text-slate-400">
                 {t.adMediaLabel}
               </p>
               <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => videoInputRef.current?.click()}
-                  disabled={processingMedia || submitting}
-                  className="min-h-[44px] px-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-300 text-xs font-semibold hover:bg-amber-100 dark:hover:bg-amber-900/50 disabled:opacity-50 transition-colors inline-flex items-center justify-center gap-2"
+                <label
+                  htmlFor="ad-video-picker"
+                  className={`relative min-h-[44px] px-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-300 text-xs font-semibold hover:bg-amber-100 dark:hover:bg-amber-900/50 transition-colors inline-flex items-center justify-center gap-2 cursor-pointer ${
+                    processingMedia || submitting
+                      ? 'opacity-50 pointer-events-none'
+                      : ''
+                  }`}
                 >
+                  <input
+                    id="ad-video-picker"
+                    type="file"
+                    accept="video/*"
+                    disabled={processingMedia || submitting}
+                    onChange={(e) => void handlePickVideo(e)}
+                    className="sr-only"
+                  />
                   <Video className="w-4 h-4 shrink-0" />
                   <span className="truncate">{t.adVideoBtn}</span>
-                </button>
+                </label>
 
-                <button
-                  type="button"
-                  onClick={() => imageInputRef.current?.click()}
-                  disabled={processingMedia || submitting}
-                  className="min-h-[44px] px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/50 disabled:opacity-50 transition-colors inline-flex items-center justify-center gap-2"
+                <label
+                  htmlFor="ad-photo-picker"
+                  className={`relative min-h-[44px] px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors inline-flex items-center justify-center gap-2 cursor-pointer ${
+                    processingMedia || submitting
+                      ? 'opacity-50 pointer-events-none'
+                      : ''
+                  }`}
                 >
+                  <input
+                    id="ad-photo-picker"
+                    type="file"
+                    accept="image/*"
+                    disabled={processingMedia || submitting}
+                    onChange={(e) => void handlePickPhoto(e)}
+                    className="sr-only"
+                  />
                   <ImageIcon className="w-4 h-4 shrink-0" />
                   <span className="truncate">{t.adPhotoBtn}</span>
-                </button>
+                </label>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 {t.shortVideoDurationHint}
@@ -392,6 +424,12 @@ export function SponsoredPostModal({
                     alt={t.adPhotoBtn}
                     className="w-full max-h-[240px] object-contain mx-auto bg-slate-950"
                   />
+                ) : previewPlayFailed && selectedMedia.posterDataUrl ? (
+                  <img
+                    src={selectedMedia.posterDataUrl}
+                    alt={t.adVideoBtn}
+                    className="w-full max-h-[240px] object-contain mx-auto bg-black"
+                  />
                 ) : (
                   <video
                     src={previewUrl}
@@ -399,6 +437,8 @@ export function SponsoredPostModal({
                     controls
                     playsInline
                     muted
+                    preload="metadata"
+                    onError={() => setPreviewPlayFailed(true)}
                     className="w-full max-h-[240px] object-contain mx-auto bg-black"
                   />
                 )}
@@ -486,6 +526,12 @@ export function SponsoredPostModal({
                 />
               </div>
             </div>
+
+            {error && (
+              <div className="rounded-xl p-3 text-xs font-medium bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                {error}
+              </div>
+            )}
 
             <div className="flex justify-end pt-1">
               <button
@@ -583,7 +629,7 @@ export function SponsoredPostModal({
                             onClick={async () => {
                               setBusyId(ad.id);
                               try {
-                                await onDeleteAd(ad.id);
+                                await onDeleteAd(ad.id, ad.mediaId);
                               } finally {
                                 setBusyId(null);
                               }
@@ -601,25 +647,7 @@ export function SponsoredPostModal({
                         {ad.text}
                       </p>
 
-                      {ad.mediaUrl && ad.mediaType === 'video' && (
-                        <video
-                          src={ad.mediaUrl}
-                          poster={ad.mediaPoster || undefined}
-                          controls
-                          playsInline
-                          preload="metadata"
-                          className="w-full max-h-[180px] rounded-xl bg-black object-contain"
-                        />
-                      )}
-
-                      {ad.mediaUrl && ad.mediaType === 'image' && (
-                        <img
-                          src={ad.mediaUrl}
-                          alt={ad.headline}
-                          className="w-full max-h-[180px] rounded-xl object-cover"
-                          loading="lazy"
-                        />
-                      )}
+                      <SponsoredAdMedia ad={ad} t={t} compact />
 
                       {ad.actionUrl && /^https?:\/\//i.test(ad.actionUrl) && (
                         <a

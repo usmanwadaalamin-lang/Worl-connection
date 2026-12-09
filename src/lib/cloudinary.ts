@@ -32,6 +32,8 @@ const DEFAULT_CLOUDINARY_UPLOAD_PRESET = 'world_connection';
 export const MAX_CLOUDINARY_IMAGE_BYTES = 10 * 1024 * 1024;
 export const MAX_CLOUDINARY_VIDEO_BYTES = 100 * 1024 * 1024;
 
+let cloudinaryBlockedByConfig = false;
+
 export function getCloudinaryConfig(): CloudinaryConfig {
   const cloudName = (
     import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || DEFAULT_CLOUDINARY_CLOUD_NAME
@@ -44,6 +46,7 @@ export function getCloudinaryConfig(): CloudinaryConfig {
 }
 
 export function isCloudinaryConfigured(): boolean {
+  if (cloudinaryBlockedByConfig) return false;
   const { cloudName, uploadPreset } = getCloudinaryConfig();
   return Boolean(cloudName && uploadPreset);
 }
@@ -84,6 +87,27 @@ export function optimizeCloudinaryUrl(
   return transformed.length <= 1024 ? transformed : url;
 }
 
+export function stripCloudinaryTransform(url: string): string {
+  if (!url || !url.startsWith('https://res.cloudinary.com/')) {
+    return url;
+  }
+  const marker = url.includes('/video/upload/')
+    ? '/video/upload/'
+    : url.includes('/image/upload/')
+      ? '/image/upload/'
+      : null;
+  if (!marker) return url;
+  const idx = url.indexOf(marker);
+  const prefix = url.slice(0, idx + marker.length);
+  const rest = url.slice(idx + marker.length);
+  if (!/^(c_|w_|h_|f_|q_)/.test(rest)) {
+    return url;
+  }
+  const slashIdx = rest.indexOf('/');
+  if (slashIdx <= 0) return url;
+  return `${prefix}${rest.slice(slashIdx + 1)}`;
+}
+
 export async function uploadToCloudinary(params: {
   file: Blob;
   resourceType: 'image' | 'video';
@@ -100,7 +124,7 @@ export async function uploadToCloudinary(params: {
   }
 
   const { cloudName, uploadPreset } = getCloudinaryConfig();
-  if (!cloudName || !uploadPreset) {
+  if (!cloudName || !uploadPreset || cloudinaryBlockedByConfig) {
     throw new Error('CLOUDINARY_NOT_CONFIGURED');
   }
 
@@ -185,6 +209,12 @@ export async function uploadToCloudinary(params: {
               typeof (parsed.error as { message?: unknown } | undefined)?.message === 'string'
                 ? String((parsed.error as { message: string }).message)
                 : `CLOUDINARY_HTTP_${xhr.status}`;
+            if (
+              (xhr.status === 400 || xhr.status === 401 || xhr.status === 403) &&
+              /api key|preset|whitelisted|disabled|unknown/i.test(errMsg)
+            ) {
+              cloudinaryBlockedByConfig = true;
+            }
             reject(new Error(errMsg));
           }
         } catch {
@@ -215,7 +245,13 @@ export async function uploadToCloudinary(params: {
     throw new Error('CLOUDINARY_INVALID_URL');
   }
 
-  const optimizedUrl = optimizeCloudinaryUrl(rawSecureUrl, optimizePreset);
+  const isLargeMp4Video =
+    resourceType === 'video' &&
+    file.size > 15 * 1024 * 1024 &&
+    (file.type === 'video/mp4' || filename.toLowerCase().endsWith('.mp4'));
+  const optimizedUrl = isLargeMp4Video
+    ? rawSecureUrl
+    : optimizeCloudinaryUrl(rawSecureUrl, optimizePreset);
   onProgress?.(100);
 
   return {

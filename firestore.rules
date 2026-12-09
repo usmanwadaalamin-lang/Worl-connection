@@ -171,7 +171,7 @@ service cloud.firestore {
         && (!('mediaType' in data) || data.mediaType in ['image', 'video'])
         && (!('mediaMimeType' in data) || isValidMediaMimeType(data.mediaMimeType))
         && (!('mediaPoster' in data) || isValidMediaPoster(data.mediaPoster))
-        && (!('mediaDuration' in data) || (data.mediaDuration is int && data.mediaDuration >= 0 && data.mediaDuration <= 180))
+        && (!('mediaDuration' in data) || (data.mediaDuration is int && data.mediaDuration >= 0 && data.mediaDuration <= 1200))
         && (!('mediaWidth' in data) || (data.mediaWidth is int && data.mediaWidth >= 1 && data.mediaWidth <= 4096))
         && (!('mediaHeight' in data) || (data.mediaHeight is int && data.mediaHeight >= 1 && data.mediaHeight <= 4096))
         && data.likesCount is int && data.likesCount >= 0
@@ -242,7 +242,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'authorId', 'businessName', 'headline', 'text', 'ctaLabel', 'actionUrl', 'status',
-          'mediaUrl', 'mediaType', 'mediaMimeType', 'mediaPoster',
+          'mediaId', 'mediaUrl', 'mediaType', 'mediaMimeType', 'mediaPoster',
           'mediaDuration', 'mediaWidth', 'mediaHeight', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.authorId)
@@ -251,12 +251,13 @@ service cloud.firestore {
         && data.text is string && data.text.size() >= 1 && data.text.size() <= 2000
         && data.ctaLabel is string && data.ctaLabel.size() >= 1 && data.ctaLabel.size() <= 40
         && data.actionUrl is string && data.actionUrl.size() <= 512 && data.actionUrl.matches('^(|https?://.*)$')
+        && (!('mediaId' in data) || isValidId(data.mediaId))
         && (!('mediaUrl' in data) || isValidStorageMediaUrl(data.mediaUrl))
         && (!('mediaType' in data) || data.mediaType in ['image', 'video'])
-        && (('mediaType' in data) == ('mediaUrl' in data))
+        && (('mediaType' in data) == (('mediaId' in data) || ('mediaUrl' in data)))
         && (!('mediaMimeType' in data) || isValidMediaMimeType(data.mediaMimeType))
         && (!('mediaPoster' in data) || isValidMediaPoster(data.mediaPoster))
-        && (!('mediaDuration' in data) || (data.mediaDuration is int && data.mediaDuration >= 0 && data.mediaDuration <= 180))
+        && (!('mediaDuration' in data) || (data.mediaDuration is int && data.mediaDuration >= 0 && data.mediaDuration <= 1200))
         && (!('mediaWidth' in data) || (data.mediaWidth is int && data.mediaWidth >= 1 && data.mediaWidth <= 4096))
         && (!('mediaHeight' in data) || (data.mediaHeight is int && data.mediaHeight >= 1 && data.mediaHeight <= 4096))
         && data.status in ['active', 'paused']
@@ -1484,7 +1485,7 @@ service cloud.firestore {
           (
             isAdmin()
             && incoming().updatedAt == request.time
-            && incoming().messageSeq == existing().messageSeq + 1
+            && incoming().messageSeq == (('messageSeq' in existing() ? existing().messageSeq : 0) + 1)
             && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'messageSeq', 'updatedAt'])
           )
         );

@@ -1164,6 +1164,12 @@
           "maxLength": 512,
           "pattern": "^(|https?://.*)$"
         },
+        "mediaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
         "mediaUrl": {
           "type": "string",
           "minLength": 1,

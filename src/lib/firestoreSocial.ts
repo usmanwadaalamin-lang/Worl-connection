@@ -254,7 +254,8 @@ async function ensureUserProfileInternal(user: User): Promise<boolean> {
     };
 
     try {
-      await user.getIdToken(true).catch(() => undefined);
+      await auth.authStateReady();
+      await user.getIdToken().catch(() => undefined);
       await setDoc(userRef, createPayload);
       void updateUserPresence(user.uid, true);
     } catch (error) {
@@ -269,6 +270,7 @@ async function ensureUserProfileInternal(user: User): Promise<boolean> {
         uidMatch: auth?.currentUser?.uid === user.uid,
         uidValid: /^[a-zA-Z0-9_-]{1,128}$/.test(user.uid),
         nameLen: safeName.length,
+        nameBytes: new TextEncoder().encode(safeName).length,
         handleValid:
           safeHandle.length >= 2 &&
           safeHandle.length <= 40 &&
@@ -641,7 +643,7 @@ export async function createFirestorePost(
     payload.mediaPoster = safePoster;
     payload.mediaDuration = Math.max(
       0,
-      Math.min(180, Math.round(media.mediaDuration)),
+      Math.min(1200, Math.round(media.mediaDuration)),
     );
     payload.mediaWidth = Math.max(1, Math.min(4096, Math.round(media.mediaWidth)));
     payload.mediaHeight = Math.max(
@@ -2877,7 +2879,8 @@ export async function publishFirestoreChannelPost(params: {
 }
 
 export interface SponsoredAdMediaAttachment {
-  mediaUrl: string;
+  mediaId?: string;
+  mediaUrl?: string;
   mediaType: 'image' | 'video';
   mediaMimeType?: string;
   mediaPoster?: string;
@@ -2922,8 +2925,18 @@ export async function createSponsoredPost(params: {
     updatedAt: serverTimestamp(),
   };
 
-  if (params.media && /^https:\/\//i.test(params.media.mediaUrl)) {
-    payload.mediaUrl = params.media.mediaUrl.trim().slice(0, 1024);
+  const hasMediaId = Boolean(params.media?.mediaId?.trim());
+  const hasMediaUrl = Boolean(
+    params.media?.mediaUrl && /^https:\/\//i.test(params.media.mediaUrl),
+  );
+
+  if (params.media && (hasMediaId || hasMediaUrl)) {
+    if (hasMediaId && params.media.mediaId) {
+      payload.mediaId = params.media.mediaId.trim();
+    }
+    if (hasMediaUrl && params.media.mediaUrl) {
+      payload.mediaUrl = params.media.mediaUrl.trim().slice(0, 1024);
+    }
     payload.mediaType = params.media.mediaType;
     if (params.media.mediaMimeType) {
       payload.mediaMimeType = params.media.mediaMimeType.slice(0, 80);
@@ -2937,7 +2950,7 @@ export async function createSponsoredPost(params: {
     if (typeof params.media.mediaDuration === 'number') {
       payload.mediaDuration = Math.max(
         0,
-        Math.min(180, Math.round(params.media.mediaDuration)),
+        Math.min(1200, Math.round(params.media.mediaDuration)),
       );
     }
     if (
@@ -2983,10 +2996,16 @@ export async function toggleSponsoredPostStatus(params: {
   }
 }
 
-export async function deleteSponsoredPost(adId: string): Promise<void> {
+export async function deleteSponsoredPost(
+  adId: string,
+  mediaId?: string,
+): Promise<void> {
   const path = `sponsored_posts/${adId}`;
   try {
     await deleteDoc(doc(db, 'sponsored_posts', adId));
+    if (mediaId) {
+      void deletePostMediaBestEffort(mediaId);
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
