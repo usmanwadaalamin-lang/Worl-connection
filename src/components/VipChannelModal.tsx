@@ -47,8 +47,10 @@ import {
 import {
   createPaystackSubaccount,
   fetchNigerianBanks,
+  fetchPaystackStatus,
   matchBankCodeByName,
   NIGERIAN_BANKS_FALLBACK,
+  PaystackConfigStatus,
   resolveNigerianBankAccount,
 } from '../lib/paystack';
 import { Avatar } from './Avatar';
@@ -120,10 +122,17 @@ export function VipChannelModal({
 
   const [vipMembers, setVipMembers] = useState<ChannelVipMemberItem[]>([]);
   const [receipts, setReceipts] = useState<ChannelVipReceipt[]>([]);
+  const [paystackStatus, setPaystackStatus] =
+    useState<PaystackConfigStatus | null>(null);
+
+  const channelId = channel?.id ?? null;
 
   useEffect(() => {
-    if (!channel) return;
+    if (!channelId) return;
     let active = true;
+    void fetchPaystackStatus().then((status) => {
+      if (active) setPaystackStatus(status);
+    });
     void fetchNigerianBanks().then((list) => {
       if (!active || list.length === 0) return;
       setBanks(list);
@@ -131,15 +140,17 @@ export function VipChannelModal({
         if (prevCode && list.some((b) => b.code === prevCode)) return prevCode;
         return matchBankCodeByName(
           list,
-          channel.bankName || earnings?.bankName,
-          channel.bankCode || earnings?.bankCode,
+          channel?.bankName || earnings?.bankName,
+          channel?.bankCode || earnings?.bankCode,
         );
       });
     });
     return () => {
       active = false;
     };
-  }, [channel, earnings?.bankName, earnings?.bankCode]);
+    // Fetch bank directory and Paystack readiness when modal opens for a channel
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [channelId]);
 
   useEffect(() => {
     if (!channel) return;
@@ -171,14 +182,9 @@ export function VipChannelModal({
     setMemberSearch('');
     setError(null);
     setZoomedImage(null);
-  }, [
-    channel,
-    earnings?.bankCode,
-    earnings?.bankName,
-    earnings?.accountNumber,
-    earnings?.accountName,
-    banks,
-  ]);
+    // Reset fields only when switching channels, not when async banks or earnings update mid-edit
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [channelId]);
 
   useEffect(() => {
     if (!channel) {
@@ -413,6 +419,7 @@ export function VipChannelModal({
         channel.paystackSubaccountCode ||
         earnings?.paystackSubaccountCode ||
         undefined;
+      let missingSecretNote: string | null = null;
       if (bankCode && cleanAccDigits.length >= 10) {
         try {
           const subRes = await createPaystackSubaccount({
@@ -424,7 +431,9 @@ export function VipChannelModal({
           subaccountCode = subRes.subaccountCode;
         } catch (subErr) {
           const msg = subErr instanceof Error ? subErr.message : '';
-          if (msg && !/PAYSTACK_SECRET_KEY|not configured/i.test(msg)) {
+          if (msg && /PAYSTACK_SECRET_KEY|not configured/i.test(msg)) {
+            missingSecretNote = t.paystackKeysMissingSaveNote;
+          } else if (msg) {
             setError(msg);
             setSavingSettings(false);
             return;
@@ -448,6 +457,9 @@ export function VipChannelModal({
         accountName: accountName.trim(),
         paystackSubaccountCode: subaccountCode,
       });
+      if (missingSecretNote) {
+        setError(missingSecretNote);
+      }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Unable to save VIP settings.',
@@ -901,6 +913,15 @@ export function VipChannelModal({
                       </span>
                     </span>
                   </div>
+
+                  {paystackStatus &&
+                    (!paystackStatus.secretKeyConfigured ||
+                      !paystackStatus.publicKeyConfigured) && (
+                      <div className="rounded-lg p-2.5 text-[11px] font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                        {paystackStatus.secretKeyError ||
+                          t.paystackKeysMissingBanner}
+                      </div>
+                    )}
 
                   <div>
                     <label

@@ -30,26 +30,41 @@ export async function fetchBillsCatalog(): Promise<BillsCatalogResponse> {
   }
   return {
     vtpassConfigured: Boolean(payload.vtpassConfigured),
+    bilalsadasubConfigured: Boolean(payload.bilalsadasubConfigured),
+    liveBillingConfigured: Boolean(
+      payload.liveBillingConfigured ?? payload.vtpassConfigured,
+    ),
+    catalogSource: payload.catalogSource === 'live' ? 'live' : 'fallback',
     providers: payload.providers,
     fees: payload.fees || { electricity: 100, tv: 100, exam: 200 },
   };
+}
+
+export interface VerifyBillAccountResponse {
+  verified: boolean;
+  vtpassConfigured: boolean;
+  liveBillingConfigured?: boolean;
+  noLookupNeeded?: boolean;
+  customerName?: string;
+  address?: string;
+  currentBouquet?: string;
+  accountStatus?: string;
+  meterType?: string;
+  minAmount?: number;
+  message?: string;
 }
 
 export async function verifyBillAccountOnServer(params: {
   providerId: string;
   packageCode: string;
   accountRef: string;
-}): Promise<{
-  verified: boolean;
-  vtpassConfigured: boolean;
-  customerName?: string;
-  address?: string;
-  message?: string;
-}> {
+  signal?: AbortSignal;
+}): Promise<VerifyBillAccountResponse> {
   const headers = await getBearerHeaders();
   const res = await fetch('/api/bills', {
     method: 'POST',
     headers,
+    signal: params.signal,
     body: JSON.stringify({
       action: 'verify',
       providerId: params.providerId,
@@ -57,22 +72,28 @@ export async function verifyBillAccountOnServer(params: {
       accountRef: params.accountRef.trim(),
     }),
   });
-  const payload = (await res.json().catch(() => ({}))) as {
-    verified?: boolean;
-    vtpassConfigured?: boolean;
-    customerName?: string;
-    address?: string;
-    message?: string;
-    error?: string;
-  };
+  const payload = (await res.json().catch(() => ({}))) as Partial<
+    VerifyBillAccountResponse & { error?: string }
+  >;
   if (!res.ok) {
     throw new Error(payload.error || 'Could not verify account number.');
   }
   return {
     verified: Boolean(payload.verified),
     vtpassConfigured: Boolean(payload.vtpassConfigured),
+    liveBillingConfigured: Boolean(
+      payload.liveBillingConfigured ?? payload.vtpassConfigured,
+    ),
+    noLookupNeeded: Boolean(payload.noLookupNeeded),
     customerName: payload.customerName,
     address: payload.address,
+    currentBouquet: payload.currentBouquet,
+    accountStatus: payload.accountStatus,
+    meterType: payload.meterType,
+    minAmount:
+      typeof payload.minAmount === 'number' && payload.minAmount > 0
+        ? payload.minAmount
+        : undefined,
     message: payload.message,
   };
 }
@@ -87,7 +108,7 @@ export async function executeBillPaymentOnServer(params: {
   paymentRef: string;
 }): Promise<{
   ok: boolean;
-  mode: 'vtpass' | 'admin_queue';
+  mode: 'vtpass' | 'bilalsadasub' | 'admin_queue';
   status: 'pending' | 'delivered';
   tokenOrPin?: string;
   message: string;
@@ -109,7 +130,7 @@ export async function executeBillPaymentOnServer(params: {
   });
   const payload = (await res.json().catch(() => ({}))) as {
     ok?: boolean;
-    mode?: 'vtpass' | 'admin_queue';
+    mode?: 'vtpass' | 'bilalsadasub' | 'admin_queue';
     status?: 'pending' | 'delivered';
     tokenOrPin?: string;
     message?: string;
@@ -120,7 +141,12 @@ export async function executeBillPaymentOnServer(params: {
   }
   return {
     ok: true,
-    mode: payload.mode === 'vtpass' ? 'vtpass' : 'admin_queue',
+    mode:
+      payload.mode === 'vtpass'
+        ? 'vtpass'
+        : payload.mode === 'bilalsadasub'
+          ? 'bilalsadasub'
+          : 'admin_queue',
     status: payload.status === 'delivered' ? 'delivered' : 'pending',
     tokenOrPin: payload.tokenOrPin,
     message: payload.message || 'Bill order processed.',

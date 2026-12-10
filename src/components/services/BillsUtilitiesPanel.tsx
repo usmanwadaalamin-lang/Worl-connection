@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import {
   AlertCircle,
@@ -76,7 +76,17 @@ export function BillsUtilitiesPanel({
 
   const [verifyingAccount, setVerifyingAccount] = useState(false);
   const [verifiedCustomerName, setVerifiedCustomerName] = useState('');
+  const [verifiedDetails, setVerifiedDetails] = useState<{
+    address?: string;
+    currentBouquet?: string;
+    accountStatus?: string;
+    meterType?: string;
+    minAmount?: number;
+  } | null>(null);
   const [verifyNote, setVerifyNote] = useState('');
+  const [verifyErrorMsg, setVerifyErrorMsg] = useState('');
+  const verifyAbortRef = useRef<AbortController | null>(null);
+  const verifySeqRef = useRef(0);
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -139,7 +149,9 @@ export function BillsUtilitiesPanel({
         : categoryProviders[0].providerId,
     );
     setVerifiedCustomerName('');
+    setVerifiedDetails(null);
     setVerifyNote('');
+    setVerifyErrorMsg('');
   }, [categoryProviders]);
 
   const activeProvider = useMemo(
@@ -154,7 +166,9 @@ export function BillsUtilitiesPanel({
     }
     setPackageCode(activeProvider.packages[0].code);
     setVerifiedCustomerName('');
+    setVerifiedDetails(null);
     setVerifyNote('');
+    setVerifyErrorMsg('');
   }, [activeProvider]);
 
   const selectedPackage = useMemo(
@@ -175,42 +189,143 @@ export function BillsUtilitiesPanel({
 
   const feeNgn = activeProvider?.feeNgn ?? catalog?.fees?.[category] ?? 100;
   const totalNgn = amountNgn + feeNgn;
-  const vtpassConfigured = Boolean(catalog?.vtpassConfigured);
+  const vtpassConfigured = Boolean(
+    catalog?.liveBillingConfigured ?? catalog?.vtpassConfigured,
+  );
 
   const handleSelectPackage = (code: string) => {
     setPackageCode(code);
+    setVerifiedCustomerName('');
+    setVerifiedDetails(null);
+    setVerifyNote('');
+    setVerifyErrorMsg('');
     const pkg = activeProvider?.packages.find((p) => p.code === code);
-    if (category === 'electricity' && pkg) {
+    if (category === 'electricity' && pkg && pkg.amountNgn >= 100) {
       setCustomElecAmount(String(pkg.amountNgn));
     }
   };
 
+  const runVerification = useCallback(
+    async (
+      targetProviderId: string,
+      targetPackageCode: string,
+      rawAccountRef: string,
+      isAuto: boolean,
+    ) => {
+      const cleanRef = rawAccountRef.replace(/\D/g, '').trim();
+      if (!targetProviderId || cleanRef.length < 6) {
+        if (!isAuto) {
+          setErrorMsg('Enter a meter, smartcard IUC, or profile number first.');
+        }
+        return;
+      }
+
+      verifyAbortRef.current?.abort();
+      const controller = new AbortController();
+      verifyAbortRef.current = controller;
+      const seq = (verifySeqRef.current += 1);
+
+      if (!isAuto) {
+        setErrorMsg('');
+      }
+      setVerifyErrorMsg('');
+      setVerifyingAccount(true);
+      setVerifyNote('');
+      try {
+        const res = await verifyBillAccountOnServer({
+          providerId: targetProviderId,
+          packageCode: targetPackageCode || 'prepaid',
+          accountRef: cleanRef,
+          signal: controller.signal,
+        });
+        if (verifySeqRef.current !== seq) return;
+        if (res.verified) {
+          setVerifiedCustomerName(res.customerName || '');
+          setVerifiedDetails({
+            address: res.address,
+            currentBouquet: res.currentBouquet,
+            accountStatus: res.accountStatus,
+            meterType: res.meterType,
+            minAmount: res.minAmount,
+          });
+          setVerifyNote(res.message || '');
+          setVerifyErrorMsg('');
+        } else {
+          setVerifiedCustomerName('');
+          setVerifiedDetails(null);
+          setVerifyNote(res.message || '');
+        }
+      } catch (err) {
+        if (
+          controller.signal.aborted ||
+          (err instanceof Error && err.name === 'AbortError')
+        ) {
+          return;
+        }
+        if (verifySeqRef.current !== seq) return;
+        const msg =
+          err instanceof Error && err.message.trim()
+            ? err.message.trim()
+            : 'Unable to verify meter or smartcard number.';
+        setVerifiedCustomerName('');
+        setVerifiedDetails(null);
+        setVerifyNote('');
+        setVerifyErrorMsg(msg);
+      } finally {
+        if (verifySeqRef.current === seq) {
+          setVerifyingAccount(false);
+        }
+      }
+    },
+    [],
+  );
+
   const handleVerifyAccount = async () => {
     if (!activeProvider || !accountRef.trim()) {
-      setErrorMsg('Enter a meter, smartcard IUC, or phone number first.');
+      setErrorMsg('Enter a meter, smartcard IUC, or profile number first.');
       return;
     }
-    setErrorMsg('');
-    setVerifyingAccount(true);
-    setVerifyNote('');
-    try {
-      const res = await verifyBillAccountOnServer({
-        providerId: activeProvider.providerId,
-        packageCode: packageCode || 'prepaid',
-        accountRef: accountRef.trim(),
-      });
-      setVerifiedCustomerName(res.customerName || '');
-      setVerifyNote(res.message || '');
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error && err.message.trim()
-          ? err.message.trim()
-          : 'Unable to verify meter or smartcard number.',
-      );
-    } finally {
-      setVerifyingAccount(false);
-    }
+    await runVerification(
+      activeProvider.providerId,
+      packageCode || 'prepaid',
+      accountRef,
+      false,
+    );
   };
+
+  useEffect(() => {
+    const cleanDigits = accountRef.replace(/\D/g, '').trim();
+    const minAutoLen =
+      activeProvider?.providerId === 'waec' || activeProvider?.providerId === 'neco'
+        ? 11
+        : 10;
+
+    if (!activeProvider || cleanDigits.length < minAutoLen) {
+      verifyAbortRef.current?.abort();
+      setVerifyingAccount(false);
+      setVerifyErrorMsg('');
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      void runVerification(
+        activeProvider.providerId,
+        packageCode || 'prepaid',
+        cleanDigits,
+        true,
+      );
+    }, 600);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [accountRef, activeProvider, packageCode, runVerification]);
+
+  useEffect(() => {
+    return () => {
+      verifyAbortRef.current?.abort();
+    };
+  }, []);
 
   const handleSubmitOrder = async (method: 'wallet' | 'paystack') => {
     setErrorMsg('');
@@ -382,6 +497,9 @@ export function BillsUtilitiesPanel({
       onToast(t.billsOrderSubmittedToast);
       setAccountRef('');
       setVerifiedCustomerName('');
+      setVerifiedDetails(null);
+      setVerifyNote('');
+      setVerifyErrorMsg('');
     } catch (err) {
       if (err instanceof Error && err.message === 'PAYSTACK_CANCELLED') {
         return;
@@ -562,17 +680,23 @@ export function BillsUtilitiesPanel({
             <div className="flex gap-2">
               <input
                 type="text"
+                inputMode="numeric"
+                maxLength={20}
                 value={accountRef}
                 onChange={(e) => {
-                  setAccountRef(e.target.value);
+                  const cleanDigits = e.target.value.replace(/\D/g, '').slice(0, 20);
+                  setAccountRef(cleanDigits);
                   setVerifiedCustomerName('');
+                  setVerifiedDetails(null);
+                  setVerifyNote('');
+                  setVerifyErrorMsg('');
                 }}
                 placeholder={t.billsMeterPlaceholder}
-                className="flex-1 min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 outline-none focus:border-emerald-500"
+                className="flex-1 min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm tabular-nums text-slate-900 dark:text-slate-100 outline-none focus:border-emerald-500"
               />
               <button
                 type="button"
-                disabled={verifyingAccount || !accountRef.trim()}
+                disabled={verifyingAccount || accountRef.trim().length < 6}
                 onClick={() => void handleVerifyAccount()}
                 className="min-h-[44px] px-3.5 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/50 disabled:opacity-50 transition cursor-pointer shrink-0 flex items-center gap-1.5"
               >
@@ -589,15 +713,56 @@ export function BillsUtilitiesPanel({
                 )}
               </button>
             </div>
-            {(verifiedCustomerName || verifyNote) && (
-              <p className="mt-1.5 text-xs text-emerald-700 dark:text-emerald-400 font-medium flex items-center gap-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  {verifiedCustomerName
-                    ? `${verifiedCustomerName}${verifyNote ? ` · ${verifyNote}` : ''}`
-                    : verifyNote}
-                </span>
+            {verifyingAccount && (
+              <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-emerald-600" />
+                <span>{t.billsAutoVerifyingHint}</span>
               </p>
+            )}
+            {!verifyingAccount && verifyErrorMsg && (
+              <p className="mt-1.5 text-xs text-rose-600 dark:text-rose-400 font-medium flex items-start gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span>{verifyErrorMsg}</span>
+              </p>
+            )}
+            {!verifyingAccount && (verifiedCustomerName || verifyNote) && (
+              <div className="mt-2 rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/80 dark:bg-emerald-950/30 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-300 space-y-0.5">
+                <div className="font-bold flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <span>
+                    {verifiedCustomerName || verifyNote}
+                  </span>
+                </div>
+                {verifiedDetails?.address && (
+                  <p className="text-[11px] text-emerald-700/90 dark:text-emerald-300/90 pl-5">
+                    {verifiedDetails.address}
+                  </p>
+                )}
+                {(verifiedDetails?.currentBouquet ||
+                  verifiedDetails?.accountStatus ||
+                  verifiedDetails?.meterType ||
+                  verifiedDetails?.minAmount) && (
+                  <p className="text-[11px] text-emerald-700/90 dark:text-emerald-300/90 pl-5 flex flex-wrap gap-x-2 gap-y-0.5">
+                    {verifiedDetails.currentBouquet && (
+                      <span>Plan: {verifiedDetails.currentBouquet}</span>
+                    )}
+                    {verifiedDetails.accountStatus && (
+                      <span>Status: {verifiedDetails.accountStatus}</span>
+                    )}
+                    {verifiedDetails.meterType && (
+                      <span>Type: {verifiedDetails.meterType}</span>
+                    )}
+                    {verifiedDetails.minAmount && (
+                      <span>Min: {formatNaira(verifiedDetails.minAmount)}</span>
+                    )}
+                  </p>
+                )}
+                {verifiedCustomerName && verifyNote && (
+                  <p className="text-[11px] text-emerald-700/90 dark:text-emerald-300/90 pl-5">
+                    {verifyNote}
+                  </p>
+                )}
+              </div>
             )}
           </div>
 

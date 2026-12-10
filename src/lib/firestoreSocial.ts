@@ -23,6 +23,7 @@ import { deletePostMediaBestEffort } from './mediaPosts';
 import {
   CallType,
   ChannelRoom,
+  ChatLiveLocation,
   DataTransactionItem,
   DataWalletSummary,
   ReceiptAiVerdict,
@@ -3638,5 +3639,169 @@ export async function refundFailedDataPurchase(params: {
   }
 }
 
+export function getDirectThreadId(uid1: string, uid2: string): string {
+  return uid1 < uid2 ? `${uid1}_${uid2}` : `${uid2}_${uid1}`;
+}
 
+export function computeDistanceMeters(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number,
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371000;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) *
+      Math.cos(toRad(lat2)) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round(R * c);
+}
 
+export function formatDistanceLabel(meters: number): string {
+  if (!Number.isFinite(meters) || meters < 0) return '0 m';
+  if (meters < 1000) return `${Math.round(meters)} m`;
+  if (meters < 10000) return `${(meters / 1000).toFixed(1)} km`;
+  return `${Math.round(meters / 1000)} km`;
+}
+
+export async function upsertChatLiveLocation(params: {
+  userId: string;
+  peerId: string;
+  lat: number;
+  lng: number;
+  accuracyMeters: number;
+  heading?: number | null;
+  expiresAtMs: number;
+}): Promise<void> {
+  const { userId, peerId, lat, lng, accuracyMeters, heading, expiresAtMs } =
+    params;
+  if (!userId || !peerId || userId === peerId) return;
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    lat < -90 ||
+    lat > 90 ||
+    lng < -180 ||
+    lng > 180
+  ) {
+    return;
+  }
+
+  const threadId = getDirectThreadId(userId, peerId);
+  const path = `chats/${threadId}/liveLocations/${userId}`;
+  const safeExpiresAtMs = Math.max(Date.now() + 60_000, expiresAtMs);
+  const payload: Record<string, unknown> = {
+    userId,
+    peerId,
+    lat: Number(lat.toFixed(6)),
+    lng: Number(lng.toFixed(6)),
+    accuracyMeters: Math.max(
+      0,
+      Math.min(100000, Math.round(Number.isFinite(accuracyMeters) ? accuracyMeters : 0)),
+    ),
+    active: true,
+    expiresAt: Timestamp.fromMillis(safeExpiresAtMs),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (
+    typeof heading === 'number' &&
+    Number.isFinite(heading) &&
+    heading >= 0 &&
+    heading <= 360
+  ) {
+    payload.heading = Number(heading.toFixed(1));
+  }
+
+  try {
+    await setDoc(doc(db, 'chats', threadId, 'liveLocations', userId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function stopChatLiveLocation(params: {
+  userId: string;
+  peerId: string;
+}): Promise<void> {
+  const { userId, peerId } = params;
+  if (!userId || !peerId || userId === peerId) return;
+  const threadId = getDirectThreadId(userId, peerId);
+  const path = `chats/${threadId}/liveLocations/${userId}`;
+  try {
+    await deleteDoc(doc(db, 'chats', threadId, 'liveLocations', userId));
+  } catch (error) {
+    const code = (error as { code?: string })?.code ?? '';
+    if (code === 'not-found') return;
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeDirectLiveLocation(params: {
+  threadId: string;
+  targetUserId: string;
+  onData: (location: ChatLiveLocation | null) => void;
+}): () => void {
+  const { threadId, targetUserId, onData } = params;
+  if (!threadId || !targetUserId) {
+    onData(null);
+    return () => {};
+  }
+  const path = `chats/${threadId}/liveLocations/${targetUserId}`;
+  return onSnapshot(
+    doc(db, 'chats', threadId, 'liveLocations', targetUserId),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      const d = snap.data();
+      const lat = Number(d.lat);
+      const lng = Number(d.lng);
+      const active = Boolean(d.active);
+      const expiresAtMs =
+        d.expiresAt instanceof Timestamp ? d.expiresAt.toMillis() : 0;
+      const updatedAtMs =
+        d.updatedAt instanceof Timestamp
+          ? d.updatedAt.toMillis()
+          : Date.now();
+      if (
+        !active ||
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lng) ||
+        (expiresAtMs > 0 && expiresAtMs <= Date.now())
+      ) {
+        onData(null);
+        return;
+      }
+      onData({
+        userId: String(d.userId || targetUserId),
+        peerId: String(d.peerId || ''),
+        lat,
+        lng,
+        accuracyMeters: Number(d.accuracyMeters ?? 0),
+        heading:
+          typeof d.heading === 'number' && Number.isFinite(d.heading)
+            ? d.heading
+            : undefined,
+        active: true,
+        expiresAtMs,
+        updatedAtMs,
+      });
+    },
+    (error) => {
+      const code = (error as { code?: string })?.code ?? '';
+      if (code === 'permission-denied') {
+        onData(null);
+        return;
+      }
+      handleFirestoreError(error, OperationType.GET, path);
+    },
+  );
+}

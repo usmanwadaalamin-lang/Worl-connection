@@ -433,6 +433,9 @@ export interface BillProviderCatalogItem {
 
 export interface BillsCatalogResponse {
   vtpassConfigured: boolean;
+  bilalsadasubConfigured?: boolean;
+  liveBillingConfigured?: boolean;
+  catalogSource?: 'live' | 'fallback';
   providers: BillProviderCatalogItem[];
   fees: Record<BillCategory, number>;
 }
@@ -581,4 +584,16 @@ export interface CourseEnrollmentItem {
   createdAtMs: number;
 }
 
+export type LiveShareDurationMinutes = 15 | 60 | 180;
 
+export interface ChatLiveLocation {
+  userId: string;
+  peerId: string;
+  lat: number;
+  lng: number;
+  accuracyMeters: number;
+  heading?: number;
+  active: boolean;
+  expiresAtMs: number;
+  updatedAtMs: number;
+}

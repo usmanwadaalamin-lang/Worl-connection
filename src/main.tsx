@@ -3,6 +3,39 @@ import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import './index.css';
 
+// Google Maps Platform Case A Quota Defense (Tier 1 global listener)
+if (typeof window !== 'undefined') {
+  const win = window as Window & { gm_authFailure?: () => void };
+  const prevAuthFailure = win.gm_authFailure;
+  win.gm_authFailure = () => {
+    window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+    if (typeof prevAuthFailure === 'function') {
+      prevAuthFailure();
+    }
+  };
+  const origConsoleError = console.error;
+  console.error = (...args: unknown[]) => {
+    try {
+      const joined = args
+        .map((a) => {
+          if (typeof a === 'string') return a;
+          if (a instanceof Error) return a.message || a.name;
+          return '';
+        })
+        .join(' ');
+      if (
+        joined.includes('OverQuotaMapError') ||
+        joined.includes('QuotaExceededError')
+      ) {
+        window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+      }
+    } catch {
+      // Never block console.error
+    }
+    origConsoleError.apply(console, args);
+  };
+}
+
 createRoot(document.getElementById('root')!).render(
   <ErrorBoundary>
     <App />

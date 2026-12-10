@@ -34,8 +34,10 @@ import { formatNgnChannelPriceLabel } from '../lib/firestoreSocial';
 import {
   createPaystackSubaccount,
   fetchNigerianBanks,
+  fetchPaystackStatus,
   matchBankCodeByName,
   NIGERIAN_BANKS_FALLBACK,
+  PaystackConfigStatus,
   resolveNigerianBankAccount,
 } from '../lib/paystack';
 
@@ -126,10 +128,15 @@ export function CreateRoomModal({
   } | null>(null);
   const [shorteningInvite, setShorteningInvite] = useState(false);
   const [inviteCopied, setInviteCopied] = useState(false);
+  const [paystackStatus, setPaystackStatus] =
+    useState<PaystackConfigStatus | null>(null);
 
   useEffect(() => {
     if (mode !== 'channel') return;
     let active = true;
+    void fetchPaystackStatus().then((status) => {
+      if (active) setPaystackStatus(status);
+    });
     void fetchNigerianBanks().then((list) => {
       if (!active || list.length === 0) return;
       setBanks(list);
@@ -145,7 +152,9 @@ export function CreateRoomModal({
     return () => {
       active = false;
     };
-  }, [mode, defaultBankDetails?.bankName, defaultBankDetails?.bankCode]);
+    // Fetch bank list and Paystack status when Create Channel opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode]);
 
   useEffect(() => {
     if (!mode) {
@@ -183,16 +192,9 @@ export function CreateRoomModal({
     } else {
       setSelectedIds([]);
     }
-  }, [
-    mode,
-    existingGroup,
-    currentUserId,
-    defaultBankDetails?.bankCode,
-    defaultBankDetails?.bankName,
-    defaultBankDetails?.accountNumber,
-    defaultBankDetails?.accountName,
-    banks,
-  ]);
+    // Reset only when modal mode/target changes, never when async banks list loads
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, existingGroup, currentUserId]);
 
   const createdKind = createdInvite?.kind ?? null;
   const createdId = createdInvite?.id ?? null;
@@ -818,6 +820,15 @@ export function CreateRoomModal({
                               <span>90% Auto-Split</span>
                             </span>
                           </div>
+
+                          {paystackStatus &&
+                            (!paystackStatus.secretKeyConfigured ||
+                              !paystackStatus.publicKeyConfigured) && (
+                              <div className="rounded-lg p-2.5 text-[11px] font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                                {paystackStatus.secretKeyError ||
+                                  t.paystackKeysMissingBanner}
+                              </div>
+                            )}
 
                           <div>
                             <label

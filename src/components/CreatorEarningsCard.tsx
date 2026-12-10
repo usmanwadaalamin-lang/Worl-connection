@@ -21,10 +21,12 @@ import { Translations } from '../lib/i18n';
 import {
   createPaystackSubaccount,
   fetchNigerianBanks,
+  fetchPaystackStatus,
   formatNaira,
   initiatePaystackPayout,
   matchBankCodeByName,
   NIGERIAN_BANKS_FALLBACK,
+  PaystackConfigStatus,
   resolveNigerianBankAccount,
 } from '../lib/paystack';
 import {
@@ -84,9 +86,14 @@ export function CreatorEarningsCard({
   const [requestingPayout, setRequestingPayout] = useState(false);
   const [adminBusyId, setAdminBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [paystackStatus, setPaystackStatus] =
+    useState<PaystackConfigStatus | null>(null);
 
   useEffect(() => {
     let active = true;
+    void fetchPaystackStatus().then((status) => {
+      if (active) setPaystackStatus(status);
+    });
     void fetchNigerianBanks().then((list) => {
       if (!active || list.length === 0) return;
       setBanks(list);
@@ -102,12 +109,9 @@ export function CreatorEarningsCard({
     return () => {
       active = false;
     };
-  }, [
-    earnings?.bankCode,
-    earnings?.bankName,
-    defaultBankCode,
-    defaultBankName,
-  ]);
+    // Fetch bank directory and Paystack readiness once on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [creatorId]);
 
   useEffect(() => {
     const resolvedName = earnings?.bankName || defaultBankName || '';
@@ -117,14 +121,16 @@ export function CreatorEarningsCard({
       earnings?.bankCode || defaultBankCode,
     );
     const matchedBank = banks.find((b) => b.code === resolvedCode);
-    setBankCode((prev) => resolvedCode || prev);
-    setBankName((prev) => matchedBank?.name || resolvedName || prev);
+    setBankCode((prev) => prev || resolvedCode);
+    setBankName((prev) => prev || matchedBank?.name || resolvedName);
     setAccountNumber(
-      (prev) => earnings?.accountNumber || prev || defaultAccountNumber || '',
+      (prev) => prev || earnings?.accountNumber || defaultAccountNumber || '',
     );
     setAccountName(
-      (prev) => earnings?.accountName || prev || defaultAccountName || '',
+      (prev) => prev || earnings?.accountName || defaultAccountName || '',
     );
+    // Sync empty defaults when persisted earnings arrive without wiping user edits
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     earnings?.bankCode,
     earnings?.bankName,
@@ -134,7 +140,6 @@ export function CreatorEarningsCard({
     defaultBankName,
     defaultAccountNumber,
     defaultAccountName,
-    banks,
   ]);
 
   const availableBalance = Math.max(0, earnings?.pendingPayoutNgn ?? 0);
@@ -196,6 +201,7 @@ export function CreatorEarningsCard({
       const effectiveCode =
         bankCode || matchBankCodeByName(banks, bankName, earnings?.bankCode);
       let subaccountCode = earnings?.paystackSubaccountCode || undefined;
+      let missingSecretNote: string | null = null;
 
       if (effectiveCode && cleanDigits.length >= 10) {
         try {
@@ -208,7 +214,9 @@ export function CreatorEarningsCard({
           subaccountCode = subRes.subaccountCode;
         } catch (subErr) {
           const msg = subErr instanceof Error ? subErr.message : '';
-          if (msg && !/PAYSTACK_SECRET_KEY|not configured/i.test(msg)) {
+          if (msg && /PAYSTACK_SECRET_KEY|not configured/i.test(msg)) {
+            missingSecretNote = t.paystackKeysMissingSaveNote;
+          } else if (msg) {
             setError(msg);
             setSavingBank(false);
             return;
@@ -224,6 +232,9 @@ export function CreatorEarningsCard({
         accountName: accountName.trim(),
         paystackSubaccountCode: subaccountCode,
       });
+      if (missingSecretNote) {
+        setError(missingSecretNote);
+      }
       onShowToast?.(t.bankDetailsSavedToast);
     } catch (err) {
       setError(extractReadableError(err, 'Unable to save bank details.'));
@@ -381,6 +392,14 @@ export function CreatorEarningsCard({
             : t.autoSplitPendingBadge}
         </span>
       </div>
+
+      {paystackStatus &&
+        (!paystackStatus.secretKeyConfigured ||
+          !paystackStatus.publicKeyConfigured) && (
+          <div className="rounded-xl p-3 text-xs font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+            {paystackStatus.secretKeyError || t.paystackKeysMissingBanner}
+          </div>
+        )}
 
       {error && (
         <div className="rounded-xl p-3 text-xs font-medium bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">

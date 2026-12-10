@@ -201,6 +201,48 @@ export function loadPaystackInlineScript(): Promise<void> {
   return paystackScriptPromise;
 }
 
+export interface PaystackConfigStatus {
+  secretKeyConfigured: boolean;
+  publicKeyConfigured: boolean;
+  secretKeyError: string | null;
+  keyMode: 'live' | 'test' | 'unconfigured';
+}
+
+export async function fetchPaystackStatus(): Promise<PaystackConfigStatus> {
+  const publicKeyConfigured = Boolean(getPaystackPublicKey());
+  try {
+    const res = await fetch('/api/paystack-subaccount?action=status', {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      secretKeyConfigured?: unknown;
+      secretKeyError?: unknown;
+      keyMode?: unknown;
+    };
+    if (res.ok) {
+      return {
+        secretKeyConfigured: Boolean(data.secretKeyConfigured),
+        publicKeyConfigured,
+        secretKeyError:
+          typeof data.secretKeyError === 'string' ? data.secretKeyError : null,
+        keyMode:
+          data.keyMode === 'live' || data.keyMode === 'test'
+            ? data.keyMode
+            : 'unconfigured',
+      };
+    }
+  } catch {
+    // Ignore transient network errors
+  }
+  return {
+    secretKeyConfigured: false,
+    publicKeyConfigured,
+    secretKeyError: null,
+    keyMode: 'unconfigured',
+  };
+}
+
 export async function fetchNigerianBanks(): Promise<PaystackBankOption[]> {
   try {
     const res = await fetch('/api/paystack-subaccount?action=banks', {

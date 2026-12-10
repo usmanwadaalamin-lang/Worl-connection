@@ -10,6 +10,7 @@ import {
   where,
 } from 'firebase/firestore';
 import {
+  AlertTriangle,
   Bell,
   CircleDot,
   GraduationCap,
@@ -88,6 +89,7 @@ import {
 import { getTranslations, Language } from './lib/i18n';
 import { usePWAInstall } from './lib/usePWAInstall';
 import { useWebNotifications } from './lib/useWebNotifications';
+import { useChatLiveLocation } from './lib/useChatLiveLocation';
 import { syncAppIconBadge } from './lib/notifications';
 import { useBackHandler } from './lib/backNavigation';
 import { Avatar } from './components/Avatar';
@@ -254,6 +256,7 @@ export default function App() {
     () => new Set(),
   );
   const [toast, setToast] = useState<string | null>(null);
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
   const pwa = usePWAInstall();
   const webNotif = useWebNotifications();
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
@@ -1719,6 +1722,13 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
+  useEffect(() => {
+    const onQuotaExceeded = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () =>
+      window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
+
   const isAuthedShell = Boolean(
     authReady && authUser && isEmailVerified && !legalPage,
   );
@@ -1801,6 +1811,13 @@ export default function App() {
       authReady && authUser && isEmailVerified ? totalAppUnread : 0;
     syncAppIconBadge(activeUnread);
   }, [authReady, authUser, isEmailVerified, totalAppUnread]);
+
+  const chatLiveLocation = useChatLiveLocation({
+    currentUserId: authUser && isEmailVerified ? currentUser.id : '',
+    confirmedFriendIds,
+    t,
+    onToast: (msg) => setToast(msg),
+  });
 
   if (legalPage) {
     return (
@@ -2142,6 +2159,28 @@ export default function App() {
           : 'min-h-[100dvh]'
       }`}
     >
+      {/* Google Maps Platform Case A Quota Exceeded Banner */}
+      {gmpQuotaExceeded && (
+        <div
+          role="alert"
+          className="bg-amber-500 text-slate-950 font-semibold text-sm text-center p-2.5 shadow-md sticky top-0 z-50 flex items-center justify-center gap-2 flex-wrap"
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>
+            Map quota limit reached —{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-bold"
+            >
+              resolve via Google Cloud Billing or your own API key
+            </a>
+            .
+          </span>
+        </div>
+      )}
+
       {/* Modern Compact Sticky Top Bar (hidden inside active chat thread for full-screen chat) */}
       {!isMobileChatThread && (
         <header className="lg:hidden sticky top-0 z-30 shrink-0 h-14 px-2.5 sm:px-5 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-b border-slate-200/70 dark:border-slate-800/80 flex items-center justify-between gap-1.5 sm:gap-2 overflow-hidden">
@@ -2575,6 +2614,12 @@ export default function App() {
               onOpenAdminDriveStudio={
                 isOwnerAdmin ? () => setAdminDriveStudioOpen(true) : undefined
               }
+              liveShareSession={chatLiveLocation.activeShare}
+              liveShareStartingPeerId={chatLiveLocation.startingPeerId}
+              liveShareGeoError={chatLiveLocation.geoError}
+              onStartLiveShare={chatLiveLocation.startSharing}
+              onStopLiveShare={() => chatLiveLocation.stopSharing()}
+              onRefreshLiveShare={() => chatLiveLocation.refreshNow()}
               onShowToast={(msg) => setToast(msg)}
             />
           )}

@@ -359,6 +359,8 @@ export interface Translations {
   adminNoPendingPayouts: string;
   payoutProcessingToast: string;
   payoutInstantFailedFallbackToast: string;
+  paystackKeysMissingBanner: string;
+  paystackKeysMissingSaveNote: string;
   // Chat AI Features (Translate, Transcribe, Summarize)
   translateBtn: string;
   translatingLabel: string;
@@ -551,6 +553,8 @@ export interface Translations {
   billsMeterPlaceholder: string;
   billsVerifyBtn: string;
   billsVerifyingBtn: string;
+  billsAutoVerifyingHint: string;
+  billsLiveVerifiedBadge: string;
   billsServiceFeeLabel: string;
   billsTotalLabel: string;
   billsQueueNotice: string;
@@ -704,6 +708,40 @@ export interface Translations {
   showDismissedSuggestionsBtn: string;
   hiddenByFriendsFeedTitle: string;
   hiddenByFriendsFeedDesc: string;
+  // Live Chat Location Map
+  liveMapBtn: string;
+  liveMapTitle: string;
+  liveMapSub: string;
+  liveMapPrivacyNote: string;
+  liveMapShareBtn: string;
+  liveMapStartingBtn: string;
+  liveMapStopBtn: string;
+  liveMapRefreshGpsBtn: string;
+  liveMapCenterPartnerBtn: string;
+  liveMapFitBothBtn: string;
+  liveMapOpenGoogleMapsBtn: string;
+  liveMapDurationLabel: string;
+  liveMapDuration15m: string;
+  liveMapDuration60m: string;
+  liveMapDuration180m: string;
+  liveMapPartnerLiveBadge: string;
+  liveMapPartnerSharingBanner: string;
+  liveMapYouSharingBanner: string;
+  liveMapPartnerWaitingTitle: string;
+  liveMapPartnerWaitingDesc: string;
+  liveMapYouLabel: string;
+  liveMapAccuracyLabel: string;
+  liveMapDistanceLabel: string;
+  liveMapUpdatedLabel: string;
+  liveMapJustNow: string;
+  liveMapExpiresInLabel: string;
+  liveMapGeoUnsupportedErr: string;
+  liveMapGeoDeniedErr: string;
+  liveMapGeoUnavailableErr: string;
+  liveMapMissingKeyErr: string;
+  liveMapAuthFailedErr: string;
+  liveMapShareStartedToast: string;
+  liveMapShareStoppedToast: string;
 }
 
 const HAUSA: Translations = {
@@ -1075,6 +1113,10 @@ const HAUSA: Translations = {
   payoutProcessingToast: 'An tura buƙatar biyan kuɗi zuwa bankinka ta Paystack!',
   payoutInstantFailedFallbackToast:
     'An ajiye buƙatar ciren kuɗinka. Admin zai kammala turawa zuwa bankinka.',
+  paystackKeysMissingBanner:
+    'Ba a saita maɓallan Paystack (PAYSTACK_SECRET_KEY da VITE_PAYSTACK_PUBLIC_KEY) a Secrets tukuna ba. Tabbatar da asusu da raba kashi 90% kai tsaye za su fara aiki da zarar an sanya su.',
+  paystackKeysMissingSaveNote:
+    'An ajiye bayanan bankinka a nan, amma ba a ƙirƙiri Paystack Subaccount ba saboda ba a saita maɓallin PAYSTACK_SECRET_KEY tukuna ba.',
   translateBtn: 'Fassara',
   translatingLabel: 'Ana fassara...',
   translatedToPrefix: 'Fassara zuwa',
@@ -1263,6 +1305,8 @@ const HAUSA: Translations = {
   billsMeterPlaceholder: 'Shigar da lambar mita ko smartcard...',
   billsVerifyBtn: 'Duba Suna',
   billsVerifyingBtn: 'Ana dubawa...',
+  billsAutoVerifyingHint: 'Ana tantance lambar kai tsaye...',
+  billsLiveVerifiedBadge: 'An Gano Sunan Mai Asusu (Live)',
   billsServiceFeeLabel: 'Kuɗin Hidima',
   billsTotalLabel: 'Jimillar Biya',
   billsQueueNotice: 'Ba a sa tsarin biyan kai-tsaye na World Connection ba tukuna — duk odar da aka biya tana shiga Admin domin kawo maka Token/PIN kai tsaye ko mayar da kuɗi cikin wallet.',
@@ -1421,6 +1465,44 @@ const HAUSA: Translations = {
   hiddenByFriendsFeedTitle: 'An ɓoye rubuce-rubuce sai kun zama abokai',
   hiddenByFriendsFeedDesc:
     'Akwai rubuce-rubuce da bidiyoyi daga wasu asusu, amma na abokan da suka tabbatar kaɗai ake gani. Shiga Abokai ka aika buƙatar ƙara aboki sannan a tabbatar a ɗayan email ɗin.',
+  liveMapBtn: 'Taswirar Wuri (Live Map)',
+  liveMapTitle: 'Taswirar Inda Abokin Hira Yake',
+  liveMapSub: 'Ganin inda kuke kai tsaye cikin wannan hirar',
+  liveMapPrivacyNote:
+    'Wannan abokin hira kaɗai zai ga wurinka yayin da ka kunna. Kana iya dakatarwa a kowane lokaci.',
+  liveMapShareBtn: 'Yaɗa Inda Nake Kai Tsaye',
+  liveMapStartingBtn: 'Ana ɗaukar GPS...',
+  liveMapStopBtn: 'Dakatar da Yaɗa Wuri',
+  liveMapRefreshGpsBtn: 'Sabunta GPS',
+  liveMapCenterPartnerBtn: 'Duba Aboki',
+  liveMapFitBothBtn: 'Nuna Ku Biyu',
+  liveMapOpenGoogleMapsBtn: 'Buɗe a Google Maps',
+  liveMapDurationLabel: 'Tsawon Lokaci',
+  liveMapDuration15m: 'Minti 15',
+  liveMapDuration60m: 'Awa 1',
+  liveMapDuration180m: 'Awanni 3',
+  liveMapPartnerLiveBadge: 'Yana nuna wuri kai tsaye',
+  liveMapPartnerSharingBanner: 'yana nuna inda yake kai tsaye · Duba Taswira',
+  liveMapYouSharingBanner: 'Kana yaɗa inda kake kai tsaye',
+  liveMapPartnerWaitingTitle: 'Abokin hirar bai fara yaɗa inda yake ba tukuna',
+  liveMapPartnerWaitingDesc:
+    'Da zaran ya buɗe wannan taswirar ya danna Yaɗa Inda Nake, pin ɗinsa zai riƙa motsi kai tsaye anan.',
+  liveMapYouLabel: 'Kai (Wurinka)',
+  liveMapAccuracyLabel: 'Daidaito',
+  liveMapDistanceLabel: 'Nisa tsakaninku',
+  liveMapUpdatedLabel: 'An sabunta',
+  liveMapJustNow: 'Yanzu nan',
+  liveMapExpiresInLabel: 'Zai ƙare nan da',
+  liveMapGeoUnsupportedErr: 'Wannan burauzar ba ta goyon bayan GPS na wuri.',
+  liveMapGeoDeniedErr:
+    'An hana izinin sanin wuri (Location). Bada izini a saitunan burauzar ka sannan ka sake gwadawa.',
+  liveMapGeoUnavailableErr:
+    'Ba a sami siginar GPS ba tukuna. Tabbatar Location yana kunne a wayarka ka sake gwadawa.',
+  liveMapMissingKeyErr: 'Ba a saita maɓallin Google Maps ba tukuna.',
+  liveMapAuthFailedErr:
+    'An sami matsalar loda Google Maps. Za ka iya buɗe wurin kai tsaye a manhajar Google Maps.',
+  liveMapShareStartedToast: 'An fara yaɗa inda kake kai tsaye cikin wannan hirar.',
+  liveMapShareStoppedToast: 'An dakatar da yaɗa wurinka.',
 };
 
 const ENGLISH: Translations = {
@@ -1791,6 +1873,10 @@ const ENGLISH: Translations = {
   payoutProcessingToast: 'Paystack transfer initiated to your bank account!',
   payoutInstantFailedFallbackToast:
     'Payout request recorded! Platform admin will complete the transfer shortly.',
+  paystackKeysMissingBanner:
+    'Paystack API keys (PAYSTACK_SECRET_KEY and VITE_PAYSTACK_PUBLIC_KEY) are not configured in App Secrets yet. Account verification, 90% automatic subaccount splits, and Paystack checkout will activate once added.',
+  paystackKeysMissingSaveNote:
+    'Bank details were saved, but the Paystack 90% split subaccount could not be linked yet because PAYSTACK_SECRET_KEY is not configured.',
   translateBtn: 'Translate',
   translatingLabel: 'Translating...',
   translatedToPrefix: 'Translated to',
@@ -1979,6 +2065,8 @@ const ENGLISH: Translations = {
   billsMeterPlaceholder: 'Enter meter number or smartcard IUC...',
   billsVerifyBtn: 'Verify Account',
   billsVerifyingBtn: 'Verifying...',
+  billsAutoVerifyingHint: 'Auto-verifying account details...',
+  billsLiveVerifiedBadge: 'Verified Live Account',
   billsServiceFeeLabel: 'Service Fee',
   billsTotalLabel: 'Total Due',
   billsQueueNotice: 'World Connection automated billing is not active yet — paid orders route straight to the Admin queue for verified token/PIN delivery or instant wallet refund.',
@@ -2137,6 +2225,44 @@ const ENGLISH: Translations = {
   hiddenByFriendsFeedTitle: 'Posts stay hidden until you add friends',
   hiddenByFriendsFeedDesc:
     'There are posts and videos saved from other accounts, but only posts from confirmed friends appear here. Open Friends, send Add Friend, and confirm on the other account.',
+  liveMapBtn: 'Live Location Map',
+  liveMapTitle: 'Live Partner Location Map',
+  liveMapSub: 'Real-time opt-in location inside this chat',
+  liveMapPrivacyNote:
+    'Only this friend in this chat can see your location while enabled. You can stop sharing anytime.',
+  liveMapShareBtn: 'Share My Live Location',
+  liveMapStartingBtn: 'Getting GPS...',
+  liveMapStopBtn: 'Stop Sharing Location',
+  liveMapRefreshGpsBtn: 'Update GPS',
+  liveMapCenterPartnerBtn: 'Focus Partner',
+  liveMapFitBothBtn: 'Fit Both',
+  liveMapOpenGoogleMapsBtn: 'Open in Google Maps',
+  liveMapDurationLabel: 'Duration',
+  liveMapDuration15m: '15 min',
+  liveMapDuration60m: '1 hour',
+  liveMapDuration180m: '3 hours',
+  liveMapPartnerLiveBadge: 'Sharing live location',
+  liveMapPartnerSharingBanner: 'is sharing live location · Open Map',
+  liveMapYouSharingBanner: 'You are sharing your live location',
+  liveMapPartnerWaitingTitle: 'Your chat partner is not sharing yet',
+  liveMapPartnerWaitingDesc:
+    'Once they open the map in this chat and tap Share My Live Location, their pin will move live here.',
+  liveMapYouLabel: 'You',
+  liveMapAccuracyLabel: 'Accuracy',
+  liveMapDistanceLabel: 'Distance apart',
+  liveMapUpdatedLabel: 'Updated',
+  liveMapJustNow: 'Just now',
+  liveMapExpiresInLabel: 'Ends in',
+  liveMapGeoUnsupportedErr: 'Location services are not supported in this browser.',
+  liveMapGeoDeniedErr:
+    'Location permission was denied. Enable Location access in your browser settings and try again.',
+  liveMapGeoUnavailableErr:
+    'Could not read GPS signal yet. Ensure Location/GPS is enabled on your device and retry.',
+  liveMapMissingKeyErr: 'Google Maps API key is not configured yet.',
+  liveMapAuthFailedErr:
+    'Could not load the interactive map right now. You can still open the coordinates in Google Maps.',
+  liveMapShareStartedToast: 'Live location sharing started in this chat.',
+  liveMapShareStoppedToast: 'Live location sharing stopped.',
 };
 
 export function getTranslations(lang: Language): Translations {

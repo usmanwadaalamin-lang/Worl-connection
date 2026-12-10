@@ -29,6 +29,7 @@ import {
   Loader2,
   Lock,
   Mail,
+  MapPin,
   Megaphone,
   MessageSquarePlus,
   Mic,
@@ -56,16 +57,20 @@ import {
   ChannelPostItem,
   ChannelRoom,
   ChannelVipReceipt,
+  ChatLiveLocation,
   ChatMessage,
   ChatThreadSummary,
   GroupMessageItem,
   GroupRoom,
+  LiveShareDurationMinutes,
   UserProfile,
   VipBillingCycle,
 } from '../types/social';
 import { Avatar } from './Avatar';
 import { ChatMediaBubble } from './ChatMediaBubble';
 import { VoiceNotePlayer } from './VoiceNotePlayer';
+import { LiveChatLocationModal } from './LiveChatLocationModal';
+import { ActiveLiveShareSession } from '../lib/useChatLiveLocation';
 import {
   buildRoomInviteLink,
   copyTextToClipboard,
@@ -100,9 +105,12 @@ import {
   ChatMediaPayload,
   completePaystackChannelJoin,
   compressReceiptImage,
+  computeDistanceMeters,
   createChatDocId,
+  formatDistanceLabel,
   formatFirestoreTime,
   formatNgnChannelPriceLabel,
+  getDirectThreadId,
   markDirectMessagesRead,
   markRoomReadCursor,
   pruneExpiredChannelVipMembers,
@@ -110,6 +118,7 @@ import {
   sendFirestoreDirectMessage,
   sendFirestoreGroupMessage,
   submitChannelVipReceipt,
+  subscribeDirectLiveLocation,
   syncChannelVipPostVisibility,
   upsertGroupReadReceipt,
   VoiceNotePayload,
@@ -162,6 +171,16 @@ interface ChatViewProps {
   onToggleFollowChannel: (channelId: string, currentlyFollowing: boolean) => void;
   onStartCall: (peer: UserProfile, callType: CallType) => void;
   onOpenAdminDriveStudio?: () => void;
+  liveShareSession: ActiveLiveShareSession | null;
+  liveShareStartingPeerId: string | null;
+  liveShareGeoError: string | null;
+  onStartLiveShare: (
+    peerId: string,
+    peerName: string,
+    durationMinutes: LiveShareDurationMinutes,
+  ) => Promise<boolean>;
+  onStopLiveShare: () => Promise<void>;
+  onRefreshLiveShare: () => Promise<void>;
   onShowToast?: (msg: string) => void;
 }
 
@@ -263,6 +282,12 @@ export function ChatView({
   onToggleFollowChannel,
   onStartCall,
   onOpenAdminDriveStudio,
+  liveShareSession,
+  liveShareStartingPeerId,
+  liveShareGeoError,
+  onStartLiveShare,
+  onStopLiveShare,
+  onRefreshLiveShare,
   onShowToast,
 }: ChatViewProps) {
   const [filter, setFilter] = useState<ChatFilter>('all');
@@ -320,6 +345,12 @@ export function ChatView({
   const [dmMessages, setDmMessages] = useState<FirestoreThreadMsg[]>([]);
   const [groupMessages, setGroupMessages] = useState<GroupMessageItem[]>([]);
   const [channelPosts, setChannelPosts] = useState<ChannelPostItem[]>([]);
+  const [liveMapModalOpen, setLiveMapModalOpen] = useState(false);
+  const [partnerLiveLocation, setPartnerLiveLocation] =
+    useState<ChatLiveLocation | null>(null);
+  const [myLiveLocation, setMyLiveLocation] = useState<ChatLiveLocation | null>(
+    null,
+  );
   const [vipDocState, setVipDocState] = useState<{
     loaded: boolean;
     exists: boolean;
@@ -612,6 +643,48 @@ export function ChatView({
       unsubReceived();
     };
   }, [activeDmPeerId, currentUserId]);
+
+  // Listen to opt-in live GPS locations inside active 1-on-1 DM
+  useEffect(() => {
+    setLiveMapModalOpen(false);
+    if (!activeDmPeerId || !currentUserId) {
+      setPartnerLiveLocation(null);
+      setMyLiveLocation(null);
+      return;
+    }
+
+    const threadId = getDirectThreadId(currentUserId, activeDmPeerId);
+    const unsubPartner = subscribeDirectLiveLocation({
+      threadId,
+      targetUserId: activeDmPeerId,
+      onData: (loc) => setPartnerLiveLocation(loc),
+    });
+    const unsubSelf = subscribeDirectLiveLocation({
+      threadId,
+      targetUserId: currentUserId,
+      onData: (loc) => setMyLiveLocation(loc),
+    });
+
+    return () => {
+      unsubPartner();
+      unsubSelf();
+    };
+  }, [activeDmPeerId, currentUserId]);
+
+  // Automatically clear expired live location markers in client view
+  useEffect(() => {
+    if (!partnerLiveLocation && !myLiveLocation) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setPartnerLiveLocation((prev) =>
+        prev && prev.expiresAtMs > 0 && prev.expiresAtMs <= now ? null : prev,
+      );
+      setMyLiveLocation((prev) =>
+        prev && prev.expiresAtMs > 0 && prev.expiresAtMs <= now ? null : prev,
+      );
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, [partnerLiveLocation, myLiveLocation]);
 
   // Listen to Group Messages
   useEffect(() => {
@@ -3431,6 +3504,23 @@ export function ChatView({
               <>
                 <button
                   type="button"
+                  onClick={() => setLiveMapModalOpen(true)}
+                  aria-label={t.liveMapBtn}
+                  title={t.liveMapBtn}
+                  className={`relative min-h-[42px] min-w-[42px] rounded-xl flex items-center justify-center transition-colors ${
+                    partnerLiveLocation || liveShareSession?.peerId === activePeer.id
+                      ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 ring-1 ring-emerald-500/30'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 hover:text-emerald-700 dark:hover:text-emerald-400'
+                  }`}
+                >
+                  <MapPin className="w-5 h-5" />
+                  {(partnerLiveLocation ||
+                    liveShareSession?.peerId === activePeer.id) && (
+                    <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  )}
+                </button>
+                <button
+                  type="button"
                   onClick={() => onStartCall(activePeer, 'video')}
                   aria-label={t.videoCallBtn}
                   title={t.videoCallBtn}
@@ -3679,6 +3769,48 @@ export function ChatView({
                     {summaryByRoomKey[activeSummaryRoomKey].summary}
                   </p>
                 )
+              )}
+            </div>
+          )}
+
+        {/* Live Location Sharing Status Banner inside active 1-on-1 DM */}
+        {activeConversation.kind === 'dm' &&
+          activePeer &&
+          (partnerLiveLocation || liveShareSession?.peerId === activePeer.id) && (
+            <div className="shrink-0 px-3 sm:px-4 py-2 bg-emerald-50/90 dark:bg-emerald-950/40 border-b border-emerald-200/80 dark:border-emerald-800/70 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setLiveMapModalOpen(true)}
+                className="flex-1 min-w-0 flex items-center gap-2 text-left"
+              >
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                <MapPin className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                <span className="text-xs font-semibold text-emerald-900 dark:text-emerald-200 truncate">
+                  {partnerLiveLocation
+                    ? `${activePeer.name} ${t.liveMapPartnerSharingBanner}`
+                    : t.liveMapYouSharingBanner}
+                </span>
+                {partnerLiveLocation && myLiveLocation && (
+                  <span className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 shrink-0 tabular-nums">
+                    {formatDistanceLabel(
+                      computeDistanceMeters(
+                        myLiveLocation.lat,
+                        myLiveLocation.lng,
+                        partnerLiveLocation.lat,
+                        partnerLiveLocation.lng,
+                      ),
+                    )}
+                  </span>
+                )}
+              </button>
+              {liveShareSession?.peerId === activePeer.id && (
+                <button
+                  type="button"
+                  onClick={() => void onStopLiveShare()}
+                  className="min-h-[32px] px-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold shrink-0 transition-colors"
+                >
+                  {t.liveMapStopBtn}
+                </button>
               )}
             </div>
           )}
@@ -5513,6 +5645,31 @@ export function ChatView({
           </form>
         )}
       </div>
+
+      {activeConversation.kind === 'dm' && activePeer && (
+        <LiveChatLocationModal
+          isOpen={liveMapModalOpen}
+          peer={activePeer}
+          currentUser={currentUser}
+          partnerLocation={partnerLiveLocation}
+          myLocation={myLiveLocation}
+          isSharingWithPeer={liveShareSession?.peerId === activePeer.id}
+          isStartingShare={liveShareStartingPeerId === activePeer.id}
+          geoError={liveShareGeoError}
+          language={language}
+          t={t}
+          onClose={() => setLiveMapModalOpen(false)}
+          onStartSharing={(dur) => {
+            void onStartLiveShare(activePeer.id, activePeer.name, dur);
+          }}
+          onStopSharing={() => {
+            void onStopLiveShare();
+          }}
+          onRefreshGps={() => {
+            void onRefreshLiveShare();
+          }}
+        />
+      )}
     </section>
   );
 }

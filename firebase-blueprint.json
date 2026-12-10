@@ -564,6 +564,49 @@
       },
       "required": ["senderId", "recipientId", "text", "createdAt"]
     },
+    "ChatLiveLocationDoc": {
+      "title": "ChatLiveLocationDoc",
+      "description": "Opt-in real-time GPS coordinates shared by a confirmed friend inside a 1-on-1 chat thread.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "peerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lng": {
+          "type": "number"
+        },
+        "accuracyMeters": {
+          "type": "number"
+        },
+        "heading": {
+          "type": "number"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "peerId", "lat", "lng", "accuracyMeters", "active", "expiresAt", "updatedAt"]
+    },
     "NotificationDoc": {
       "title": "NotificationDoc",
       "description": "User notification record for likes, comments, and follows.",
@@ -1942,6 +1985,10 @@
     "/chats/{threadId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessageDoc" },
       "description": "Messages belonging to a direct message thread."
+    },
+    "/chats/{threadId}/liveLocations/{userId}": {
+      "schema": { "$ref": "#/entities/ChatLiveLocationDoc" },
+      "description": "Opt-in real-time GPS coordinates shared between the two confirmed friends in a chat thread."
     },
     "/notifications/{notifId}": {
       "schema": { "$ref": "#/entities/NotificationDoc" },

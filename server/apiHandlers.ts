@@ -1751,6 +1751,20 @@ export async function handlePaystackSubaccount(
 
   const { secretKey, error: keyError } = resolvePaystackSecretKey();
 
+  if (action === 'status') {
+    const keyMode = secretKey.startsWith('sk_live_')
+      ? 'live'
+      : secretKey.startsWith('sk_test_')
+        ? 'test'
+        : 'unconfigured';
+    sendJson(res, 200, {
+      secretKeyConfigured: Boolean(secretKey),
+      secretKeyError: keyError || null,
+      keyMode,
+    });
+    return;
+  }
+
   if (action === 'banks') {
     if (
       cachedNigerianBanks &&
@@ -1767,7 +1781,7 @@ export async function handlePaystackSubaccount(
 
     try {
       const banksRes = await fetch(
-        'https://api.paystack.co/bank?country=nigeria&perPage=100',
+        'https://api.paystack.co/bank?country=nigeria&perPage=200',
         {
           method: 'GET',
           headers: {
@@ -1791,6 +1805,12 @@ export async function handlePaystackSubaccount(
           if (!name || !code || seenCodes.has(code)) continue;
           seenCodes.add(code);
           banks.push({ name, code });
+        }
+        for (const fb of NIGERIAN_BANKS_FALLBACK) {
+          if (!seenCodes.has(fb.code)) {
+            seenCodes.add(fb.code);
+            banks.push(fb);
+          }
         }
         if (banks.length > 0) {
           banks.sort((a, b) => a.name.localeCompare(b.name));
@@ -1901,33 +1921,53 @@ export async function handlePaystackSubaccount(
 
     try {
       const canUpdateExisting = /^ACCT_[a-zA-Z0-9]+$/.test(existingSubaccountCode);
-      const endpoint = canUpdateExisting
-        ? `https://api.paystack.co/subaccount/${encodeURIComponent(existingSubaccountCode)}`
-        : 'https://api.paystack.co/subaccount';
-      const subRes = await fetch(endpoint, {
-        method: canUpdateExisting ? 'PUT' : 'POST',
-        headers: {
-          Authorization: `Bearer ${secretKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          business_name: businessName,
-          settlement_bank: bankCode,
-          account_number: accountNumber,
-          percentage_charge: 10,
-        }),
-        signal: AbortSignal.timeout(12000),
-      });
-      const subPayload = (await subRes.json().catch(() => ({}))) as {
-        status?: boolean;
-        message?: string;
-        data?: {
-          subaccount_code?: string;
-          account_name?: string;
-          settlement_bank?: string;
-          percentage_charge?: number;
+      const sendSubaccountRequest = async (
+        endpoint: string,
+        methodName: 'POST' | 'PUT',
+      ) => {
+        const res = await fetch(endpoint, {
+          method: methodName,
+          headers: {
+            Authorization: `Bearer ${secretKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            business_name: businessName,
+            settlement_bank: bankCode,
+            account_number: accountNumber,
+            percentage_charge: 10,
+          }),
+          signal: AbortSignal.timeout(12000),
+        });
+        const payload = (await res.json().catch(() => ({}))) as {
+          status?: boolean;
+          message?: string;
+          data?: {
+            subaccount_code?: string;
+            account_name?: string;
+            settlement_bank?: string;
+            percentage_charge?: number;
+          };
         };
+        return { res, payload };
       };
+
+      let { res: subRes, payload: subPayload } = canUpdateExisting
+        ? await sendSubaccountRequest(
+            `https://api.paystack.co/subaccount/${encodeURIComponent(existingSubaccountCode)}`,
+            'PUT',
+          )
+        : await sendSubaccountRequest('https://api.paystack.co/subaccount', 'POST');
+
+      if (
+        canUpdateExisting &&
+        (!subRes.ok || !subPayload.status || !subPayload.data?.subaccount_code)
+      ) {
+        ({ res: subRes, payload: subPayload } = await sendSubaccountRequest(
+          'https://api.paystack.co/subaccount',
+          'POST',
+        ));
+      }
 
       if (!subRes.ok || !subPayload.status || !subPayload.data?.subaccount_code) {
         sendJson(res, 400, {
@@ -4656,15 +4696,76 @@ const BILLS_CATALOG: BillProviderCatalogItem[] = [
     ],
   },
   {
+    providerId: 'portharcourt-electric',
+    providerName: 'Port Harcourt Electric (PHED)',
+    category: 'electricity',
+    feeNgn: 100,
+    packages: [
+      { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
+      { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
+    ],
+  },
+  {
+    providerId: 'ibadan-electric',
+    providerName: 'Ibadan Electric (IBEDC)',
+    category: 'electricity',
+    feeNgn: 100,
+    packages: [
+      { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
+      { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
+    ],
+  },
+  {
+    providerId: 'enugu-electric',
+    providerName: 'Enugu Electric (EEDC)',
+    category: 'electricity',
+    feeNgn: 100,
+    packages: [
+      { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
+      { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
+    ],
+  },
+  {
+    providerId: 'benin-electric',
+    providerName: 'Benin Electric (BEDC)',
+    category: 'electricity',
+    feeNgn: 100,
+    packages: [
+      { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
+      { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
+    ],
+  },
+  {
+    providerId: 'yola-electric',
+    providerName: 'Yola Electric (YEDC)',
+    category: 'electricity',
+    feeNgn: 100,
+    packages: [
+      { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
+      { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
+    ],
+  },
+  {
+    providerId: 'aba-electric',
+    providerName: 'Aba Electric (APLE)',
+    category: 'electricity',
+    feeNgn: 100,
+    packages: [
+      { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
+      { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
+    ],
+  },
+  {
     providerId: 'dstv',
     providerName: 'DStv',
     category: 'tv',
     feeNgn: 100,
     packages: [
-      { code: 'dstv-padi', name: 'DStv Padi (Monthly)', amountNgn: 3600 },
-      { code: 'dstv-yanga', name: 'DStv Yanga (Monthly)', amountNgn: 5100 },
-      { code: 'dstv-confam', name: 'DStv Confam (Monthly)', amountNgn: 9300 },
-      { code: 'dstv-compact', name: 'DStv Compact (Monthly)', amountNgn: 15700 },
+      { code: 'dstv-padi', name: 'DStv Padi', amountNgn: 4400 },
+      { code: 'dstv-yanga', name: 'DStv Yanga', amountNgn: 6000 },
+      { code: 'dstv-confam', name: 'DStv Confam', amountNgn: 11000 },
+      { code: 'dstv79', name: 'DStv Compact', amountNgn: 19000 },
+      { code: 'dstv3', name: 'DStv Premium', amountNgn: 44500 },
     ],
   },
   {
@@ -4673,11 +4774,9 @@ const BILLS_CATALOG: BillProviderCatalogItem[] = [
     category: 'tv',
     feeNgn: 100,
     packages: [
-      { code: 'gotv-smallie', name: 'GOtv Smallie (Monthly)', amountNgn: 1575 },
-      { code: 'gotv-jinja', name: 'GOtv Jinja (Monthly)', amountNgn: 3300 },
-      { code: 'gotv-jolli', name: 'GOtv Jolli (Monthly)', amountNgn: 4850 },
-      { code: 'gotv-max', name: 'GOtv Max (Monthly)', amountNgn: 7200 },
-      { code: 'gotv-supa', name: 'GOtv Supa (Monthly)', amountNgn: 9600 },
+      { code: 'gotv-easy', name: 'GOtv Easy', amountNgn: 4000 },
+      { code: 'gotv-starter', name: 'GOtv Starter', amountNgn: 6000 },
+      { code: 'gotv-select', name: 'GOtv Select', amountNgn: 11000 },
     ],
   },
   {
@@ -4686,10 +4785,10 @@ const BILLS_CATALOG: BillProviderCatalogItem[] = [
     category: 'tv',
     feeNgn: 100,
     packages: [
-      { code: 'nova', name: 'StarTimes Nova (Monthly)', amountNgn: 1700 },
-      { code: 'basic', name: 'StarTimes Basic (Monthly)', amountNgn: 3300 },
-      { code: 'smart', name: 'StarTimes Smart (Monthly)', amountNgn: 4200 },
-      { code: 'classic', name: 'StarTimes Classic (Monthly)', amountNgn: 5500 },
+      { code: 'nova', name: 'StarTimes Nova (Dish - 1 Month)', amountNgn: 2100 },
+      { code: 'basic', name: 'StarTimes Basic (Antenna - 1 Month)', amountNgn: 4000 },
+      { code: 'smart', name: 'StarTimes Basic (Dish - 1 Month)', amountNgn: 5100 },
+      { code: 'classic', name: 'StarTimes Classic (Antenna - 1 Month)', amountNgn: 6000 },
     ],
   },
   {
@@ -4698,7 +4797,7 @@ const BILLS_CATALOG: BillProviderCatalogItem[] = [
     category: 'exam',
     feeNgn: 200,
     packages: [
-      { code: 'waecdirect', name: 'WAEC Result Checker PIN', amountNgn: 3500 },
+      { code: 'waecdirect', name: 'WAEC Result Checker PIN (WASSCE/GCE)', amountNgn: 5350 },
     ],
   },
   {
@@ -4707,7 +4806,8 @@ const BILLS_CATALOG: BillProviderCatalogItem[] = [
     category: 'exam',
     feeNgn: 200,
     packages: [
-      { code: 'utme-mock', name: 'JAMB UTME PIN (Without Mock)', amountNgn: 4700 },
+      { code: 'utme-no-mock', name: 'JAMB UTME PIN (without mock)', amountNgn: 7200 },
+      { code: 'utme-mock', name: 'JAMB UTME PIN (with mock)', amountNgn: 8700 },
       { code: 'de', name: 'JAMB Direct Entry PIN', amountNgn: 4700 },
     ],
   },
@@ -4722,7 +4822,365 @@ const BILLS_CATALOG: BillProviderCatalogItem[] = [
   },
 ];
 
-function resolveVtpassKeys(): { apiKey: string; secretKey: string } {
+interface BilalBillsMeta {
+  discos: Record<string, { id: string; name: string }>;
+  cables: Record<
+    string,
+    {
+      id: string;
+      name: string;
+      plans: Array<{ id: string; name: string; amountNgn: number }>;
+    }
+  >;
+  exams: Record<string, { id: string; name: string; amountNgn: number }>;
+}
+
+const DEFAULT_BILAL_DISCO_IDS: Record<string, string> = {
+  'ikeja-electric': '1',
+  'eko-electric': '2',
+  'kano-electric': '3',
+  'portharcourt-electric': '4',
+  'jos-electric': '5',
+  'ibadan-electric': '6',
+  'kaduna-electric': '7',
+  'abuja-electric': '8',
+  'benin-electric': '9',
+  'enugu-electric': '10',
+  'yola-electric': '11',
+  'aba-electric': '12',
+};
+
+const DEFAULT_BILAL_CABLE_IDS: Record<string, string> = {
+  gotv: '1',
+  dstv: '2',
+  startimes: '3',
+};
+
+const DEFAULT_BILAL_EXAM_IDS: Record<string, string> = {
+  waec: '1',
+  neco: '2',
+};
+
+let cachedLiveBillsCatalog: {
+  providers: BillProviderCatalogItem[];
+  source: 'live' | 'fallback';
+  bilalMeta: BilalBillsMeta;
+  fetchedAt: number;
+} | null = null;
+
+let vtpassRejectedCredentialsCache: {
+  keyFingerprint: string;
+  rejectedAt: number;
+} | null = null;
+
+function mapDiscoNameToProviderId(rawName: string): string {
+  const lower = rawName.toLowerCase();
+  if (lower.includes('kano') || lower.includes('kedco')) return 'kano-electric';
+  if (lower.includes('kaduna') || lower.includes('kaedco')) return 'kaduna-electric';
+  if (lower.includes('abuja') || lower.includes('aedc')) return 'abuja-electric';
+  if (lower.includes('ikeja') || lower.includes('ikedc')) return 'ikeja-electric';
+  if (lower.includes('eko') || lower.includes('ekedc')) return 'eko-electric';
+  if (lower.includes('jos') || lower.includes('jedc')) return 'jos-electric';
+  if (lower.includes('port') || lower.includes('phed')) return 'portharcourt-electric';
+  if (lower.includes('ibadan') || lower.includes('ibedc')) return 'ibadan-electric';
+  if (lower.includes('enugu') || lower.includes('eedc')) return 'enugu-electric';
+  if (lower.includes('benin') || lower.includes('bedc')) return 'benin-electric';
+  if (lower.includes('yola') || lower.includes('yedc')) return 'yola-electric';
+  if (lower.includes('aba') || lower.includes('aple')) return 'aba-electric';
+  return '';
+}
+
+function mapCableNameToProviderId(rawName: string): string {
+  const lower = rawName.toLowerCase();
+  if (lower.includes('dstv')) return 'dstv';
+  if (lower.includes('gotv')) return 'gotv';
+  if (lower.includes('startime') || lower.includes('star time')) return 'startimes';
+  return '';
+}
+
+function mapExamNameToProviderId(rawName: string): string {
+  const lower = rawName.toLowerCase();
+  if (lower.includes('waec')) return 'waec';
+  if (lower.includes('neco')) return 'neco';
+  if (lower.includes('jamb')) return 'jamb';
+  return '';
+}
+
+async function fetchBilalBillsMeta(bilalKey: string): Promise<BilalBillsMeta> {
+  const meta: BilalBillsMeta = { discos: {}, cables: {}, exams: {} };
+  if (!bilalKey) return meta;
+
+  const headers = {
+    Authorization: `Token ${bilalKey}`,
+    Accept: 'application/json',
+    'User-Agent': 'WorldConnection/1.0',
+  };
+
+  const [discosJson, cableJson, examsJson] = await Promise.all([
+    fetch('https://bilalsadasub.com/api/v1/plans/discos', {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(7000),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null),
+    fetch('https://bilalsadasub.com/api/v1/plans/cable', {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(7000),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null),
+    fetch('https://bilalsadasub.com/api/v1/plans/exams', {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(7000),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null),
+  ]);
+
+  const extractList = (payload: unknown): Array<Record<string, unknown>> => {
+    if (Array.isArray(payload)) return payload as Array<Record<string, unknown>>;
+    if (payload && typeof payload === 'object') {
+      const obj = payload as Record<string, unknown>;
+      if (Array.isArray(obj.data)) return obj.data as Array<Record<string, unknown>>;
+      if (Array.isArray(obj.results)) return obj.results as Array<Record<string, unknown>>;
+      if (Array.isArray(obj.plans)) return obj.plans as Array<Record<string, unknown>>;
+      if (Array.isArray(obj.discos)) return obj.discos as Array<Record<string, unknown>>;
+    }
+    return [];
+  };
+
+  for (const row of extractList(discosJson)) {
+    const rawId = String(row.id ?? row.disco_id ?? row.plan_id ?? row.disco ?? '').trim();
+    const rawName = String(row.name ?? row.disco_name ?? row.title ?? row.disco ?? '').trim();
+    const providerId = mapDiscoNameToProviderId(rawName || rawId);
+    if (providerId && rawId) {
+      meta.discos[providerId] = { id: rawId, name: rawName || providerId };
+    }
+  }
+
+  for (const row of extractList(cableJson)) {
+    const cableNameRaw = String(row.cable_name ?? row.cable ?? row.provider ?? row.name ?? '').trim();
+    const providerId = mapCableNameToProviderId(cableNameRaw);
+    const cableId = String(row.cable_id ?? row.cable ?? row.provider_id ?? '').trim();
+    const planId = String(row.plan_id ?? row.id ?? row.cable_plan ?? '').trim();
+    const planName = String(row.plan_name ?? row.package ?? row.name ?? '').trim();
+    const amountNgn = Math.ceil(Number(row.amount ?? row.price ?? row.plan_amount ?? 0));
+    if (!providerId) continue;
+
+    if (!meta.cables[providerId]) {
+      meta.cables[providerId] = {
+        id: /^\d+$/.test(cableId) ? cableId : DEFAULT_BILAL_CABLE_IDS[providerId] || '1',
+        name: providerId.toUpperCase(),
+        plans: [],
+      };
+    } else if (/^\d+$/.test(cableId) && meta.cables[providerId].id !== cableId) {
+      meta.cables[providerId].id = cableId;
+    }
+
+    if (planId && planName && Number.isFinite(amountNgn) && amountNgn >= 100) {
+      meta.cables[providerId].plans.push({ id: planId, name: planName, amountNgn });
+    }
+  }
+
+  for (const row of extractList(examsJson)) {
+    const rawId = String(row.id ?? row.exam_id ?? row.plan_id ?? '').trim();
+    const rawName = String(row.name ?? row.exam_name ?? row.exam ?? row.title ?? '').trim();
+    const amountNgn = Math.ceil(Number(row.amount ?? row.price ?? 0));
+    const providerId = mapExamNameToProviderId(rawName || rawId);
+    if (providerId && rawId) {
+      meta.exams[providerId] = {
+        id: rawId,
+        name: rawName || providerId.toUpperCase(),
+        amountNgn: Number.isFinite(amountNgn) && amountNgn >= 100 ? amountNgn : 0,
+      };
+    }
+  }
+
+  return meta;
+}
+
+async function fetchVtpassServiceVariations(
+  serviceId: string,
+): Promise<Array<{ code: string; name: string; amountNgn: number }>> {
+  try {
+    const res = await fetch(
+      `https://vtpass.com/api/service-variations?serviceID=${encodeURIComponent(serviceId)}`,
+      {
+        method: 'GET',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(7000),
+      },
+    );
+    if (!res.ok) return [];
+    const payload = (await res.json().catch(() => ({}))) as {
+      content?: {
+        variations?: Array<{
+          variation_code?: unknown;
+          name?: unknown;
+          variation_amount?: unknown;
+        }>;
+        varations?: Array<{
+          variation_code?: unknown;
+          name?: unknown;
+          variation_amount?: unknown;
+        }>;
+      };
+    };
+    const rawList = Array.isArray(payload.content?.variations)
+      ? payload.content!.variations!
+      : Array.isArray(payload.content?.varations)
+        ? payload.content!.varations!
+        : [];
+    const seen = new Set<string>();
+    const out: Array<{ code: string; name: string; amountNgn: number }> = [];
+    for (const item of rawList) {
+      const code =
+        typeof item.variation_code === 'string' ? item.variation_code.trim() : '';
+      const name = typeof item.name === 'string' ? item.name.trim() : '';
+      const amountNgn = Math.round(Number(item.variation_amount ?? 0));
+      if (!code || !name || !Number.isFinite(amountNgn) || amountNgn < 100) {
+        continue;
+      }
+      if (seen.has(code)) continue;
+      seen.add(code);
+      out.push({ code, name, amountNgn });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+async function getLiveBillsCatalog(bilalKey = ''): Promise<{
+  providers: BillProviderCatalogItem[];
+  source: 'live' | 'fallback';
+  bilalMeta: BilalBillsMeta;
+}> {
+  if (
+    cachedLiveBillsCatalog &&
+    Date.now() - cachedLiveBillsCatalog.fetchedAt < 15 * 60 * 1000
+  ) {
+    return {
+      providers: cachedLiveBillsCatalog.providers,
+      source: cachedLiveBillsCatalog.source,
+      bilalMeta: cachedLiveBillsCatalog.bilalMeta,
+    };
+  }
+
+  try {
+    const [elecServicesRes, dstvVars, gotvVars, startimesVars, waecVars, jambVars, bilalMeta] =
+      await Promise.all([
+        fetch('https://vtpass.com/api/services?identifier=electricity-bill', {
+          method: 'GET',
+          signal: AbortSignal.timeout(7000),
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null) as Promise<{
+          content?: Array<{ serviceID?: unknown; name?: unknown }>;
+        } | null>,
+        fetchVtpassServiceVariations('dstv'),
+        fetchVtpassServiceVariations('gotv'),
+        fetchVtpassServiceVariations('startimes'),
+        fetchVtpassServiceVariations('waec'),
+        fetchVtpassServiceVariations('jamb'),
+        fetchBilalBillsMeta(bilalKey),
+      ]);
+
+    const merged: BillProviderCatalogItem[] = BILLS_CATALOG.map((item) => ({
+      ...item,
+      packages: item.packages.map((p) => ({ ...p })),
+    }));
+
+    const existingElecIds = new Set(
+      merged.filter((m) => m.category === 'electricity').map((m) => m.providerId),
+    );
+    if (Array.isArray(elecServicesRes?.content)) {
+      for (const svc of elecServicesRes.content) {
+        const sid = typeof svc.serviceID === 'string' ? svc.serviceID.trim() : '';
+        const name = typeof svc.name === 'string' ? svc.name.trim() : '';
+        if (!sid || !name) continue;
+        if (!existingElecIds.has(sid)) {
+          existingElecIds.add(sid);
+          merged.push({
+            providerId: sid,
+            providerName: sanitizeGatewayBranding(name),
+            category: 'electricity',
+            feeNgn: 100,
+            packages: [
+              { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
+              { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
+            ],
+          });
+        }
+      }
+    }
+
+    const liveMap: Record<string, Array<{ code: string; name: string; amountNgn: number }>> = {
+      dstv: dstvVars,
+      gotv: gotvVars,
+      startimes: startimesVars,
+      waec: waecVars,
+      jamb: jambVars,
+    };
+
+    let liveHits = 0;
+    for (const item of merged) {
+      const livePkgs = liveMap[item.providerId];
+      const bilalCable = bilalMeta.cables[item.providerId];
+      if (Array.isArray(livePkgs) && livePkgs.length > 0) {
+        item.packages = livePkgs;
+        liveHits += 1;
+      } else if (bilalCable && bilalCable.plans.length > 0) {
+        item.packages = bilalCable.plans.map((p) => ({
+          code: `bs_${p.id}`,
+          name: p.name,
+          amountNgn: p.amountNgn,
+        }));
+        liveHits += 1;
+      }
+      if (item.category === 'exam' && bilalMeta.exams[item.providerId]?.amountNgn >= 100) {
+        if (!livePkgs || livePkgs.length === 0) {
+          item.packages = [
+            {
+              code: item.packages[0]?.code || `${item.providerId}-pin`,
+              name: bilalMeta.exams[item.providerId].name,
+              amountNgn: bilalMeta.exams[item.providerId].amountNgn,
+            },
+          ];
+          liveHits += 1;
+        }
+      }
+    }
+
+    const bilalDiscoCount = Object.keys(bilalMeta.discos).length;
+    if (bilalDiscoCount > 0) liveHits += 1;
+
+    const source: 'live' | 'fallback' = liveHits > 0 ? 'live' : 'fallback';
+    cachedLiveBillsCatalog = {
+      providers: merged,
+      source,
+      bilalMeta,
+      fetchedAt: Date.now(),
+    };
+    return { providers: merged, source, bilalMeta };
+  } catch {
+    return {
+      providers: BILLS_CATALOG,
+      source: 'fallback',
+      bilalMeta: { discos: {}, cables: {}, exams: {} },
+    };
+  }
+}
+
+function resolveVtpassKeys(): {
+  apiKey: string;
+  secretKey: string;
+  keyFingerprint: string;
+  secretLooksLikePublicKey: boolean;
+} {
   const clean = (raw: string | undefined, prefix: string) => {
     let val = String(raw || '')
       .trim()
@@ -4737,9 +5195,47 @@ function resolveVtpassKeys(): { apiKey: string; secretKey: string } {
     }
     return val;
   };
+  let apiKey = clean(process.env.VTPASS_API_KEY, 'VTPASS_API_KEY=');
+  let secretKey = clean(process.env.VTPASS_SECRET_KEY, 'VTPASS_SECRET_KEY=');
+  // Auto-correct if apiKey and secretKey were accidentally swapped in Secrets
+  if (
+    apiKey.toUpperCase().startsWith('SK_') &&
+    secretKey &&
+    !secretKey.toUpperCase().startsWith('SK_')
+  ) {
+    const tmp = apiKey;
+    apiKey = secretKey;
+    secretKey = tmp;
+  }
+  const keyFingerprint =
+    apiKey && secretKey
+      ? crypto.createHash('sha256').update(`${apiKey}:${secretKey}`).digest('hex').slice(0, 16)
+      : '';
   return {
-    apiKey: clean(process.env.VTPASS_API_KEY, 'VTPASS_API_KEY='),
-    secretKey: clean(process.env.VTPASS_SECRET_KEY, 'VTPASS_SECRET_KEY='),
+    apiKey,
+    secretKey,
+    keyFingerprint,
+    secretLooksLikePublicKey: secretKey.toUpperCase().startsWith('PK_'),
+  };
+}
+
+function buildVtpassPostHeaders(vtpass: {
+  apiKey: string;
+  secretKey: string;
+}): Record<string, string> {
+  if (vtpass.apiKey.includes('@')) {
+    const basic = Buffer.from(`${vtpass.apiKey}:${vtpass.secretKey}`, 'utf8').toString(
+      'base64',
+    );
+    return {
+      Authorization: `Basic ${basic}`,
+      'Content-Type': 'application/json',
+    };
+  }
+  return {
+    'api-key': vtpass.apiKey,
+    'secret-key': vtpass.secretKey,
+    'Content-Type': 'application/json',
   };
 }
 
@@ -4831,6 +5327,450 @@ async function verifyServicePaymentInFirestore(params: {
   }
 }
 
+async function fetchBilalValidationJson(
+  url: string,
+  bilalKey: string,
+): Promise<{
+  res: Response;
+  payload: Record<string, unknown>;
+} | null> {
+  const authFormats = [`Token ${bilalKey}`, `Bearer ${bilalKey}`, bilalKey];
+  let lastResult: { res: Response; payload: Record<string, unknown> } | null = null;
+
+  for (const authHeader of authFormats) {
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: {
+        Authorization: authHeader,
+        Accept: 'application/json',
+        'User-Agent': 'WorldConnection/1.0',
+      },
+      signal: AbortSignal.timeout(12000),
+    }).catch(() => null);
+    if (!res) continue;
+
+    const rawText = await res.text().catch(() => '');
+    let payload: Record<string, unknown> = {};
+    if (rawText.trim()) {
+      try {
+        const parsed = JSON.parse(rawText);
+        if (parsed && typeof parsed === 'object') {
+          payload = parsed as Record<string, unknown>;
+        }
+      } catch {
+        payload = {};
+      }
+    }
+    lastResult = { res, payload };
+
+    if (res.status !== 401 && res.status !== 403) {
+      return lastResult;
+    }
+
+    const msg = String(
+      payload.message ?? payload.msg ?? payload.error ?? payload.detail ?? '',
+    ).trim();
+    if (!/token not found|unauthorized|invalid token/i.test(msg)) {
+      return lastResult;
+    }
+  }
+  return lastResult;
+}
+
+async function verifyBillWithBilalsadasub(params: {
+  bilalKey: string;
+  provider: BillProviderCatalogItem;
+  packageCode: string;
+  accountRef: string;
+  bilalMeta: BilalBillsMeta;
+}): Promise<
+  | {
+      ok: true;
+      customerName: string;
+      address: string;
+      currentBouquet: string;
+      accountStatus: string;
+      meterType: string;
+      minAmount?: number;
+    }
+  | {
+      ok: false;
+      status: number;
+      error: string;
+      isAuthError?: boolean;
+    }
+> {
+  const pickErrMsg = (payload: Record<string, unknown>, fallback: string) => {
+    const raw = String(
+      payload.message ?? payload.msg ?? payload.error ?? payload.detail ?? '',
+    ).trim();
+    return raw ? sanitizeGatewayBranding(raw) : fallback;
+  };
+
+  if (params.provider.category === 'tv') {
+    const cableId =
+      params.bilalMeta.cables[params.provider.providerId]?.id ||
+      DEFAULT_BILAL_CABLE_IDS[params.provider.providerId] ||
+      '1';
+    const urls = [
+      `https://bilalsadasub.com/api/cable/cable-validation?cable=${encodeURIComponent(
+        cableId,
+      )}&iuc=${encodeURIComponent(params.accountRef)}&smartcard_number=${encodeURIComponent(
+        params.accountRef,
+      )}`,
+    ];
+
+    let lastMsg = 'Could not verify smartcard / IUC number.';
+    for (const url of urls) {
+      const result = await fetchBilalValidationJson(url, params.bilalKey);
+      if (!result) continue;
+      const { res, payload } = result;
+      if (res.status === 404 || res.status === 405) continue;
+
+      const dataObj =
+        payload.data && typeof payload.data === 'object'
+          ? (payload.data as Record<string, unknown>)
+          : {};
+
+      const rawName = String(
+        payload.name ??
+          payload.customer_name ??
+          payload.Customer_Name ??
+          dataObj.name ??
+          dataObj.customer_name ??
+          dataObj.Customer_Name ??
+          '',
+      ).trim();
+
+      if (
+        res.ok &&
+        payload.status !== 'fail' &&
+        rawName &&
+        !/invalid|not found|failed/i.test(rawName)
+      ) {
+        return {
+          ok: true,
+          customerName: rawName,
+          address: '',
+          currentBouquet: String(
+            payload.current_bouquet ?? dataObj.current_bouquet ?? '',
+          ).trim(),
+          accountStatus: String(
+            payload.account_status ?? dataObj.status ?? '',
+          ).trim(),
+          meterType: '',
+        };
+      }
+
+      const upstreamMsg = pickErrMsg(payload, '');
+      if (upstreamMsg) lastMsg = upstreamMsg;
+
+      if (res.status === 401 || res.status === 403) {
+        console.error('[BillsVerify][BilalCable]', {
+          status: res.status,
+          providerId: params.provider.providerId,
+          message: upstreamMsg,
+        });
+        return {
+          ok: false,
+          status: 400,
+          isAuthError: /token|unauthorized|forbidden/i.test(upstreamMsg),
+          error:
+            upstreamMsg ||
+            'Could not verify this smartcard / IUC number right now.',
+        };
+      }
+
+      if (res.ok && payload.status === 'fail') {
+        return { ok: false, status: 400, error: lastMsg };
+      }
+    }
+    return { ok: false, status: 400, error: lastMsg };
+  }
+
+  if (params.provider.category === 'electricity') {
+    const discoId =
+      params.bilalMeta.discos[params.provider.providerId]?.id ||
+      DEFAULT_BILAL_DISCO_IDS[params.provider.providerId] ||
+      '1';
+    const meterType = params.packageCode === 'postpaid' ? 'postpaid' : 'prepaid';
+    const urls = [
+      `https://bilalsadasub.com/api/bill/bill-validation?disco=${encodeURIComponent(
+        discoId,
+      )}&meter_type=${encodeURIComponent(meterType)}&meter=${encodeURIComponent(
+        params.accountRef,
+      )}&meter_number=${encodeURIComponent(params.accountRef)}`,
+      `https://bilalsadasub.com/api/verify-meter?disco=${encodeURIComponent(
+        discoId,
+      )}&meter_type=${encodeURIComponent(meterType)}&meter=${encodeURIComponent(
+        params.accountRef,
+      )}&meter_number=${encodeURIComponent(params.accountRef)}`,
+    ];
+
+    let lastMsg =
+      'Could not verify this meter number. Check the digits and selected DisCo.';
+    for (const url of urls) {
+      const result = await fetchBilalValidationJson(url, params.bilalKey);
+      if (!result) continue;
+      const { res, payload } = result;
+      if (res.status === 404 || res.status === 405) continue;
+
+      const dataObj =
+        payload.data && typeof payload.data === 'object'
+          ? (payload.data as Record<string, unknown>)
+          : {};
+
+      const rawName = String(
+        payload.name ??
+          payload.customer_name ??
+          payload.Customer_Name ??
+          dataObj.name ??
+          dataObj.customer_name ??
+          dataObj.Customer_Name ??
+          '',
+      ).trim();
+
+      if (
+        res.ok &&
+        payload.status !== 'fail' &&
+        rawName &&
+        !/invalid|not found|failed/i.test(rawName)
+      ) {
+        const minAmount = Math.round(
+          Number(payload.min_amount ?? dataObj.min_amount ?? 0),
+        );
+        return {
+          ok: true,
+          customerName: rawName,
+          address: String(
+            payload.address ??
+              payload.Address ??
+              dataObj.address ??
+              dataObj.Address ??
+              '',
+          ).trim(),
+          currentBouquet: '',
+          accountStatus: '',
+          meterType: String(
+            payload.meter_type ?? dataObj.meter_type ?? meterType.toUpperCase(),
+          ).trim(),
+          minAmount: Number.isFinite(minAmount) && minAmount > 0 ? minAmount : undefined,
+        };
+      }
+
+      const upstreamMsg = pickErrMsg(payload, '');
+      if (upstreamMsg) lastMsg = upstreamMsg;
+
+      if (res.status === 401 || res.status === 403) {
+        console.error('[BillsVerify][BilalMeter]', {
+          status: res.status,
+          providerId: params.provider.providerId,
+          message: upstreamMsg,
+        });
+        return {
+          ok: false,
+          status: 400,
+          isAuthError: /token|unauthorized|forbidden/i.test(upstreamMsg),
+          error:
+            upstreamMsg ||
+            'Could not verify this meter number. Check the digits and selected DisCo.',
+        };
+      }
+
+      if (res.ok && payload.status === 'fail') {
+        return { ok: false, status: 400, error: lastMsg };
+      }
+    }
+    return { ok: false, status: 400, error: lastMsg };
+  }
+
+  return {
+    ok: false,
+    status: 400,
+    error: 'Automatic verification is not supported for this exam provider.',
+  };
+}
+
+function resolveBilalCablePlanId(params: {
+  providerId: string;
+  pkg: { code: string; name: string; amountNgn: number };
+  bilalMeta: BilalBillsMeta;
+}): string {
+  if (params.pkg.code.startsWith('bs_')) {
+    return params.pkg.code.slice(3);
+  }
+  const plans = params.bilalMeta.cables[params.providerId]?.plans || [];
+  if (!plans.length) return '';
+  const pkgLower = params.pkg.name.toLowerCase();
+  const byName = plans.find((p) => {
+    const pLower = p.name.toLowerCase();
+    return (
+      pLower === pkgLower ||
+      pkgLower.includes(pLower) ||
+      pLower.includes(pkgLower.replace(/\s*-\s*n[\d,]+/gi, '').trim())
+    );
+  });
+  if (byName) return byName.id;
+  const byExactAmount = plans.find((p) => p.amountNgn === params.pkg.amountNgn);
+  if (byExactAmount) return byExactAmount.id;
+  return '';
+}
+
+async function payBillWithBilalsadasub(params: {
+  bilalKey: string;
+  provider: BillProviderCatalogItem;
+  pkg: { code: string; name: string; amountNgn: number };
+  accountRef: string;
+  amountNgn: number;
+  phone: string;
+  paymentRef: string;
+  bilalMeta: BilalBillsMeta;
+}): Promise<
+  | {
+      ok: true;
+      tokenOrPin: string;
+      message: string;
+      status: 'delivered' | 'pending';
+    }
+  | {
+      ok: false;
+      status: number;
+      error: string;
+    }
+> {
+  const headers = {
+    Authorization: `Token ${params.bilalKey}`,
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+    'User-Agent': 'WorldConnection/1.0',
+  };
+  const requestId = `BILL_${params.paymentRef.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24)}_${Date.now().toString(36)}`;
+
+  let endpoint = '';
+  let body: Record<string, unknown> = {};
+
+  if (params.provider.category === 'electricity') {
+    const discoId =
+      params.bilalMeta.discos[params.provider.providerId]?.id ||
+      DEFAULT_BILAL_DISCO_IDS[params.provider.providerId] ||
+      '1';
+    const numericDisco = /^\d+$/.test(discoId) ? Number(discoId) : discoId;
+    endpoint = 'https://bilalsadasub.com/api/bill';
+    body = {
+      disco: numericDisco,
+      meter_type: params.pkg.code === 'postpaid' ? 'postpaid' : 'prepaid',
+      meter: params.accountRef,
+      meter_number: params.accountRef,
+      amount: params.amountNgn,
+      phone: NIGERIAN_PHONE_RE.test(params.phone) ? params.phone : '08000000000',
+      bypass: true,
+      'request-id': requestId,
+    };
+  } else if (params.provider.category === 'tv') {
+    const cableIdRaw =
+      params.bilalMeta.cables[params.provider.providerId]?.id ||
+      DEFAULT_BILAL_CABLE_IDS[params.provider.providerId] ||
+      '';
+    const cablePlanId = resolveBilalCablePlanId({
+      providerId: params.provider.providerId,
+      pkg: params.pkg,
+      bilalMeta: params.bilalMeta,
+    });
+    if (!cableIdRaw || !cablePlanId) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'This TV package could not be matched to the live cable gateway.',
+      };
+    }
+    endpoint = 'https://bilalsadasub.com/api/cable';
+    body = {
+      cable: /^\d+$/.test(cableIdRaw) ? Number(cableIdRaw) : cableIdRaw,
+      cable_plan: /^\d+$/.test(cablePlanId) ? Number(cablePlanId) : cablePlanId,
+      iuc: params.accountRef,
+      smartcard_number: params.accountRef,
+      bypass: 1,
+      'request-id': requestId,
+    };
+  } else {
+    const examIdRaw =
+      params.bilalMeta.exams[params.provider.providerId]?.id ||
+      DEFAULT_BILAL_EXAM_IDS[params.provider.providerId] ||
+      '';
+    if (!examIdRaw) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'This exam PIN type requires live VTpass API credentials or Admin fulfillment.',
+      };
+    }
+    endpoint = 'https://bilalsadasub.com/api/exam';
+    body = {
+      exam: /^\d+$/.test(examIdRaw) ? Number(examIdRaw) : examIdRaw,
+      quantity: 1,
+      'request-id': requestId,
+    };
+  }
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(25000),
+  });
+
+  const payload = (await res.json().catch(() => ({}))) as {
+    status?: string;
+    message?: string;
+    token?: string;
+    Token?: string;
+    pin?: string;
+    pins?: Array<{ pin?: string; serial?: string }> | string[];
+    serial?: string;
+    purchased_code?: string;
+    units?: string;
+  };
+
+  if (!res.ok || payload.status === 'fail') {
+    return {
+      ok: false,
+      status: res.status === 401 ? 401 : 400,
+      error: sanitizeGatewayBranding(
+        payload.message || 'World Connection could not complete this bill order.',
+      ),
+    };
+  }
+
+  const firstPinEntry =
+    Array.isArray(payload.pins) && payload.pins.length > 0 ? payload.pins[0] : undefined;
+  const pinFromArray =
+    typeof firstPinEntry === 'string'
+      ? firstPinEntry
+      : firstPinEntry && typeof firstPinEntry === 'object' && firstPinEntry.pin
+        ? `PIN: ${firstPinEntry.pin}${firstPinEntry.serial ? ` (S/N: ${firstPinEntry.serial})` : ''}`
+        : '';
+
+  const deliveredCode =
+    (typeof payload.token === 'string' && payload.token.trim()) ||
+    (typeof payload.Token === 'string' && payload.Token.trim()) ||
+    (typeof payload.purchased_code === 'string' && payload.purchased_code.trim()) ||
+    (typeof payload.pin === 'string' && payload.pin.trim()) ||
+    pinFromArray ||
+    '';
+
+  const tokenWithUnits =
+    deliveredCode && payload.units
+      ? `${deliveredCode} (${String(payload.units).trim()})`
+      : deliveredCode;
+
+  return {
+    ok: true,
+    status: tokenWithUnits ? 'delivered' : 'pending',
+    tokenOrPin: tokenWithUnits || 'CONFIRMED-WC',
+    message: sanitizeGatewayBranding(payload.message || 'Bill payment delivered!'),
+  };
+}
+
 export async function handleBills(
   req: ApiRequestLike | IncomingMessage,
   res: ApiResponseLike | ServerResponse,
@@ -4845,12 +5785,33 @@ export async function handleBills(
   }
 
   const vtpass = resolveVtpassKeys();
-  const vtpassConfigured = Boolean(vtpass.apiKey && vtpass.secretKey);
+  const bilalKey = resolveBilalsadasubApiKey();
+  const vtpassReadyForPost = Boolean(
+    vtpass.apiKey && vtpass.secretKey && !vtpass.secretLooksLikePublicKey,
+  );
+  const vtpassRecentlyRejected = Boolean(
+    vtpassRejectedCredentialsCache &&
+      vtpass.keyFingerprint &&
+      vtpassRejectedCredentialsCache.keyFingerprint === vtpass.keyFingerprint &&
+      Date.now() - vtpassRejectedCredentialsCache.rejectedAt < 5 * 60 * 1000,
+  );
+  const vtpassActive = vtpassReadyForPost && !vtpassRecentlyRejected;
+  const bilalsadasubConfigured = Boolean(bilalKey);
+  const liveBillingConfigured = Boolean(bilalsadasubConfigured || vtpassActive);
+  const catalogResult = await getLiveBillsCatalog(bilalKey);
 
   if (method === 'GET') {
     sendJson(res, 200, {
-      vtpassConfigured,
-      providers: BILLS_CATALOG,
+      vtpassConfigured: Boolean(vtpass.apiKey && vtpass.secretKey),
+      bilalsadasubConfigured,
+      liveBillingConfigured,
+      catalogSource: catalogResult.source,
+      bilalCounts: {
+        discos: Object.keys(catalogResult.bilalMeta.discos).length,
+        cables: Object.keys(catalogResult.bilalMeta.cables).length,
+        exams: Object.keys(catalogResult.bilalMeta.exams).length,
+      },
+      providers: catalogResult.providers,
       fees: {
         electricity: 100,
         tv: 100,
@@ -4893,7 +5854,7 @@ export async function handleBills(
   const packageCode = typeof body.packageCode === 'string' ? body.packageCode.trim() : '';
   const accountRef = typeof body.accountRef === 'string' ? body.accountRef.trim() : '';
   const phone = typeof body.phone === 'string' ? body.phone.replace(/\D/g, '').trim() : '';
-  const provider = BILLS_CATALOG.find((p) => p.providerId === providerId);
+  const provider = catalogResult.providers.find((p) => p.providerId === providerId);
 
   if (!provider) {
     sendJson(res, 400, { error: 'Please select a valid bill provider.' });
@@ -4905,56 +5866,187 @@ export async function handleBills(
       sendJson(res, 400, { error: 'Enter a valid meter, smartcard, or profile number.' });
       return;
     }
-    if (!vtpassConfigured) {
-      sendJson(res, 200, {
-        verified: false,
-        vtpassConfigured: false,
-        accountRef,
-        message: 'Automatic verification is unavailable right now; order will be verified by Admin.',
-      });
-      return;
-    }
 
-    try {
-      const verifyRes = await fetch('https://vtpass.com/api/merchant-verify', {
-        method: 'POST',
-        headers: {
-          'api-key': vtpass.apiKey,
-          'secret-key': vtpass.secretKey,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          serviceID: provider.providerId,
-          billersCode: accountRef,
-          ...(provider.category === 'electricity'
-            ? { type: packageCode === 'postpaid' ? 'postpaid' : 'prepaid' }
-            : {}),
-        }),
-        signal: AbortSignal.timeout(12000),
-      });
-      const vData = (await verifyRes.json().catch(() => ({}))) as {
-        code?: string;
-        content?: {
-          Customer_Name?: string;
-          Address?: string;
-          error?: string;
-        };
-      };
-      if (!verifyRes.ok || vData.content?.error || !vData.content?.Customer_Name) {
+    if (provider.providerId === 'waec' || provider.providerId === 'neco') {
+      const digitsOnly = accountRef.replace(/\D/g, '');
+      if (digitsOnly.length < 10) {
         sendJson(res, 400, {
-          error: vData.content?.error || 'Could not verify this meter or smartcard number.',
+          error: 'Enter a valid 11-digit recipient phone number for Exam PIN delivery.',
         });
         return;
       }
       sendJson(res, 200, {
         verified: true,
-        vtpassConfigured: true,
-        customerName: String(vData.content.Customer_Name).trim(),
-        address: typeof vData.content.Address === 'string' ? vData.content.Address.trim() : '',
+        vtpassConfigured: liveBillingConfigured,
+        liveBillingConfigured,
+        noLookupNeeded: true,
+        customerName: digitsOnly,
+        message: 'Recipient phone number is valid for instant Exam PIN delivery.',
       });
-    } catch {
-      sendJson(res, 500, { error: 'Unable to reach World Connection verification service right now.' });
+      return;
     }
+
+    if (!liveBillingConfigured) {
+      sendJson(res, 200, {
+        verified: false,
+        vtpassConfigured: false,
+        liveBillingConfigured: false,
+        accountRef,
+        message:
+          'Automatic verification requires live billing API credentials; paid orders route to Admin.',
+      });
+      return;
+    }
+
+    let vtpassRejectedThisCall = vtpassRecentlyRejected || vtpass.secretLooksLikePublicKey;
+    if (vtpassActive) {
+      try {
+        const verifyBody: Record<string, string> = {
+          serviceID: provider.providerId,
+          billersCode: accountRef,
+        };
+        if (provider.category === 'electricity') {
+          verifyBody.type = packageCode === 'postpaid' ? 'postpaid' : 'prepaid';
+        } else if (provider.providerId === 'jamb' && packageCode) {
+          verifyBody.type = packageCode;
+        }
+
+        const verifyRes = await fetch('https://vtpass.com/api/merchant-verify', {
+          method: 'POST',
+          headers: buildVtpassPostHeaders(vtpass),
+          body: JSON.stringify(verifyBody),
+          signal: AbortSignal.timeout(10000),
+        });
+        const rawText = await verifyRes.text().catch(() => '');
+        let vData: {
+          code?: string;
+          response_description?: string;
+          content?: {
+            Customer_Name?: string;
+            Address?: string;
+            Meter_Number?: string;
+            MeterNumber?: string;
+            Meter_Type?: string;
+            Min_Purchase_Amount?: number | string;
+            Customer_Arrears?: number | string;
+            Current_Bouquet?: string;
+            Status?: string;
+            Due_Date?: string;
+            WrongBillersCode?: boolean;
+            error?: string;
+          };
+        } = {};
+        if (rawText) {
+          try {
+            vData = JSON.parse(rawText) as typeof vData;
+          } catch {
+            vData = {};
+          }
+        }
+
+        if (verifyRes.status === 401 || /invalid credentials/i.test(rawText)) {
+          vtpassRejectedThisCall = true;
+          if (vtpass.keyFingerprint) {
+            vtpassRejectedCredentialsCache = {
+              keyFingerprint: vtpass.keyFingerprint,
+              rejectedAt: Date.now(),
+            };
+          }
+        } else if (
+          !verifyRes.ok ||
+          vData.content?.WrongBillersCode === true ||
+          vData.content?.error ||
+          !vData.content?.Customer_Name
+        ) {
+          const providerErr = sanitizeGatewayBranding(
+            vData.content?.error ||
+              vData.response_description ||
+              'Could not verify this meter, smartcard IUC, or JAMB Profile ID. Check the digits and selected provider.',
+          );
+          if (!bilalsadasubConfigured || provider.providerId === 'jamb') {
+            sendJson(res, 400, { error: providerErr });
+            return;
+          }
+        } else {
+          const customerName = String(vData.content.Customer_Name).trim();
+          const address =
+            typeof vData.content.Address === 'string' ? vData.content.Address.trim() : '';
+          const currentBouquet =
+            typeof vData.content.Current_Bouquet === 'string'
+              ? vData.content.Current_Bouquet.trim()
+              : '';
+          const accountStatus =
+            typeof vData.content.Status === 'string' ? vData.content.Status.trim() : '';
+          const meterType =
+            typeof vData.content.Meter_Type === 'string'
+              ? vData.content.Meter_Type.trim()
+              : '';
+          const minAmount = Math.round(Number(vData.content.Min_Purchase_Amount ?? 0));
+
+          sendJson(res, 200, {
+            verified: true,
+            vtpassConfigured: true,
+            liveBillingConfigured: true,
+            customerName,
+            address,
+            currentBouquet,
+            accountStatus,
+            meterType,
+            minAmount: Number.isFinite(minAmount) && minAmount > 0 ? minAmount : undefined,
+          });
+          return;
+        }
+      } catch {
+        // Fall through to BilalSadaSub if configured
+      }
+    }
+
+    if (bilalsadasubConfigured && provider.providerId !== 'jamb') {
+      try {
+        const bsVerify = await verifyBillWithBilalsadasub({
+          bilalKey,
+          provider,
+          packageCode,
+          accountRef,
+          bilalMeta: catalogResult.bilalMeta,
+        });
+        if (bsVerify.ok) {
+          sendJson(res, 200, {
+            verified: true,
+            vtpassConfigured: liveBillingConfigured,
+            liveBillingConfigured: true,
+            customerName: bsVerify.customerName,
+            address: bsVerify.address,
+            currentBouquet: bsVerify.currentBouquet,
+            accountStatus: bsVerify.accountStatus,
+            meterType: bsVerify.meterType,
+            minAmount: bsVerify.minAmount,
+          });
+          return;
+        }
+        sendJson(res, bsVerify.status, { error: bsVerify.error });
+        return;
+      } catch {
+        sendJson(res, 500, {
+          error: 'Unable to reach live bill verification servers right now.',
+        });
+        return;
+      }
+    }
+
+    if (vtpassRejectedThisCall) {
+      sendJson(res, 401, {
+        error:
+          provider.providerId === 'jamb'
+            ? 'JAMB Profile ID verification requires valid live VTpass API Keys (with API Key Auth enabled in VTpass Profile -> API Settings).'
+            : 'Live billing credentials were rejected. Ensure your live VTPASS_SECRET_KEY (starting with SK_) and VTPASS_API_KEY are set in Secrets.',
+      });
+      return;
+    }
+
+    sendJson(res, 500, {
+      error: 'Unable to reach live bill verification servers right now.',
+    });
     return;
   }
 
@@ -5005,7 +6097,7 @@ export async function handleBills(
     return;
   }
 
-  if (!vtpassConfigured) {
+  if (!liveBillingConfigured) {
     if (consumedWalletTxRefs.size > 5000) consumedWalletTxRefs.clear();
     consumedWalletTxRefs.add(`BILL_${paymentRef}`);
     sendJson(res, 200, {
@@ -5013,77 +6105,144 @@ export async function handleBills(
       mode: 'admin_queue',
       status: 'pending',
       vtpassConfigured: false,
+      liveBillingConfigured: false,
       totalNgn,
       message: 'Payment confirmed. Queued for immediate Admin token/PIN fulfillment.',
     });
     return;
   }
 
-  try {
-    const vtRes = await fetch('https://vtpass.com/api/pay', {
-      method: 'POST',
-      headers: {
-        'api-key': vtpass.apiKey,
-        'secret-key': vtpass.secretKey,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        request_id: generateVtpassRequestId(paymentRef),
-        serviceID: provider.providerId,
-        billersCode: accountRef,
-        variation_code: pkg.code,
-        amount: amountNgn,
-        phone: NIGERIAN_PHONE_RE.test(phone) ? phone : '08000000000',
-      }),
-      signal: AbortSignal.timeout(25000),
-    });
+  if (vtpassActive) {
+    try {
+      const vtRes = await fetch('https://vtpass.com/api/pay', {
+        method: 'POST',
+        headers: buildVtpassPostHeaders(vtpass),
+        body: JSON.stringify({
+          request_id: generateVtpassRequestId(paymentRef),
+          serviceID: provider.providerId,
+          billersCode: accountRef,
+          variation_code: pkg.code,
+          amount: amountNgn,
+          phone: NIGERIAN_PHONE_RE.test(phone) ? phone : '08000000000',
+        }),
+        signal: AbortSignal.timeout(25000),
+      });
 
-    const vtPayload = (await vtRes.json().catch(() => ({}))) as {
-      code?: string;
-      response_description?: string;
-      purchased_code?: string;
-      mainToken?: string;
-      token?: string;
-      pin?: string;
-      cards?: Array<{ pin?: string; serial?: string }>;
-    };
+      const vtRawText = await vtRes.text().catch(() => '');
+      let vtPayload: {
+        code?: string;
+        response_description?: string;
+        purchased_code?: string;
+        mainToken?: string;
+        token?: string;
+        pin?: string;
+        cards?: Array<{ pin?: string; serial?: string }>;
+      } = {};
+      if (vtRawText) {
+        try {
+          vtPayload = JSON.parse(vtRawText) as typeof vtPayload;
+        } catch {
+          vtPayload = {};
+        }
+      }
 
-    const deliveredCode =
-      (typeof vtPayload.purchased_code === 'string' && vtPayload.purchased_code.trim()) ||
-      (typeof vtPayload.mainToken === 'string' && vtPayload.mainToken.trim()) ||
-      (typeof vtPayload.token === 'string' && vtPayload.token.trim()) ||
-      (typeof vtPayload.pin === 'string' && vtPayload.pin.trim()) ||
-      (Array.isArray(vtPayload.cards) && vtPayload.cards[0]?.pin
-        ? `PIN: ${vtPayload.cards[0].pin}${vtPayload.cards[0].serial ? ` (S/N: ${vtPayload.cards[0].serial})` : ''}`
-        : '');
+      if (vtRes.status === 401 || /invalid credentials/i.test(vtRawText)) {
+        if (vtpass.keyFingerprint) {
+          vtpassRejectedCredentialsCache = {
+            keyFingerprint: vtpass.keyFingerprint,
+            rejectedAt: Date.now(),
+          };
+        }
+        // Fall through to BilalSadaSub if configured
+      } else {
+        const deliveredCode =
+          (typeof vtPayload.purchased_code === 'string' && vtPayload.purchased_code.trim()) ||
+          (typeof vtPayload.mainToken === 'string' && vtPayload.mainToken.trim()) ||
+          (typeof vtPayload.token === 'string' && vtPayload.token.trim()) ||
+          (typeof vtPayload.pin === 'string' && vtPayload.pin.trim()) ||
+          (Array.isArray(vtPayload.cards) && vtPayload.cards[0]?.pin
+            ? `PIN: ${vtPayload.cards[0].pin}${vtPayload.cards[0].serial ? ` (S/N: ${vtPayload.cards[0].serial})` : ''}`
+            : '');
 
-    if (!vtRes.ok || (vtPayload.code && vtPayload.code !== '000')) {
-      sendJson(res, 400, {
-        error: sanitizeGatewayBranding(
-          vtPayload.response_description ||
-            'World Connection could not complete this bill order.',
-        ),
+        if (!vtRes.ok || (vtPayload.code && vtPayload.code !== '000')) {
+          sendJson(res, 400, {
+            error: sanitizeGatewayBranding(
+              vtPayload.response_description ||
+                'World Connection could not complete this bill order.',
+            ),
+          });
+          return;
+        }
+
+        if (consumedWalletTxRefs.size > 5000) consumedWalletTxRefs.clear();
+        consumedWalletTxRefs.add(`BILL_${paymentRef}`);
+
+        sendJson(res, 200, {
+          ok: true,
+          mode: 'vtpass',
+          status: deliveredCode ? 'delivered' : 'pending',
+          vtpassConfigured: true,
+          liveBillingConfigured: true,
+          tokenOrPin: deliveredCode || 'CONFIRMED-WC',
+          totalNgn,
+          message: sanitizeGatewayBranding(
+            vtPayload.response_description || 'Bill payment delivered!',
+          ),
+        });
+        return;
+      }
+    } catch {
+      if (!bilalsadasubConfigured) {
+        sendJson(res, 500, {
+          error: 'Unable to reach World Connection payment endpoint right now.',
+        });
+        return;
+      }
+    }
+  }
+
+  if (bilalsadasubConfigured) {
+    try {
+      const bsPay = await payBillWithBilalsadasub({
+        bilalKey,
+        provider,
+        pkg,
+        accountRef,
+        amountNgn,
+        phone,
+        paymentRef,
+        bilalMeta: catalogResult.bilalMeta,
+      });
+      if (!bsPay.ok) {
+        sendJson(res, bsPay.status, { error: bsPay.error });
+        return;
+      }
+      if (consumedWalletTxRefs.size > 5000) consumedWalletTxRefs.clear();
+      consumedWalletTxRefs.add(`BILL_${paymentRef}`);
+
+      sendJson(res, 200, {
+        ok: true,
+        mode: 'bilalsadasub',
+        status: bsPay.status,
+        vtpassConfigured: liveBillingConfigured,
+        liveBillingConfigured: true,
+        tokenOrPin: bsPay.tokenOrPin,
+        totalNgn,
+        message: bsPay.message,
+      });
+      return;
+    } catch {
+      sendJson(res, 500, {
+        error: 'Unable to reach World Connection payment endpoint right now.',
       });
       return;
     }
-
-    if (consumedWalletTxRefs.size > 5000) consumedWalletTxRefs.clear();
-    consumedWalletTxRefs.add(`BILL_${paymentRef}`);
-
-    sendJson(res, 200, {
-      ok: true,
-      mode: 'vtpass',
-      status: deliveredCode ? 'delivered' : 'pending',
-      vtpassConfigured: true,
-      tokenOrPin: deliveredCode || 'CONFIRMED-WC',
-      totalNgn,
-      message: sanitizeGatewayBranding(
-        vtPayload.response_description || 'Bill payment delivered!',
-      ),
-    });
-  } catch {
-    sendJson(res, 500, { error: 'Unable to reach World Connection payment endpoint right now.' });
   }
+
+  sendJson(res, 401, {
+    error:
+      'Live billing credentials were rejected. Check your live billing API keys in Secrets.',
+  });
 }
 
 const PRO_AI_TASK_PRICES: Record<string, number> = {
