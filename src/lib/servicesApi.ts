@@ -34,7 +34,7 @@ export async function fetchBillsCatalog(): Promise<BillsCatalogResponse> {
     liveBillingConfigured: Boolean(
       payload.liveBillingConfigured ?? payload.vtpassConfigured,
     ),
-    catalogSource: payload.catalogSource === 'live' ? 'live' : 'fallback',
+    catalogSource: payload.catalogSource === 'live' ? 'live' : 'error',
     providers: payload.providers,
     fees: payload.fees || { electricity: 100, tv: 100, exam: 200 },
   };

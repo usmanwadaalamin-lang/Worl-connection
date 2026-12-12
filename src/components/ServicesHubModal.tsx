@@ -38,6 +38,7 @@ interface ServicesHubModalProps {
   t: Translations;
   onClose: () => void;
   onOpenFundWallet: () => void;
+  onOpenAcademy?: () => void;
   onToast: (msg: string) => void;
 }
 
@@ -56,6 +57,7 @@ export function ServicesHubModal({
   t,
   onClose,
   onOpenFundWallet,
+  onOpenAcademy,
   onToast,
 }: ServicesHubModalProps) {
   useBackHandler(isOpen, onClose);
@@ -222,18 +224,45 @@ export function ServicesHubModal({
           )}
 
           {activeTab === 'courses' && (
-            <PaidCoursesPanel
-              userId={userId}
-              userName={userName}
-              userHandle={userHandle}
-              userEmail={userEmail}
-              isAdmin={isAdmin}
-              wallet={wallet}
-              verifiedBadges={verifiedBadges}
-              t={t}
-              onOpenFundWallet={onOpenFundWallet}
-              onToast={onToast}
-            />
+            <div className="space-y-4">
+              {onOpenAcademy && (
+                <div className="rounded-2xl bg-slate-950 text-white p-4 border border-emerald-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <p className="font-display font-bold text-sm text-emerald-400">
+                      Usy FX Academy Classroom
+                    </p>
+                    <p className="text-xs text-slate-300 mt-0.5">
+                      {language === 'ha'
+                        ? 'Buɗe cikakken aji mai darussa, jarabawa, Q&A, da Certificate.'
+                        : 'Open the full structured LMS with weekly modules, quizzes, Q&A, and certificates.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenAcademy();
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shrink-0 cursor-pointer"
+                  >
+                    <GraduationCap className="w-4 h-4" />
+                    <span>{language === 'ha' ? 'Shiga Classroom' : 'Open Classroom'}</span>
+                  </button>
+                </div>
+              )}
+              <PaidCoursesPanel
+                userId={userId}
+                userName={userName}
+                userHandle={userHandle}
+                userEmail={userEmail}
+                isAdmin={isAdmin}
+                wallet={wallet}
+                verifiedBadges={verifiedBadges}
+                t={t}
+                onOpenFundWallet={onOpenFundWallet}
+                onToast={onToast}
+              />
+            </div>
           )}
         </div>
       </div>

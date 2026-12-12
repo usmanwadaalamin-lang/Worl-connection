@@ -301,6 +301,8 @@ async function ensureUserProfileInternal(user: User): Promise<boolean> {
       'isPublic',
       'isOnline',
       'lastActiveAt',
+      'role',
+      'isVip',
       'createdAt',
       'updatedAt',
     ]);
@@ -339,7 +341,11 @@ async function ensureUserProfileInternal(user: User): Promise<boolean> {
       !hasValidUpdatedAt ||
       ('isOnline' in existingData && typeof existingData.isOnline !== 'boolean') ||
       ('lastActiveAt' in existingData &&
-        !(existingData.lastActiveAt instanceof Timestamp));
+        !(existingData.lastActiveAt instanceof Timestamp)) ||
+      ('role' in existingData &&
+        existingData.role !== 'admin' &&
+        existingData.role !== 'student') ||
+      ('isVip' in existingData && typeof existingData.isVip !== 'boolean');
 
     let attemptedBranch = 'none';
     let attemptedPatchKeys: string[] = [];
@@ -404,7 +410,7 @@ async function ensureUserProfileInternal(user: User): Promise<boolean> {
           await updateDoc(userRef, patch);
         } else {
           attemptedBranch = 'normalize_set';
-          const fullPayload = {
+          const fullPayload: Record<string, unknown> = {
             uid: user.uid,
             name: resolvedName || 'Member',
             handle: hasValidExistingHandle
@@ -431,6 +437,15 @@ async function ensureUserProfileInternal(user: User): Promise<boolean> {
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           };
+          if (
+            existingData.role === 'admin' ||
+            existingData.role === 'student'
+          ) {
+            fullPayload.role = existingData.role;
+          }
+          if (typeof existingData.isVip === 'boolean') {
+            fullPayload.isVip = existingData.isVip;
+          }
           attemptedPatchKeys = Object.keys(fullPayload);
           await setDoc(userRef, fullPayload);
         }

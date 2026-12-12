@@ -80,6 +80,9 @@ export function VerifiedBadgePanel({
           channelId: `svc_verified_${selectedPlan}`,
           expectedAmountNgn: priceNgn,
           billingCycle: selectedPlan === 'annual' ? 'once' : 'monthly',
+          categoryHint: 'Services',
+          details: `USY FX Blue Badge (${selectedPlan})`,
+          profitNgn: priceNgn,
         });
         paystackRef = verified.reference;
       }

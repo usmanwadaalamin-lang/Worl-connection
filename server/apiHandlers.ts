@@ -1660,31 +1660,6 @@ interface PaystackBankItem {
   code: string;
 }
 
-const NIGERIAN_BANKS_FALLBACK: PaystackBankItem[] = [
-  { name: 'OPay Digital Services Limited (OPay)', code: '999992' },
-  { name: 'PalmPay', code: '999991' },
-  { name: 'Moniepoint MFB', code: '50515' },
-  { name: 'Kuda Bank', code: '50211' },
-  { name: 'Access Bank', code: '044' },
-  { name: 'Guaranty Trust Bank (GTBank)', code: '058' },
-  { name: 'United Bank For Africa (UBA)', code: '033' },
-  { name: 'Zenith Bank', code: '057' },
-  { name: 'First Bank of Nigeria', code: '011' },
-  { name: 'Fidelity Bank', code: '070' },
-  { name: 'First City Monument Bank (FCMB)', code: '214' },
-  { name: 'Union Bank of Nigeria', code: '032' },
-  { name: 'Sterling Bank', code: '232' },
-  { name: 'Stanbic IBTC Bank', code: '221' },
-  { name: 'Wema Bank', code: '035' },
-  { name: 'Ecobank Nigeria', code: '050' },
-  { name: 'Polaris Bank', code: '076' },
-  { name: 'Keystone Bank', code: '082' },
-  { name: 'Jaiz Bank', code: '301' },
-  { name: 'TAJ Bank', code: '302' },
-  { name: 'Lotus Bank', code: '303' },
-  { name: 'Providus Bank', code: '101' },
-];
-
 let cachedNigerianBanks: { banks: PaystackBankItem[]; fetchedAt: number } | null = null;
 
 function resolvePaystackSecretKey(): { secretKey: string; error?: string } {
@@ -1774,20 +1749,18 @@ export async function handlePaystackSubaccount(
       return;
     }
 
-    if (!secretKey) {
-      sendJson(res, 200, { banks: NIGERIAN_BANKS_FALLBACK, source: 'fallback' });
-      return;
-    }
-
     try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (secretKey) {
+        headers.Authorization = `Bearer ${secretKey}`;
+      }
       const banksRes = await fetch(
         'https://api.paystack.co/bank?country=nigeria&perPage=200',
         {
           method: 'GET',
-          headers: {
-            Authorization: `Bearer ${secretKey}`,
-            'Content-Type': 'application/json',
-          },
+          headers,
           signal: AbortSignal.timeout(10000),
         },
       );
@@ -1806,12 +1779,6 @@ export async function handlePaystackSubaccount(
           seenCodes.add(code);
           banks.push({ name, code });
         }
-        for (const fb of NIGERIAN_BANKS_FALLBACK) {
-          if (!seenCodes.has(fb.code)) {
-            seenCodes.add(fb.code);
-            banks.push(fb);
-          }
-        }
         if (banks.length > 0) {
           banks.sort((a, b) => a.name.localeCompare(b.name));
           cachedNigerianBanks = { banks, fetchedAt: Date.now() };
@@ -1820,10 +1787,13 @@ export async function handlePaystackSubaccount(
         }
       }
     } catch {
-      // Fall back cleanly to built-in Nigerian banks list
+      // Upstream Paystack error handled explicitly below
     }
 
-    sendJson(res, 200, { banks: NIGERIAN_BANKS_FALLBACK, source: 'fallback' });
+    sendJson(res, 502, {
+      error: 'Unable to fetch live Nigerian banks from Paystack right now.',
+      banks: [],
+    });
     return;
   }
 
@@ -2336,10 +2306,124 @@ export async function handleVerifyPaystack(
       txSubaccountCode &&
         (!expectedSubaccountCode || txSubaccountCode === expectedSubaccountCode),
     );
+    const verifiedRef = String(tx.reference || reference);
+    const customerEmail =
+      typeof tx.customer?.email === 'string' ? tx.customer.email : '';
+
+    // Auto-log verified Paystack transaction into Firestore Business Ledger
+    const authUser = await verifyFirebaseBearerUserOptional(req);
+    if (authUser?.uid) {
+      const rawHint =
+        typeof body.categoryHint === 'string' ? body.categoryHint.trim() : '';
+      const validHintCategories = new Set<LedgerCategory>([
+        'VIP Class',
+        'Course',
+        'Airtime',
+        'Data',
+        'Electricity',
+        'Exam Pin',
+        'Services',
+        'Wallet Top-up',
+      ]);
+      let category: LedgerCategory = validHintCategories.has(
+        rawHint as LedgerCategory,
+      )
+        ? (rawHint as LedgerCategory)
+        : 'VIP Class';
+      let defaultDetails = `Paystack payment (${channelId})`;
+      let computedProfitNgn = platformFeeNgn;
+
+      if (!validHintCategories.has(rawHint as LedgerCategory)) {
+        if (channelId === 'data_wallet_topup') {
+          category = 'Wallet Top-up';
+          defaultDetails = 'VTU Wallet Top-up via Paystack';
+          computedProfitNgn = 0;
+        } else if (channelId === 'svc_bills') {
+          category = 'Electricity';
+          defaultDetails = 'Utility Bill Order via Paystack';
+          computedProfitNgn = Math.min(grossAmountNgn, 100);
+        } else if (channelId.startsWith('svc_course_')) {
+          category = 'Course';
+          defaultDetails = 'Paid Course Enrollment via Paystack';
+          computedProfitNgn = platformFeeNgn;
+        } else if (channelId.startsWith('svc_escrow_')) {
+          category = 'Services';
+          defaultDetails = 'Marketplace Escrow Order via Paystack';
+          computedProfitNgn = Math.round(grossAmountNgn * 0.05);
+        } else if (
+          channelId.startsWith('svc_verified_') ||
+          channelId.startsWith('svc_pro_ai_')
+        ) {
+          category = 'Services';
+          defaultDetails = channelId.startsWith('svc_verified_')
+            ? 'Verified Blue Badge Subscription'
+            : 'Pro AI Assistant Payment';
+          computedProfitNgn = grossAmountNgn;
+        } else if (
+          channelId.startsWith('acad_') ||
+          channelId.startsWith('course_')
+        ) {
+          category = 'Course';
+          defaultDetails = 'Usy FX Academy Course Enrollment';
+          computedProfitNgn = grossAmountNgn;
+        } else {
+          category = 'VIP Class';
+          defaultDetails = `VIP Channel Subscription (${channelId})`;
+          computedProfitNgn = platformFeeNgn;
+        }
+      } else if (category === 'Wallet Top-up') {
+        computedProfitNgn = 0;
+        defaultDetails = 'VTU Wallet Top-up via Paystack';
+      } else if (category === 'Course' && !channelId.startsWith('svc_course_')) {
+        computedProfitNgn = grossAmountNgn;
+        defaultDetails = 'Usy FX Academy Course Enrollment';
+      } else if (category === 'Services') {
+        computedProfitNgn = channelId.startsWith('svc_escrow_')
+          ? Math.round(grossAmountNgn * 0.05)
+          : channelId === 'svc_bills'
+            ? Math.min(grossAmountNgn, 100)
+            : grossAmountNgn;
+      }
+
+      const customProfitRaw =
+        typeof body.profitNgn === 'number' && Number.isFinite(body.profitNgn)
+          ? Math.round(body.profitNgn)
+          : null;
+      if (customProfitRaw !== null && customProfitRaw >= 0 && customProfitRaw <= grossAmountNgn) {
+        computedProfitNgn = customProfitRaw;
+      }
+
+      const bodyDetails =
+        typeof body.details === 'string' && body.details.trim()
+          ? body.details.trim().slice(0, 300)
+          : defaultDetails;
+      const bodyCustomerName =
+        typeof body.customerName === 'string' && body.customerName.trim()
+          ? body.customerName.trim().slice(0, 100)
+          : authUser.displayName ||
+            (customerEmail ? customerEmail.split('@')[0] : '') ||
+            (authUser.email ? authUser.email.split('@')[0] : '') ||
+            'Member';
+
+      await writeLedgerTransactionToFirestore({
+        idToken: authUser.idToken,
+        userId: authUser.uid,
+        transactionId: `TX_PS_${verifiedRef}`,
+        category,
+        customerName: bodyCustomerName,
+        customerEmail: customerEmail || authUser.email || '',
+        details: bodyDetails,
+        amountNgn: grossAmountNgn,
+        profitNgn: computedProfitNgn,
+        status: 'success',
+        reference: verifiedRef,
+        paymentMethod: 'paystack',
+      });
+    }
 
     sendJson(res, 200, {
       verified: true,
-      reference: String(tx.reference || reference),
+      reference: verifiedRef,
       channelId,
       billingCycle,
       durationDays,
@@ -2350,8 +2434,7 @@ export async function handleVerifyPaystack(
       subaccountCode: txSubaccountCode,
       subaccountSettled,
       paidAt: typeof tx.paid_at === 'string' ? tx.paid_at : '',
-      customerEmail:
-        typeof tx.customer?.email === 'string' ? tx.customer.email : '',
+      customerEmail,
     });
   } catch (err) {
     sendJson(res, 500, {
@@ -2427,30 +2510,6 @@ const DEFAULT_SMEPLUG_NETWORKS: SmePlugNetworkItem[] = [
   { id: '4', name: 'Glo' },
   { id: '3', name: '9mobile' },
 ];
-
-const DEFAULT_SMEPLUG_PLANS: SmePlugDataPlanItem[] = [
-  { planId: '6', networkId: '1', networkName: 'MTN', planType: 'Gifting', dataSize: '75MB Daily Plan [Gifting]', name: '75MB Daily Plan [Gifting]', priceNgn: 73, validity: '1 Day' },
-  { planId: '172', networkId: '1', networkName: 'MTN', planType: 'Data', dataSize: '500MB Share - Monthly', name: '500MB Share - Monthly', priceNgn: 290, validity: '30 Days' },
-  { planId: '510', networkId: '1', networkName: 'MTN', planType: 'Awoof', dataSize: '1GB Monthly Awoof - 30 Days', name: '1GB Monthly Awoof - 30 Days', priceNgn: 220, validity: '30 Days' },
-  { planId: '173', networkId: '1', networkName: 'MTN', planType: 'Data', dataSize: '1GB Share - Monthly', name: '1GB Share - Monthly', priceNgn: 550, validity: '30 Days' },
-  { planId: '174', networkId: '1', networkName: 'MTN', planType: 'Data', dataSize: '2GB Share - Monthly', name: '2GB Share - Monthly', priceNgn: 1090, validity: '30 Days' },
-  { planId: '175', networkId: '1', networkName: 'MTN', planType: 'Data', dataSize: '3GB Share - Monthly', name: '3GB Share - Monthly', priceNgn: 1590, validity: '30 Days' },
-  { planId: '427', networkId: '1', networkName: 'MTN', planType: 'Data', dataSize: '5GB Share - Weekly', name: '5GB Share - Weekly', priceNgn: 2000, validity: '7 Days' },
-  { planId: '320', networkId: '2', networkName: 'Airtel', planType: 'Awoof', dataSize: '150MB - 1 Day [Awoof]', name: '150MB - 1 Day [Awoof]', priceNgn: 60, validity: '1 Day' },
-  { planId: '112', networkId: '2', networkName: 'Airtel', planType: 'Corporate', dataSize: '500MB [Corporate] - 30 Days', name: '500MB [Corporate] - 30 Days', priceNgn: 190, validity: '30 Days' },
-  { planId: '113', networkId: '2', networkName: 'Airtel', planType: 'Corporate', dataSize: '1GB [Corporate] - 30 Days', name: '1GB [Corporate] - 30 Days', priceNgn: 380, validity: '30 Days' },
-  { planId: '114', networkId: '2', networkName: 'Airtel', planType: 'Corporate', dataSize: '2GB [Corporate] - 30 Days', name: '2GB [Corporate] - 30 Days', priceNgn: 760, validity: '30 Days' },
-  { planId: '115', networkId: '2', networkName: 'Airtel', planType: 'Corporate', dataSize: '5GB [Corporate] - 30 Days', name: '5GB [Corporate] - 30 Days', priceNgn: 1900, validity: '30 Days' },
-  { planId: '335', networkId: '4', networkName: 'Glo', planType: 'Night', dataSize: '45 MB incl. 5MB Night Data - 1 Day', name: '45 MB incl. 5MB Night Data - 1 Day', priceNgn: 48, validity: '1 Day' },
-  { planId: '432', networkId: '4', networkName: 'Glo', planType: 'Corporate', dataSize: '500MB [Corporate] - 30 Days', name: '500MB [Corporate] - 30 Days', priceNgn: 210, validity: '30 Days' },
-  { planId: '429', networkId: '4', networkName: 'Glo', planType: 'Corporate', dataSize: '1GB [Corporate] - 7 Days', name: '1GB [Corporate] - 7 Days', priceNgn: 360, validity: '7 Days' },
-  { planId: '431', networkId: '4', networkName: 'Glo', planType: 'Corporate', dataSize: '1GB [Corporate] - 30 Days', name: '1GB [Corporate] - 30 Days', priceNgn: 410, validity: '30 Days' },
-  { planId: '465', networkId: '3', networkName: '9mobile', planType: 'Corporate', dataSize: '500MB [Corporate] - 7 Days', name: '500MB [Corporate] - 7 Days', priceNgn: 240, validity: '7 Days' },
-  { planId: '467', networkId: '3', networkName: '9mobile', planType: 'Corporate', dataSize: '1GB [Corporate] - 30 Days', name: '1GB [Corporate] - 30 Days', priceNgn: 480, validity: '30 Days' },
-  { planId: '466', networkId: '3', networkName: '9mobile', planType: 'Corporate', dataSize: '2GB [Corporate] - 7 Days', name: '2GB [Corporate] - 7 Days', priceNgn: 960, validity: '7 Days' },
-  { planId: '470', networkId: '3', networkName: '9mobile', planType: 'Corporate', dataSize: '3GB [Corporate] - 30 Days', name: '3GB [Corporate] - 30 Days', priceNgn: 1440, validity: '30 Days' },
-  { planId: '473', networkId: '3', networkName: '9mobile', planType: 'Corporate', dataSize: '5GB [Corporate] - 30 Days', name: '5GB [Corporate] - 30 Days', priceNgn: 2400, validity: '30 Days' },
-].map(applyRetailMarkup);
 
 const DATA_PLAN_ID_RE = /^[a-zA-Z0-9_.-]{1,64}$/;
 const NIGERIAN_PHONE_RE = /^0[789]\d{9}$/;
@@ -2565,7 +2624,14 @@ function getFirebaseAppletConfig(): FirebaseAppletServerConfig {
 
 async function verifyFirebaseBearerUser(
   req: ApiRequestLike | IncomingMessage,
-): Promise<{ uid: string; email: string; emailVerified: boolean; idToken: string }> {
+): Promise<{
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+  displayName: string;
+  phoneNumber: string;
+  idToken: string;
+}> {
   const rawAuth = req.headers.authorization || req.headers.Authorization;
   const headerVal = Array.isArray(rawAuth) ? rawAuth[0] : rawAuth;
   const idToken =
@@ -2597,7 +2663,13 @@ async function verifyFirebaseBearerUser(
     },
   );
   const lookupData = (await lookupRes.json().catch(() => ({}))) as {
-    users?: Array<{ localId?: string; email?: string; emailVerified?: boolean }>;
+    users?: Array<{
+      localId?: string;
+      email?: string;
+      emailVerified?: boolean;
+      displayName?: string;
+      phoneNumber?: string;
+    }>;
   };
   const account = lookupData.users?.[0];
   if (!lookupRes.ok || !account?.localId) {
@@ -2611,8 +2683,136 @@ async function verifyFirebaseBearerUser(
     uid: account.localId,
     email: typeof account.email === 'string' ? account.email : '',
     emailVerified: Boolean(account.emailVerified),
+    displayName: typeof account.displayName === 'string' ? account.displayName : '',
+    phoneNumber: typeof account.phoneNumber === 'string' ? account.phoneNumber : '',
     idToken,
   };
+}
+
+async function verifyFirebaseBearerUserOptional(
+  req: ApiRequestLike | IncomingMessage,
+): Promise<{
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+  displayName: string;
+  phoneNumber: string;
+  idToken: string;
+} | null> {
+  try {
+    return await verifyFirebaseBearerUser(req);
+  } catch {
+    return null;
+  }
+}
+
+type LedgerCategory =
+  | 'VIP Class'
+  | 'Course'
+  | 'Airtime'
+  | 'Data'
+  | 'Electricity'
+  | 'Exam Pin'
+  | 'Manual Income'
+  | 'Manual Expense'
+  | 'Services'
+  | 'Wallet Top-up';
+
+function sanitizeLedgerDocId(raw: string): string {
+  const cleaned = raw.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 120);
+  return cleaned.length >= 4 ? cleaned : `TX_${Date.now()}`;
+}
+
+async function writeLedgerTransactionToFirestore(params: {
+  idToken: string;
+  userId: string;
+  transactionId: string;
+  category: LedgerCategory;
+  customerName: string;
+  customerEmail: string;
+  details: string;
+  amountNgn: number;
+  profitNgn: number;
+  status: 'success' | 'pending' | 'failed' | 'refunded' | 'recorded';
+  reference: string;
+  paymentMethod: 'paystack' | 'wallet' | 'bank_transfer' | 'cash' | 'gateway' | 'expense';
+}): Promise<void> {
+  try {
+    const { projectId, firestoreDatabaseId } = getFirebaseAppletConfig();
+    if (!projectId || !params.idToken || !params.userId) return;
+
+    const cleanTxId = sanitizeLedgerDocId(params.transactionId);
+    const cleanCustomerName =
+      params.customerName.trim().slice(0, 100) ||
+      params.customerEmail.split('@')[0] ||
+      'Customer';
+    const cleanCustomerEmail = params.customerEmail.trim().slice(0, 254);
+    const cleanDetails = params.details.trim().slice(0, 300) || params.category;
+    const cleanReference =
+      params.reference.trim().slice(0, 128) || cleanTxId;
+    const safeAmount = Math.max(
+      0,
+      Math.min(100000000, Math.round(Number(params.amountNgn) || 0)),
+    );
+    const safeProfit = Math.max(
+      -100000000,
+      Math.min(100000000, Math.round(Number(params.profitNgn) || 0)),
+    );
+
+    const docName = `projects/${projectId}/databases/${firestoreDatabaseId}/documents/transactions/${cleanTxId}`;
+    const commitUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      projectId,
+    )}/databases/${encodeURIComponent(firestoreDatabaseId)}/documents:commit`;
+
+    const fsRes = await fetch(commitUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${params.idToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        writes: [
+          {
+            update: {
+              name: docName,
+              fields: {
+                transactionId: { stringValue: cleanTxId },
+                userId: { stringValue: params.userId },
+                category: { stringValue: params.category },
+                customerName: { stringValue: cleanCustomerName },
+                customerEmail: { stringValue: cleanCustomerEmail },
+                details: { stringValue: cleanDetails },
+                amountNgn: { integerValue: String(safeAmount) },
+                profitNgn: { integerValue: String(safeProfit) },
+                status: { stringValue: params.status },
+                reference: { stringValue: cleanReference },
+                paymentMethod: { stringValue: params.paymentMethod },
+                entrySource: { stringValue: 'auto' },
+                createdBy: { stringValue: params.userId },
+              },
+            },
+            updateTransforms: [
+              { fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' },
+              { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+            ],
+            currentDocument: { exists: false },
+          },
+        ],
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+
+    if (!fsRes.ok && fsRes.status !== 409) {
+      const errBody = await fsRes.text().catch(() => '');
+      console.error('[Ledger] Failed to auto-log transaction:', {
+        status: fsRes.status,
+        txId: cleanTxId,
+        detail: errBody.slice(0, 200),
+      });
+    }
+  } catch (err) {
+    console.error('[Ledger] Auto-log error:', err);
+  }
 }
 
 interface FirestoreFieldValue {
@@ -3739,12 +3939,12 @@ export async function handleDataPlans(
         vtpassConfigured,
         smeplugConfigured,
         provider: 'bilalsadasub',
-        source: 'fallback',
+        source: 'error',
         warning:
           err instanceof Error && err.message.trim()
             ? `Could not fetch live USY FX Fast plans (${sanitizeGatewayBranding(err.message.trim())}). Tap Refresh Plans or switch route.`
             : 'Could not reach USY FX Fast plans right now. Tap Refresh Plans or switch route.',
-        networks: DEFAULT_SMEPLUG_NETWORKS,
+        networks: [],
         plans: [],
       });
       return;
@@ -3777,12 +3977,12 @@ export async function handleDataPlans(
         vtpassConfigured,
         smeplugConfigured,
         provider: 'vtpass',
-        source: 'fallback',
+        source: 'error',
         warning:
           err instanceof Error && err.message.trim()
             ? `Could not fetch live USY FX Direct plans (${sanitizeGatewayBranding(err.message.trim())}). Tap Refresh Plans or switch route.`
             : 'Could not reach USY FX Direct plans right now. Tap Refresh Plans or switch route.',
-        networks: DEFAULT_SMEPLUG_NETWORKS,
+        networks: [],
         plans: [],
       });
       return;
@@ -3796,10 +3996,12 @@ export async function handleDataPlans(
       vtpassConfigured,
       smeplugConfigured: false,
       provider: 'smeplug',
-      source: 'fallback',
-      warning: keyError,
-      networks: DEFAULT_SMEPLUG_NETWORKS,
-      plans: DEFAULT_SMEPLUG_PLANS,
+      source: 'unconfigured',
+      warning:
+        keyError ||
+        'No live VTU gateway API key is configured on the server yet (BILALSADASUB_API_KEY, VTPASS_API_KEY + VTPASS_SECRET_KEY, or SMEPLUG_API_KEY).',
+      networks: [],
+      plans: [],
     });
     return;
   }
@@ -3827,23 +4029,19 @@ export async function handleDataPlans(
       plans: attachSmePlugPlanTokens(taggedPlans, signingKey || smePlugKey),
     });
   } catch (err) {
-    const taggedFallback = DEFAULT_SMEPLUG_PLANS.map((p) => ({
-      ...p,
-      provider: 'smeplug' as const,
-    }));
     sendJson(res, 200, {
       configured: true,
       bilalsadasubConfigured,
       vtpassConfigured,
       smeplugConfigured,
       provider: 'smeplug',
-      source: 'fallback',
+      source: 'error',
       warning:
         err instanceof Error && err.message.trim()
           ? `Could not fetch live USY FX Plus plans: ${sanitizeGatewayBranding(err.message.trim())}`
-          : 'Could not reach USY FX Plus plans; showing standard plans.',
-      networks: DEFAULT_SMEPLUG_NETWORKS,
-      plans: attachSmePlugPlanTokens(taggedFallback, signingKey || smePlugKey),
+          : 'Could not reach USY FX Plus plans right now. Tap Refresh Plans to retry.',
+      networks: [],
+      plans: [],
     });
   }
 }
@@ -3858,6 +4056,8 @@ export async function handleBuyData(
     uid: string;
     email: string;
     emailVerified: boolean;
+    displayName: string;
+    phoneNumber: string;
     idToken: string;
   };
   try {
@@ -4102,14 +4302,8 @@ export async function handleBuyData(
           (p) => p.planId === planId && p.networkId === networkId,
         );
       } catch {
-        // Fall through to fallback plan list below
+        // Live catalog unavailable
       }
-    }
-
-    if (!selectedPlan && !planId.startsWith('vt_') && !planId.startsWith('bs_')) {
-      selectedPlan = DEFAULT_SMEPLUG_PLANS.find(
-        (p) => p.planId === planId && p.networkId === networkId,
-      );
     }
 
     if (!selectedPlan) {
@@ -4305,7 +4499,28 @@ export async function handleBuyData(
           bsPayload['request-id'].trim()) ||
         rawCustomerRef;
 
+      const customerLabel =
+        authUser.displayName ||
+        (authUser.email ? authUser.email.split('@')[0] : '') ||
+        phone;
+      const vtuPaymentMethod =
+        effectivePaymentMethod === 'wallet' ? 'wallet' : 'gateway';
+
       if (purchaseKind === 'airtime') {
+        await writeLedgerTransactionToFirestore({
+          idToken: authUser.idToken,
+          userId: authUser.uid,
+          transactionId: `TX_VTU_${rawCustomerRef}`,
+          category: 'Airtime',
+          customerName: customerLabel,
+          customerEmail: authUser.email || '',
+          details: `${resolvedNetworkName} ₦${airtimeAmountNgn.toLocaleString('en-NG')} Airtime to ${phone}`,
+          amountNgn: airtimeAmountNgn,
+          profitNgn: Math.round(airtimeAmountNgn * 0.02),
+          status: txStatus === 'processing' ? 'pending' : 'success',
+          reference: rawCustomerRef,
+          paymentMethod: vtuPaymentMethod,
+        });
         sendJson(res, 200, {
           ok: true,
           kind: 'airtime',
@@ -4329,6 +4544,29 @@ export async function handleBuyData(
         });
         return;
       }
+
+      const dataProfit = Math.max(
+        0,
+        Math.round(
+          selectedPlan!.profitNgn ??
+            selectedPlan!.priceNgn -
+              (selectedPlan!.wholesalePriceNgn ?? selectedPlan!.priceNgn),
+        ),
+      );
+      await writeLedgerTransactionToFirestore({
+        idToken: authUser.idToken,
+        userId: authUser.uid,
+        transactionId: `TX_VTU_${rawCustomerRef}`,
+        category: 'Data',
+        customerName: customerLabel,
+        customerEmail: authUser.email || '',
+        details: `${selectedPlan!.name} (${selectedPlan!.networkName}) to ${phone}`,
+        amountNgn: selectedPlan!.priceNgn,
+        profitNgn: dataProfit,
+        status: txStatus === 'processing' ? 'pending' : 'success',
+        reference: rawCustomerRef,
+        paymentMethod: vtuPaymentMethod,
+      });
 
       sendJson(res, 200, {
         ok: true,
@@ -4441,7 +4679,28 @@ export async function handleBuyData(
           ? 'processing'
           : 'success';
 
+      const customerLabel =
+        authUser.displayName ||
+        (authUser.email ? authUser.email.split('@')[0] : '') ||
+        phone;
+      const vtuPaymentMethod =
+        effectivePaymentMethod === 'wallet' ? 'wallet' : 'gateway';
+
       if (purchaseKind === 'airtime') {
+        await writeLedgerTransactionToFirestore({
+          idToken: authUser.idToken,
+          userId: authUser.uid,
+          transactionId: `TX_VTU_${rawCustomerRef}`,
+          category: 'Airtime',
+          customerName: customerLabel,
+          customerEmail: authUser.email || '',
+          details: `${svcConfig.networkName} ₦${airtimeAmountNgn.toLocaleString('en-NG')} Airtime to ${phone}`,
+          amountNgn: airtimeAmountNgn,
+          profitNgn: Math.round(airtimeAmountNgn * 0.02),
+          status: txStatus === 'processing' ? 'pending' : 'success',
+          reference: rawCustomerRef,
+          paymentMethod: vtuPaymentMethod,
+        });
         sendJson(res, 200, {
           ok: true,
           kind: 'airtime',
@@ -4462,6 +4721,29 @@ export async function handleBuyData(
         });
         return;
       }
+
+      const dataProfit = Math.max(
+        0,
+        Math.round(
+          selectedPlan!.profitNgn ??
+            selectedPlan!.priceNgn -
+              (selectedPlan!.wholesalePriceNgn ?? selectedPlan!.priceNgn),
+        ),
+      );
+      await writeLedgerTransactionToFirestore({
+        idToken: authUser.idToken,
+        userId: authUser.uid,
+        transactionId: `TX_VTU_${rawCustomerRef}`,
+        category: 'Data',
+        customerName: customerLabel,
+        customerEmail: authUser.email || '',
+        details: `${selectedPlan!.name} (${selectedPlan!.networkName}) to ${phone}`,
+        amountNgn: selectedPlan!.priceNgn,
+        profitNgn: dataProfit,
+        status: txStatus === 'processing' ? 'pending' : 'success',
+        reference: rawCustomerRef,
+        paymentMethod: vtuPaymentMethod,
+      });
 
       sendJson(res, 200, {
         ok: true,
@@ -4564,7 +4846,28 @@ export async function handleBuyData(
         ? 'processing'
         : 'success';
 
+    const customerLabel =
+      authUser.displayName ||
+      (authUser.email ? authUser.email.split('@')[0] : '') ||
+      phone;
+    const vtuPaymentMethod =
+      effectivePaymentMethod === 'wallet' ? 'wallet' : 'gateway';
+
     if (purchaseKind === 'airtime') {
+      await writeLedgerTransactionToFirestore({
+        idToken: authUser.idToken,
+        userId: authUser.uid,
+        transactionId: `TX_VTU_${rawCustomerRef}`,
+        category: 'Airtime',
+        customerName: customerLabel,
+        customerEmail: authUser.email || '',
+        details: `${resolvedNetworkName} ₦${airtimeAmountNgn.toLocaleString('en-NG')} Airtime to ${phone}`,
+        amountNgn: airtimeAmountNgn,
+        profitNgn: Math.round(airtimeAmountNgn * 0.02),
+        status: txStatus === 'processing' ? 'pending' : 'success',
+        reference: rawCustomerRef,
+        paymentMethod: vtuPaymentMethod,
+      });
       sendJson(res, 200, {
         ok: true,
         kind: 'airtime',
@@ -4589,6 +4892,29 @@ export async function handleBuyData(
       });
       return;
     }
+
+    const dataProfit = Math.max(
+      0,
+      Math.round(
+        selectedPlan!.profitNgn ??
+          selectedPlan!.priceNgn -
+            (selectedPlan!.wholesalePriceNgn ?? selectedPlan!.priceNgn),
+      ),
+    );
+    await writeLedgerTransactionToFirestore({
+      idToken: authUser.idToken,
+      userId: authUser.uid,
+      transactionId: `TX_VTU_${rawCustomerRef}`,
+      category: 'Data',
+      customerName: customerLabel,
+      customerEmail: authUser.email || '',
+      details: `${selectedPlan!.name} (${selectedPlan!.networkName}) to ${phone}`,
+      amountNgn: selectedPlan!.priceNgn,
+      profitNgn: dataProfit,
+      status: txStatus === 'processing' ? 'pending' : 'success',
+      reference: rawCustomerRef,
+      paymentMethod: vtuPaymentMethod,
+    });
 
     sendJson(res, 200, {
       ok: true,
@@ -4634,194 +4960,6 @@ export interface BillProviderCatalogItem {
   }>;
 }
 
-const BILLS_CATALOG: BillProviderCatalogItem[] = [
-  {
-    providerId: 'kano-electric',
-    providerName: 'Kano Electric (KEDCO)',
-    category: 'electricity',
-    feeNgn: 100,
-    packages: [
-      { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
-      { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
-    ],
-  },
-  {
-    providerId: 'kaduna-electric',
-    providerName: 'Kaduna Electric (KAEDCO)',
-    category: 'electricity',
-    feeNgn: 100,
-    packages: [
-      { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
-      { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
-    ],
-  },
-  {
-    providerId: 'abuja-electric',
-    providerName: 'Abuja Electric (AEDC)',
-    category: 'electricity',
-    feeNgn: 100,
-    packages: [
-      { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
-      { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
-    ],
-  },
-  {
-    providerId: 'ikeja-electric',
-    providerName: 'Ikeja Electric (IKEDC)',
-    category: 'electricity',
-    feeNgn: 100,
-    packages: [
-      { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
-      { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
-    ],
-  },
-  {
-    providerId: 'eko-electric',
-    providerName: 'Eko Electric (EKEDC)',
-    category: 'electricity',
-    feeNgn: 100,
-    packages: [
-      { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
-      { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
-    ],
-  },
-  {
-    providerId: 'jos-electric',
-    providerName: 'Jos Electric (JEDC)',
-    category: 'electricity',
-    feeNgn: 100,
-    packages: [
-      { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
-      { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
-    ],
-  },
-  {
-    providerId: 'portharcourt-electric',
-    providerName: 'Port Harcourt Electric (PHED)',
-    category: 'electricity',
-    feeNgn: 100,
-    packages: [
-      { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
-      { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
-    ],
-  },
-  {
-    providerId: 'ibadan-electric',
-    providerName: 'Ibadan Electric (IBEDC)',
-    category: 'electricity',
-    feeNgn: 100,
-    packages: [
-      { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
-      { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
-    ],
-  },
-  {
-    providerId: 'enugu-electric',
-    providerName: 'Enugu Electric (EEDC)',
-    category: 'electricity',
-    feeNgn: 100,
-    packages: [
-      { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
-      { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
-    ],
-  },
-  {
-    providerId: 'benin-electric',
-    providerName: 'Benin Electric (BEDC)',
-    category: 'electricity',
-    feeNgn: 100,
-    packages: [
-      { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
-      { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
-    ],
-  },
-  {
-    providerId: 'yola-electric',
-    providerName: 'Yola Electric (YEDC)',
-    category: 'electricity',
-    feeNgn: 100,
-    packages: [
-      { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
-      { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
-    ],
-  },
-  {
-    providerId: 'aba-electric',
-    providerName: 'Aba Electric (APLE)',
-    category: 'electricity',
-    feeNgn: 100,
-    packages: [
-      { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
-      { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
-    ],
-  },
-  {
-    providerId: 'dstv',
-    providerName: 'DStv',
-    category: 'tv',
-    feeNgn: 100,
-    packages: [
-      { code: 'dstv-padi', name: 'DStv Padi', amountNgn: 4400 },
-      { code: 'dstv-yanga', name: 'DStv Yanga', amountNgn: 6000 },
-      { code: 'dstv-confam', name: 'DStv Confam', amountNgn: 11000 },
-      { code: 'dstv79', name: 'DStv Compact', amountNgn: 19000 },
-      { code: 'dstv3', name: 'DStv Premium', amountNgn: 44500 },
-    ],
-  },
-  {
-    providerId: 'gotv',
-    providerName: 'GOtv',
-    category: 'tv',
-    feeNgn: 100,
-    packages: [
-      { code: 'gotv-easy', name: 'GOtv Easy', amountNgn: 4000 },
-      { code: 'gotv-starter', name: 'GOtv Starter', amountNgn: 6000 },
-      { code: 'gotv-select', name: 'GOtv Select', amountNgn: 11000 },
-    ],
-  },
-  {
-    providerId: 'startimes',
-    providerName: 'StarTimes',
-    category: 'tv',
-    feeNgn: 100,
-    packages: [
-      { code: 'nova', name: 'StarTimes Nova (Dish - 1 Month)', amountNgn: 2100 },
-      { code: 'basic', name: 'StarTimes Basic (Antenna - 1 Month)', amountNgn: 4000 },
-      { code: 'smart', name: 'StarTimes Basic (Dish - 1 Month)', amountNgn: 5100 },
-      { code: 'classic', name: 'StarTimes Classic (Antenna - 1 Month)', amountNgn: 6000 },
-    ],
-  },
-  {
-    providerId: 'waec',
-    providerName: 'WAEC Result Checker PIN',
-    category: 'exam',
-    feeNgn: 200,
-    packages: [
-      { code: 'waecdirect', name: 'WAEC Result Checker PIN (WASSCE/GCE)', amountNgn: 5350 },
-    ],
-  },
-  {
-    providerId: 'jamb',
-    providerName: 'JAMB e-PIN (UTME / DE)',
-    category: 'exam',
-    feeNgn: 200,
-    packages: [
-      { code: 'utme-no-mock', name: 'JAMB UTME PIN (without mock)', amountNgn: 7200 },
-      { code: 'utme-mock', name: 'JAMB UTME PIN (with mock)', amountNgn: 8700 },
-      { code: 'de', name: 'JAMB Direct Entry PIN', amountNgn: 4700 },
-    ],
-  },
-  {
-    providerId: 'neco',
-    providerName: 'NECO Result Token',
-    category: 'exam',
-    feeNgn: 200,
-    packages: [
-      { code: 'neco-token', name: 'NECO Result Checking Token', amountNgn: 1200 },
-    ],
-  },
-];
-
 interface BilalBillsMeta {
   discos: Record<string, { id: string; name: string }>;
   cables: Record<
@@ -4863,7 +5001,7 @@ const DEFAULT_BILAL_EXAM_IDS: Record<string, string> = {
 
 let cachedLiveBillsCatalog: {
   providers: BillProviderCatalogItem[];
-  source: 'live' | 'fallback';
+  source: 'live' | 'error';
   bilalMeta: BilalBillsMeta;
   fetchedAt: number;
 } | null = null;
@@ -5056,7 +5194,7 @@ async function fetchVtpassServiceVariations(
 
 async function getLiveBillsCatalog(bilalKey = ''): Promise<{
   providers: BillProviderCatalogItem[];
-  source: 'live' | 'fallback';
+  source: 'live' | 'error';
   bilalMeta: BilalBillsMeta;
 }> {
   if (
@@ -5089,87 +5227,150 @@ async function getLiveBillsCatalog(bilalKey = ''): Promise<{
         fetchBilalBillsMeta(bilalKey),
       ]);
 
-    const merged: BillProviderCatalogItem[] = BILLS_CATALOG.map((item) => ({
-      ...item,
-      packages: item.packages.map((p) => ({ ...p })),
-    }));
+    const providers: BillProviderCatalogItem[] = [];
+    const seenElecIds = new Set<string>();
 
-    const existingElecIds = new Set(
-      merged.filter((m) => m.category === 'electricity').map((m) => m.providerId),
-    );
     if (Array.isArray(elecServicesRes?.content)) {
       for (const svc of elecServicesRes.content) {
         const sid = typeof svc.serviceID === 'string' ? svc.serviceID.trim() : '';
         const name = typeof svc.name === 'string' ? svc.name.trim() : '';
-        if (!sid || !name) continue;
-        if (!existingElecIds.has(sid)) {
-          existingElecIds.add(sid);
-          merged.push({
-            providerId: sid,
-            providerName: sanitizeGatewayBranding(name),
-            category: 'electricity',
-            feeNgn: 100,
-            packages: [
-              { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
-              { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
-            ],
-          });
-        }
+        if (!sid || !name || seenElecIds.has(sid)) continue;
+        seenElecIds.add(sid);
+        providers.push({
+          providerId: sid,
+          providerName: sanitizeGatewayBranding(name),
+          category: 'electricity',
+          feeNgn: 100,
+          packages: [
+            { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
+            { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
+          ],
+        });
       }
     }
 
-    const liveMap: Record<string, Array<{ code: string; name: string; amountNgn: number }>> = {
-      dstv: dstvVars,
-      gotv: gotvVars,
-      startimes: startimesVars,
-      waec: waecVars,
-      jamb: jambVars,
-    };
+    for (const [discoProviderId, discoMeta] of Object.entries(bilalMeta.discos)) {
+      if (seenElecIds.has(discoProviderId)) continue;
+      seenElecIds.add(discoProviderId);
+      providers.push({
+        providerId: discoProviderId,
+        providerName: sanitizeGatewayBranding(discoMeta.name),
+        category: 'electricity',
+        feeNgn: 100,
+        packages: [
+          { code: 'prepaid', name: 'Prepaid Meter Token', amountNgn: 0 },
+          { code: 'postpaid', name: 'Postpaid Bill', amountNgn: 0 },
+        ],
+      });
+    }
 
-    let liveHits = 0;
-    for (const item of merged) {
-      const livePkgs = liveMap[item.providerId];
-      const bilalCable = bilalMeta.cables[item.providerId];
-      if (Array.isArray(livePkgs) && livePkgs.length > 0) {
-        item.packages = livePkgs;
-        liveHits += 1;
-      } else if (bilalCable && bilalCable.plans.length > 0) {
-        item.packages = bilalCable.plans.map((p) => ({
-          code: `bs_${p.id}`,
-          name: p.name,
-          amountNgn: p.amountNgn,
-        }));
-        liveHits += 1;
-      }
-      if (item.category === 'exam' && bilalMeta.exams[item.providerId]?.amountNgn >= 100) {
-        if (!livePkgs || livePkgs.length === 0) {
-          item.packages = [
-            {
-              code: item.packages[0]?.code || `${item.providerId}-pin`,
-              name: bilalMeta.exams[item.providerId].name,
-              amountNgn: bilalMeta.exams[item.providerId].amountNgn,
-            },
-          ];
-          liveHits += 1;
-        }
+    const cableDefs: Array<{
+      id: string;
+      name: string;
+      liveVars: Array<{ code: string; name: string; amountNgn: number }>;
+    }> = [
+      { id: 'dstv', name: 'DStv', liveVars: dstvVars },
+      { id: 'gotv', name: 'GOtv', liveVars: gotvVars },
+      { id: 'startimes', name: 'StarTimes', liveVars: startimesVars },
+    ];
+
+    for (const cable of cableDefs) {
+      const bilalCable = bilalMeta.cables[cable.id];
+      const packages =
+        cable.liveVars.length > 0
+          ? cable.liveVars
+          : bilalCable && bilalCable.plans.length > 0
+            ? bilalCable.plans.map((p) => ({
+                code: `bs_${p.id}`,
+                name: p.name,
+                amountNgn: p.amountNgn,
+              }))
+            : [];
+      if (packages.length > 0) {
+        providers.push({
+          providerId: cable.id,
+          providerName: cable.name,
+          category: 'tv',
+          feeNgn: 100,
+          packages,
+        });
       }
     }
 
-    const bilalDiscoCount = Object.keys(bilalMeta.discos).length;
-    if (bilalDiscoCount > 0) liveHits += 1;
+    const waecPackages =
+      waecVars.length > 0
+        ? waecVars
+        : bilalMeta.exams.waec && bilalMeta.exams.waec.amountNgn >= 100
+          ? [
+              {
+                code: 'waecdirect',
+                name: bilalMeta.exams.waec.name,
+                amountNgn: bilalMeta.exams.waec.amountNgn,
+              },
+            ]
+          : [];
+    if (waecPackages.length > 0) {
+      providers.push({
+        providerId: 'waec',
+        providerName: 'WAEC Result Checker PIN',
+        category: 'exam',
+        feeNgn: 200,
+        packages: waecPackages,
+      });
+    }
 
-    const source: 'live' | 'fallback' = liveHits > 0 ? 'live' : 'fallback';
-    cachedLiveBillsCatalog = {
-      providers: merged,
-      source,
-      bilalMeta,
-      fetchedAt: Date.now(),
-    };
-    return { providers: merged, source, bilalMeta };
+    const jambPackages =
+      jambVars.length > 0
+        ? jambVars
+        : bilalMeta.exams.jamb && bilalMeta.exams.jamb.amountNgn >= 100
+          ? [
+              {
+                code: 'jamb-pin',
+                name: bilalMeta.exams.jamb.name,
+                amountNgn: bilalMeta.exams.jamb.amountNgn,
+              },
+            ]
+          : [];
+    if (jambPackages.length > 0) {
+      providers.push({
+        providerId: 'jamb',
+        providerName: 'JAMB e-PIN (UTME / DE)',
+        category: 'exam',
+        feeNgn: 200,
+        packages: jambPackages,
+      });
+    }
+
+    if (bilalMeta.exams.neco && bilalMeta.exams.neco.amountNgn >= 100) {
+      providers.push({
+        providerId: 'neco',
+        providerName: 'NECO Result Token',
+        category: 'exam',
+        feeNgn: 200,
+        packages: [
+          {
+            code: 'neco-token',
+            name: bilalMeta.exams.neco.name,
+            amountNgn: bilalMeta.exams.neco.amountNgn,
+          },
+        ],
+      });
+    }
+
+    const source: 'live' | 'error' = providers.length > 0 ? 'live' : 'error';
+    if (source === 'live') {
+      cachedLiveBillsCatalog = {
+        providers,
+        source,
+        bilalMeta,
+        fetchedAt: Date.now(),
+      };
+    }
+    return { providers, source, bilalMeta };
   } catch {
     return {
-      providers: BILLS_CATALOG,
-      source: 'fallback',
+      providers: [],
+      source: 'error',
       bilalMeta: { discos: {}, cables: {}, exams: {} },
     };
   }
@@ -5766,7 +5967,7 @@ async function payBillWithBilalsadasub(params: {
   return {
     ok: true,
     status: tokenWithUnits ? 'delivered' : 'pending',
-    tokenOrPin: tokenWithUnits || 'CONFIRMED-WC',
+    tokenOrPin: tokenWithUnits || '',
     message: sanitizeGatewayBranding(payload.message || 'Bill payment delivered!'),
   };
 }
@@ -5830,6 +6031,8 @@ export async function handleBills(
     uid: string;
     email: string;
     emailVerified: boolean;
+    displayName: string;
+    phoneNumber: string;
     idToken: string;
   };
   try {
@@ -6097,9 +6300,38 @@ export async function handleBills(
     return;
   }
 
+  const billLedgerCategory: LedgerCategory =
+    provider.category === 'electricity'
+      ? 'Electricity'
+      : provider.category === 'exam'
+        ? 'Exam Pin'
+        : 'Services';
+  const billTxId =
+    paymentMethod === 'paystack' ? `TX_PS_${paymentRef}` : `TX_BILL_${paymentRef}`;
+  const billCustomerName =
+    authUser.displayName ||
+    (authUser.email ? authUser.email.split('@')[0] : '') ||
+    phone ||
+    accountRef;
+  const billDetails = `${provider.providerName} ${pkg.name} (${accountRef})`;
+
   if (!liveBillingConfigured) {
     if (consumedWalletTxRefs.size > 5000) consumedWalletTxRefs.clear();
     consumedWalletTxRefs.add(`BILL_${paymentRef}`);
+    await writeLedgerTransactionToFirestore({
+      idToken: authUser.idToken,
+      userId: authUser.uid,
+      transactionId: billTxId,
+      category: billLedgerCategory,
+      customerName: billCustomerName,
+      customerEmail: authUser.email || '',
+      details: billDetails,
+      amountNgn: totalNgn,
+      profitNgn: provider.feeNgn,
+      status: 'pending',
+      reference: paymentRef,
+      paymentMethod,
+    });
     sendJson(res, 200, {
       ok: true,
       mode: 'admin_queue',
@@ -6177,13 +6409,28 @@ export async function handleBills(
         if (consumedWalletTxRefs.size > 5000) consumedWalletTxRefs.clear();
         consumedWalletTxRefs.add(`BILL_${paymentRef}`);
 
+        await writeLedgerTransactionToFirestore({
+          idToken: authUser.idToken,
+          userId: authUser.uid,
+          transactionId: billTxId,
+          category: billLedgerCategory,
+          customerName: billCustomerName,
+          customerEmail: authUser.email || '',
+          details: billDetails,
+          amountNgn: totalNgn,
+          profitNgn: provider.feeNgn,
+          status: deliveredCode ? 'success' : 'pending',
+          reference: paymentRef,
+          paymentMethod,
+        });
+
         sendJson(res, 200, {
           ok: true,
           mode: 'vtpass',
           status: deliveredCode ? 'delivered' : 'pending',
           vtpassConfigured: true,
           liveBillingConfigured: true,
-          tokenOrPin: deliveredCode || 'CONFIRMED-WC',
+          tokenOrPin: deliveredCode || '',
           totalNgn,
           message: sanitizeGatewayBranding(
             vtPayload.response_description || 'Bill payment delivered!',
@@ -6219,6 +6466,21 @@ export async function handleBills(
       }
       if (consumedWalletTxRefs.size > 5000) consumedWalletTxRefs.clear();
       consumedWalletTxRefs.add(`BILL_${paymentRef}`);
+
+      await writeLedgerTransactionToFirestore({
+        idToken: authUser.idToken,
+        userId: authUser.uid,
+        transactionId: billTxId,
+        category: billLedgerCategory,
+        customerName: billCustomerName,
+        customerEmail: authUser.email || '',
+        details: billDetails,
+        amountNgn: totalNgn,
+        profitNgn: provider.feeNgn,
+        status: bsPay.status === 'delivered' ? 'success' : 'pending',
+        reference: paymentRef,
+        paymentMethod,
+      });
 
       sendJson(res, 200, {
         ok: true,

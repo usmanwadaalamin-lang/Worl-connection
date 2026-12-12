@@ -365,61 +365,31 @@ export function BillsUtilitiesPanel({
 
     try {
       if (method === 'wallet') {
-        if (vtpassConfigured) {
-          const walletTxId = `WC_BILLS_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-          debitedWalletRef = await debitDataWalletForPurchase({
-            userId,
-            reference: walletTxId,
-            networkId: 'bills',
-            networkName: activeProvider.providerName.slice(0, 40),
-            planId: activeProvider.providerId,
-            planName: packageTitle.slice(0, 100),
-            validity: category.toUpperCase(),
-            phone: cleanRef.slice(0, 20),
-            amountNgn: totalNgn,
-            note: `${activeProvider.providerName} (${cleanRef})`,
+        const walletTxId = `WC_BILLS_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        debitedWalletRef = await debitDataWalletForPurchase({
+          userId,
+          reference: walletTxId,
+          networkId: 'bills',
+          networkName: activeProvider.providerName.slice(0, 40),
+          planId: activeProvider.providerId,
+          planName: packageTitle.slice(0, 100),
+          validity: category.toUpperCase(),
+          phone: cleanRef.slice(0, 20),
+          amountNgn: totalNgn,
+          note: `${activeProvider.providerName} (${cleanRef})`,
+        });
+
+        try {
+          const apiRes = await executeBillPaymentOnServer({
+            providerId: activeProvider.providerId,
+            packageCode: packageCode || 'prepaid',
+            accountRef: cleanRef,
+            amountNgn,
+            phone: contactPhone.trim() || cleanRef,
+            paymentMethod: 'wallet',
+            paymentRef: debitedWalletRef,
           });
 
-          try {
-            const apiRes = await executeBillPaymentOnServer({
-              providerId: activeProvider.providerId,
-              packageCode: packageCode || 'prepaid',
-              accountRef: cleanRef,
-              amountNgn,
-              phone: contactPhone.trim() || cleanRef,
-              paymentMethod: 'wallet',
-              paymentRef: debitedWalletRef,
-            });
-
-            await createPaidBillOrder({
-              orderId,
-              userId,
-              userName,
-              category,
-              providerId: activeProvider.providerId,
-              providerName: activeProvider.providerName,
-              accountRef: cleanRef,
-              customerName: verifiedCustomerName || undefined,
-              packageName: packageTitle,
-              amountNgn,
-              feeNgn,
-              paymentMethod: 'wallet',
-              existingWalletTxRef: debitedWalletRef,
-              tokenOrPin: apiRes.tokenOrPin || apiRes.message,
-              status: apiRes.status === 'delivered' ? 'delivered' : 'pending',
-            });
-          } catch (innerErr) {
-            await refundFailedDataPurchase({
-              userId,
-              reference: debitedWalletRef,
-              reason:
-                innerErr instanceof Error
-                  ? innerErr.message.slice(0, 200)
-                  : 'Bill vending failed — refunded to wallet',
-            });
-            throw innerErr;
-          }
-        } else {
           await createPaidBillOrder({
             orderId,
             userId,
@@ -433,8 +403,20 @@ export function BillsUtilitiesPanel({
             amountNgn,
             feeNgn,
             paymentMethod: 'wallet',
-            status: 'pending',
+            existingWalletTxRef: debitedWalletRef,
+            tokenOrPin: apiRes.tokenOrPin?.trim() || undefined,
+            status: apiRes.status === 'delivered' ? 'delivered' : 'pending',
           });
+        } catch (innerErr) {
+          await refundFailedDataPurchase({
+            userId,
+            reference: debitedWalletRef,
+            reason:
+              innerErr instanceof Error
+                ? innerErr.message.slice(0, 200)
+                : 'Bill vending failed — refunded to wallet',
+          });
+          throw innerErr;
         }
       } else {
         const payRef = await openPaystackCheckout({
@@ -450,6 +432,15 @@ export function BillsUtilitiesPanel({
           channelId: 'svc_bills',
           expectedAmountNgn: totalNgn,
           billingCycle: 'once',
+          categoryHint:
+            category === 'electricity'
+              ? 'Electricity'
+              : category === 'exam'
+                ? 'Exam Pin'
+                : 'Services',
+          customerName: verifiedCustomerName || userName,
+          details: `${activeProvider.providerName} ${packageTitle} (${cleanRef})`,
+          profitNgn: feeNgn,
         });
 
         await createPaidBillOrder({
@@ -617,7 +608,13 @@ export function BillsUtilitiesPanel({
       {loadingCatalog ? (
         <div className="py-10 flex items-center justify-center gap-2 text-sm text-slate-500 dark:text-slate-400">
           <Loader2 className="w-4 h-4 animate-spin" />
-          <span>Loading billers...</span>
+          <span>Loading live billers...</span>
+        </div>
+      ) : categoryProviders.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/40 p-6 text-center space-y-2">
+          <p className="text-xs text-slate-600 dark:text-slate-300">
+            Unable to load live billers for this category right now.
+          </p>
         </div>
       ) : (
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-4 space-y-3.5">
@@ -826,7 +823,7 @@ export function BillsUtilitiesPanel({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <button
               type="button"
-              disabled={submitting || walletBalance < totalNgn}
+              disabled={submitting || !activeProvider || !selectedPackage || walletBalance < totalNgn}
               onClick={() => void handleSubmitOrder('wallet')}
               className="min-h-[44px] w-full rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-semibold text-sm px-4 py-2.5 flex items-center justify-center gap-2 transition cursor-pointer tabular-nums"
             >
@@ -842,7 +839,7 @@ export function BillsUtilitiesPanel({
 
             <button
               type="button"
-              disabled={submitting}
+              disabled={submitting || !activeProvider || !selectedPackage}
               onClick={() => void handleSubmitOrder('paystack')}
               className="min-h-[44px] w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 text-slate-800 dark:text-slate-100 font-semibold text-sm px-4 py-2.5 flex items-center justify-center gap-2 transition cursor-pointer tabular-nums"
             >

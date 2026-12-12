@@ -62,7 +62,9 @@ export async function fetchSmePlugCatalog(
           ? 'vtpass'
           : payload.source === 'smeplug'
             ? 'smeplug'
-            : 'fallback',
+            : payload.source === 'unconfigured'
+              ? 'unconfigured'
+              : 'error',
     warning: typeof payload.warning === 'string' ? payload.warning : undefined,
     networks: Array.isArray(payload.networks) ? payload.networks : [],
     plans: Array.isArray(payload.plans) ? payload.plans : [],

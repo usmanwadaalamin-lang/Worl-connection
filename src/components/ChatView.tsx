@@ -4299,6 +4299,9 @@ export function ChatView({
                         expectedAmountNgn: effectivePriceNgn,
                         billingCycle: channelCycle,
                         expectedSubaccountCode: activeChannel.paystackSubaccountCode,
+                        categoryHint: 'VIP Class',
+                        customerName: currentUser.name,
+                        details: `VIP Channel: ${activeChannel.name} (${channelCycle})`,
                       });
                       await completePaystackChannelJoin({
                         reference: verified.reference,

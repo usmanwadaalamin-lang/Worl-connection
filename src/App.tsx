@@ -19,6 +19,7 @@ import {
   LogOut,
   MessageSquare,
   Plus,
+  Sheet,
   Store,
   Tv,
   User as UserIcon,
@@ -112,6 +113,8 @@ import { PWAInstallBanner } from './components/PWAInstallBanner';
 import { NotificationPromptBanner } from './components/NotificationPromptBanner';
 import { ServicesHubModal } from './components/ServicesHubModal';
 import { AdminChannelDriveModal } from './components/AdminChannelDriveModal';
+import { AdminBusinessLedger } from './components/admin/AdminBusinessLedger';
+import { UsyFxAcademyClassroom } from './components/academy/UsyFxAcademyClassroom';
 
 const SETTINGS_STORAGE_KEY = 'al_amana_settings_v2';
 
@@ -285,6 +288,16 @@ export default function App() {
     authUser?.email &&
       authUser.email.toLowerCase() === 'usmanwadaalamin@gmail.com' &&
       authUser.emailVerified,
+  );
+  const isAdminUser = useMemo(
+    () =>
+      isOwnerAdmin ||
+      Boolean(
+        authUid &&
+          isEmailVerified &&
+          rawUsers.some((u) => u.id === authUid && u.role === 'admin'),
+      ),
+    [isOwnerAdmin, authUid, isEmailVerified, rawUsers],
   );
 
   useEffect(() => {
@@ -547,6 +560,11 @@ export default function App() {
             avatarUrl: String(data.avatarUrl ?? ''),
             isOnline: Boolean(data.isOnline),
             lastActiveAtMs,
+            role:
+              data.role === 'admin' || data.role === 'student'
+                ? data.role
+                : undefined,
+            isVip: Boolean(data.isVip),
           };
         });
         setRawUsers(list);
@@ -2134,6 +2152,7 @@ export default function App() {
       badge: unreadChatsCount,
     },
     { id: 'updates', label: t.navUpdates, icon: CircleDot },
+    { id: 'academy', label: t.navAcademy, icon: GraduationCap },
     {
       id: 'communities',
       label: t.navCommunities,
@@ -2219,6 +2238,26 @@ export default function App() {
               <span className="hidden md:inline">{t.servicesHubNavBtn}</span>
             </button>
 
+            {isAdminUser && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileThreadOpen(false);
+                  setTab('ledger');
+                }}
+                aria-label={t.adminLedgerNavBtn}
+                title={t.adminLedgerNavBtn}
+                className={`min-h-[38px] min-w-[38px] sm:min-h-[40px] sm:min-w-[40px] sm:px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
+                  tab === 'ledger'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60'
+                }`}
+              >
+                <Sheet className="w-4 h-4 shrink-0" />
+                <span className="hidden md:inline">{t.navLedger}</span>
+              </button>
+            )}
+
             {isOwnerAdmin && (
               <button
                 type="button"
@@ -2239,25 +2278,25 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
-                setActiveServiceTab('courses');
-                setServicesHubOpen(true);
+                setMobileThreadOpen(false);
+                setTab('academy');
               }}
-              aria-label={t.coursesTitle}
-              title={t.coursesTitle}
+              aria-label={t.navAcademy}
+              title={t.navAcademy}
               className={`min-h-[38px] min-w-[38px] sm:min-h-[40px] sm:min-w-[40px] sm:px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
-                servicesHubOpen && activeServiceTab === 'courses'
-                  ? 'bg-sky-600 text-white shadow-xs'
+                tab === 'academy'
+                  ? 'bg-emerald-600 text-white shadow-xs'
                   : 'bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-700/80'
               }`}
             >
               <GraduationCap
                 className={`w-4 h-4 shrink-0 ${
-                  servicesHubOpen && activeServiceTab === 'courses'
+                  tab === 'academy'
                     ? 'text-white'
-                    : 'text-sky-600 dark:text-sky-400'
+                    : 'text-emerald-600 dark:text-emerald-400'
                 }`}
               />
-              <span className="hidden md:inline">{t.serviceTabCourses}</span>
+              <span className="hidden md:inline">{t.navAcademy}</span>
             </button>
 
             <button
@@ -2322,7 +2361,9 @@ export default function App() {
         className={`w-full max-w-[1600px] mx-auto ${
           tab === 'chat'
             ? 'flex-1 min-h-0 flex flex-col lg:grid lg:flex-none lg:grid-cols-[248px_minmax(0,1fr)] items-stretch lg:items-start'
-            : 'grid grid-cols-1 items-start lg:grid-cols-[248px_minmax(0,1fr)] xl:grid-cols-[248px_minmax(0,1fr)_312px]'
+            : tab === 'academy' || tab === 'ledger'
+              ? 'grid grid-cols-1 items-start lg:grid-cols-[248px_minmax(0,1fr)]'
+              : 'grid grid-cols-1 items-start lg:grid-cols-[248px_minmax(0,1fr)] xl:grid-cols-[248px_minmax(0,1fr)_312px]'
         } ${
           isMobileChatThread
             ? 'px-0 py-0 lg:px-6 lg:py-4 gap-0 lg:gap-5'
@@ -2456,25 +2497,43 @@ export default function App() {
 
                 <button
                   type="button"
-                  onClick={() => {
-                    setActiveServiceTab('courses');
-                    setServicesHubOpen(true);
-                  }}
+                  onClick={() => setTab('academy')}
                   className={`w-full min-h-[38px] px-3 rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-2.5 whitespace-nowrap ${
-                    servicesHubOpen && activeServiceTab === 'courses'
-                      ? 'bg-sky-600 text-white'
+                    tab === 'academy'
+                      ? 'bg-emerald-600 text-white'
                       : 'text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
                   }`}
                 >
                   <GraduationCap
                     className={`w-4 h-4 shrink-0 ${
-                      servicesHubOpen && activeServiceTab === 'courses'
+                      tab === 'academy'
                         ? 'text-white'
-                        : 'text-sky-600 dark:text-sky-400'
+                        : 'text-emerald-600 dark:text-emerald-400'
                     }`}
                   />
-                  <span className="truncate">{t.serviceTabCourses}</span>
+                  <span className="truncate">Usy FX {t.navAcademy}</span>
                 </button>
+
+                {isAdminUser && (
+                  <button
+                    type="button"
+                    onClick={() => setTab('ledger')}
+                    className={`w-full min-h-[38px] px-3 rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-2.5 whitespace-nowrap ${
+                      tab === 'ledger'
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-emerald-700 dark:text-emerald-300 hover:bg-white dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <Sheet
+                      className={`w-4 h-4 shrink-0 ${
+                        tab === 'ledger'
+                          ? 'text-white'
+                          : 'text-emerald-600 dark:text-emerald-400'
+                      }`}
+                    />
+                    <span className="truncate">{t.adminLedgerNavBtn}</span>
+                  </button>
+                )}
 
                 {isOwnerAdmin && (
                   <button
@@ -2686,6 +2745,32 @@ export default function App() {
             />
           )}
 
+          {tab === 'academy' && (
+            <UsyFxAcademyClassroom
+              currentUser={currentUser}
+              userEmail={authUser?.email || ''}
+              emailVerified={isEmailVerified}
+              lang={settings.language}
+              walletBalanceNgn={dataWallet?.balanceNgn ?? 0}
+              onOpenFundWallet={() => {
+                setBuyDataInitialFund(true);
+                setBuyDataModalOpen(true);
+              }}
+              onNotify={(msg) => setToast(msg)}
+            />
+          )}
+
+          {tab === 'ledger' && isAdminUser && (
+            <AdminBusinessLedger
+              isAdmin={isAdminUser}
+              adminUid={currentUser.id}
+              users={users}
+              channels={channels}
+              lang={settings.language}
+              onNotify={(msg) => setToast(msg)}
+            />
+          )}
+
           {tab === 'communities' && (
             <CommunitiesView
               groups={groups}
@@ -2769,8 +2854,8 @@ export default function App() {
           )}
         </main>
 
-        {/* Desktop Right Rail (shown on feed/communities/notifications/profile tabs so ChatView stays ultra-wide) */}
-        {tab !== 'chat' && (
+        {/* Desktop Right Rail (shown on feed/communities/notifications/profile tabs so ChatView, Academy & Ledger stay wide) */}
+        {tab !== 'chat' && tab !== 'academy' && tab !== 'ledger' && (
           <DeepThinkPanel
             users={users}
             currentUserId={currentUser.id}
@@ -2797,7 +2882,7 @@ export default function App() {
       {!isMobileChatThread && (
         <nav
           aria-label="Mobile Navigation"
-          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 min-h-[64px] pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-t border-slate-200/70 dark:border-slate-800/80 grid grid-cols-5 items-center shadow-[0_-4px_20px_rgba(15,23,42,0.04)]"
+          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 min-h-[64px] pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-t border-slate-200/70 dark:border-slate-800/80 grid grid-cols-6 items-center shadow-[0_-4px_20px_rgba(15,23,42,0.04)]"
         >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -3093,6 +3178,10 @@ export default function App() {
           setServicesHubOpen(false);
           setBuyDataInitialFund(true);
           setBuyDataModalOpen(true);
+        }}
+        onOpenAcademy={() => {
+          setMobileThreadOpen(false);
+          setTab('academy');
         }}
         onToast={(msg) => setToast(msg)}
       />

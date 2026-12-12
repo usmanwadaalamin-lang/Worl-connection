@@ -43,6 +43,7 @@ export interface Translations {
   // Nav
   navHome: string;
   navUpdates: string;
+  navAcademy: string;
   navCommunities: string;
   navSearch: string;
   navChat: string;
@@ -742,6 +743,8 @@ export interface Translations {
   liveMapAuthFailedErr: string;
   liveMapShareStartedToast: string;
   liveMapShareStoppedToast: string;
+  navLedger: string;
+  adminLedgerNavBtn: string;
 }
 
 const HAUSA: Translations = {
@@ -785,6 +788,7 @@ const HAUSA: Translations = {
   otpSentInfoPrefix: 'An tura lambar tabbatarwa ta SMS zuwa',
   navHome: 'Sabuntawa',
   navUpdates: 'Sabuntawa',
+  navAcademy: 'Makaranta',
   navCommunities: 'Abokai',
   navSearch: 'Nema',
   navChat: 'Tattaunawa',
@@ -1263,7 +1267,7 @@ const HAUSA: Translations = {
   refreshPlansBtn: 'Sabunta Tsare-tsare',
   plansLoadingLabel: 'Ana loda tsare-tsaren data...',
   noPlansForNetwork: 'Babu tsare-tsaren data a kan wannan layin a yanzu.',
-  smePlugNotConfiguredNotice: 'Ba a kunna hanyar sayen data ta USY FX a server ba tukuna. Ana nuna tsare-tsaren samfuri.',
+  smePlugNotConfiguredNotice: 'Ba a sa makullin API na sayen data/kati na gaske a Secrets ba tukuna (BILALSADASUB_API_KEY, VTPASS_API_KEY + VTPASS_SECRET_KEY, ko SMEPLUG_API_KEY). Babu tsare-tsaren bogi da za a nuna.',
   receiptTitle: 'An Tura Data Cikin Nasara!',
   receiptRefLabel: 'Lambar Shaida (Ref)',
   receiptProviderRefLabel: 'Lambar USY FX',
@@ -1503,6 +1507,8 @@ const HAUSA: Translations = {
     'An sami matsalar loda Google Maps. Za ka iya buɗe wurin kai tsaye a manhajar Google Maps.',
   liveMapShareStartedToast: 'An fara yaɗa inda kake kai tsaye cikin wannan hirar.',
   liveMapShareStoppedToast: 'An dakatar da yaɗa wurinka.',
+  navLedger: 'Ledger',
+  adminLedgerNavBtn: 'Littafin Kasuwanci (Ledger)',
 };
 
 const ENGLISH: Translations = {
@@ -1546,6 +1552,7 @@ const ENGLISH: Translations = {
   otpSentInfoPrefix: 'An SMS verification code was sent to',
   navHome: 'Updates',
   navUpdates: 'Updates',
+  navAcademy: 'Academy',
   navCommunities: 'Friends',
   navSearch: 'Search',
   navChat: 'Chats',
@@ -2023,7 +2030,7 @@ const ENGLISH: Translations = {
   refreshPlansBtn: 'Refresh Plans',
   plansLoadingLabel: 'Loading live data plans...',
   noPlansForNetwork: 'No data plans available for this network right now.',
-  smePlugNotConfiguredNotice: 'USY FX live data delivery is not activated on the server yet. Showing sample plans.',
+  smePlugNotConfiguredNotice: 'No live VTU API key is set in server Secrets yet (BILALSADASUB_API_KEY, VTPASS_API_KEY + VTPASS_SECRET_KEY, or SMEPLUG_API_KEY). No sample or mock plans are displayed.',
   receiptTitle: 'Data Purchase Receipt',
   receiptRefLabel: 'Reference',
   receiptProviderRefLabel: 'USY FX Ref',
@@ -2263,6 +2270,8 @@ const ENGLISH: Translations = {
     'Could not load the interactive map right now. You can still open the coordinates in Google Maps.',
   liveMapShareStartedToast: 'Live location sharing started in this chat.',
   liveMapShareStoppedToast: 'Live location sharing stopped.',
+  navLedger: 'Ledger',
+  adminLedgerNavBtn: 'Business Ledger',
 };
 
 export function getTranslations(lang: Language): Translations {

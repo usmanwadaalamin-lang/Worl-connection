@@ -51,7 +51,7 @@ function cleanId(raw: string, prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-async function applyAtomicServicePayment(params: {
+export async function applyAtomicServicePayment(params: {
   tx: Transaction;
   userId: string;
   serviceKey: 'bills' | 'pro_ai' | 'escrow' | 'verified' | 'course';

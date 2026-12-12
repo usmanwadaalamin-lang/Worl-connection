@@ -1,4 +1,5 @@
-import { PaystackBankOption, VipBillingCycle } from '../types/social';
+import { auth } from './firebase';
+import { LedgerCategory, PaystackBankOption, VipBillingCycle } from '../types/social';
 
 declare global {
   interface Window {
@@ -21,30 +22,6 @@ declare global {
   }
 }
 
-export const NIGERIAN_BANKS_FALLBACK: PaystackBankOption[] = [
-  { name: 'OPay Digital Services Limited (OPay)', code: '999992' },
-  { name: 'PalmPay', code: '999991' },
-  { name: 'Moniepoint MFB', code: '50515' },
-  { name: 'Kuda Bank', code: '50211' },
-  { name: 'Access Bank', code: '044' },
-  { name: 'Guaranty Trust Bank (GTBank)', code: '058' },
-  { name: 'United Bank For Africa (UBA)', code: '033' },
-  { name: 'Zenith Bank', code: '057' },
-  { name: 'First Bank of Nigeria', code: '011' },
-  { name: 'Fidelity Bank', code: '070' },
-  { name: 'First City Monument Bank (FCMB)', code: '214' },
-  { name: 'Union Bank of Nigeria', code: '032' },
-  { name: 'Sterling Bank', code: '232' },
-  { name: 'Stanbic IBTC Bank', code: '221' },
-  { name: 'Wema Bank', code: '035' },
-  { name: 'Ecobank Nigeria', code: '050' },
-  { name: 'Polaris Bank', code: '076' },
-  { name: 'Keystone Bank', code: '082' },
-  { name: 'Jaiz Bank', code: '301' },
-  { name: 'TAJ Bank', code: '302' },
-  { name: 'Lotus Bank', code: '303' },
-  { name: 'Providus Bank', code: '101' },
-];
 
 export interface VerifiedPaystackResult {
   verified: boolean;
@@ -256,9 +233,45 @@ export async function fetchNigerianBanks(): Promise<PaystackBankOption[]> {
       return data.banks;
     }
   } catch {
-    // Use reliable built-in fallback list
+    // Retry directly against Paystack live public Nigerian banks endpoint
   }
-  return NIGERIAN_BANKS_FALLBACK;
+
+  try {
+    const directRes = await fetch(
+      'https://api.paystack.co/bank?country=nigeria&perPage=200',
+      {
+        method: 'GET',
+        headers: { 'Content-Type': 'application/json' },
+      },
+    );
+    const directPayload = (await directRes.json().catch(() => ({}))) as {
+      status?: boolean;
+      data?: Array<{ name?: unknown; code?: unknown; active?: unknown }>;
+    };
+    if (
+      directRes.ok &&
+      directPayload.status &&
+      Array.isArray(directPayload.data)
+    ) {
+      const seenCodes = new Set<string>();
+      const banks: PaystackBankOption[] = [];
+      for (const item of directPayload.data) {
+        if (item.active === false) continue;
+        const name = typeof item.name === 'string' ? item.name.trim() : '';
+        const code = typeof item.code === 'string' ? item.code.trim() : '';
+        if (!name || !code || seenCodes.has(code)) continue;
+        seenCodes.add(code);
+        banks.push({ name, code });
+      }
+      if (banks.length > 0) {
+        banks.sort((a, b) => a.name.localeCompare(b.name));
+        return banks;
+      }
+    }
+  } catch {
+    // Upstream unreachable
+  }
+  return [];
 }
 
 export async function resolveNigerianBankAccount(params: {
@@ -492,6 +505,10 @@ export async function verifyPaystackPaymentOnServer(params: {
   expectedAmountNgn: number;
   billingCycle: VipBillingCycle;
   expectedSubaccountCode?: string;
+  categoryHint?: LedgerCategory;
+  customerName?: string;
+  details?: string;
+  profitNgn?: number;
 }): Promise<VerifiedPaystackResult> {
   const qs = new URLSearchParams({
     reference: params.reference.trim(),
@@ -503,15 +520,36 @@ export async function verifyPaystackPaymentOnServer(params: {
     qs.set('expectedSubaccountCode', params.expectedSubaccountCode.trim());
   }
 
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (auth.currentUser) {
+    try {
+      const idToken = await auth.currentUser.getIdToken();
+      if (idToken) {
+        headers.Authorization = `Bearer ${idToken}`;
+      }
+    } catch {
+      // Proceed without auth header if token lookup fails transiently
+    }
+  }
+
   const res = await fetch(`/api/verify-paystack?${qs.toString()}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({
       reference: params.reference,
       channelId: params.channelId,
       expectedAmountNgn: Math.round(params.expectedAmountNgn),
       billingCycle: params.billingCycle,
       expectedSubaccountCode: params.expectedSubaccountCode?.trim() || undefined,
+      categoryHint: params.categoryHint,
+      customerName: params.customerName?.trim() || undefined,
+      details: params.details?.trim() || undefined,
+      profitNgn:
+        typeof params.profitNgn === 'number' && Number.isFinite(params.profitNgn)
+          ? Math.round(params.profitNgn)
+          : undefined,
     }),
   });
 

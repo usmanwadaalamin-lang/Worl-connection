@@ -488,6 +488,9 @@ export function PaidCoursesPanel({
           channelId: `svc_course_${course.courseId}`,
           expectedAmountNgn: course.priceNgn,
           billingCycle: 'once',
+          categoryHint: 'Course',
+          customerName: userName,
+          details: `Course: ${course.title}`,
         });
         paystackRef = verified.reference;
       }

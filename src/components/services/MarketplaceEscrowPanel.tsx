@@ -247,6 +247,9 @@ export function MarketplaceEscrowPanel({
           channelId: `svc_escrow_${listing.listingId}`,
           expectedAmountNgn: listing.priceNgn,
           billingCycle: 'once',
+          categoryHint: 'Services',
+          customerName: userName,
+          details: `Escrow: ${listing.title}`,
         });
         paystackRef = verified.reference;
       }

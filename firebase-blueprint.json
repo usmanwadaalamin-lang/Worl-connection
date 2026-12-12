@@ -42,6 +42,13 @@
           "type": "string",
           "format": "date-time"
         },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "student"]
+        },
+        "isVip": {
+          "type": "boolean"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -1931,6 +1938,180 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["enrollmentId", "courseId", "courseTitle", "creatorId", "userId", "userName", "grossAmountNgn", "platformFeeNgn", "creatorShareNgn", "paymentMethod", "paymentRef", "createdAt"]
+    },
+    "AcademyCourseDoc": {
+      "title": "AcademyCourseDoc",
+      "description": "Structured Usy FX Academy LMS course managed solely by admins (users/{uid}.role == 'admin').",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "instructorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "instructorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "category": { "type": "string", "enum": ["forex", "price_action", "risk_management", "psychology", "fundamentals", "other"] },
+        "accessLevel": { "type": "string", "enum": ["free", "vip", "paid"] },
+        "priceNgn": { "type": "integer" },
+        "coverImageUrl": { "type": "string", "minLength": 0, "maxLength": 1024 },
+        "modulesCount": { "type": "integer" },
+        "lessonsCount": { "type": "integer" },
+        "enrolledCount": { "type": "integer" },
+        "lessonOutline": { "type": "array", "description": "Bounded syllabus outline up to 100 lesson descriptors." },
+        "status": { "type": "string", "enum": ["active", "draft"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["courseId", "instructorId", "instructorName", "title", "description", "category", "accessLevel", "priceNgn", "modulesCount", "lessonsCount", "enrolledCount", "lessonOutline", "status", "createdAt", "updatedAt"]
+    },
+    "AcademyLessonDoc": {
+      "title": "AcademyLessonDoc",
+      "description": "Usy FX Academy lesson with module/week metadata, YouTube embed URL, text notes, Cloudinary chart/PDF attachments, quiz, and assignment.",
+      "type": "object",
+      "properties": {
+        "lessonId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "instructorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "moduleIndex": { "type": "integer" },
+        "moduleTitle": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "orderIndex": { "type": "integer" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 12000 },
+        "videoUrl": { "type": "string", "minLength": 0, "maxLength": 512, "pattern": "^(|https?://.*)$" },
+        "durationLabel": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "isFreePreview": { "type": "boolean" },
+        "attachments": { "type": "array", "description": "Up to 10 Cloudinary image/PDF attachments." },
+        "quizQuestions": { "type": "array", "description": "Up to 25 multiple-choice quiz questions." },
+        "passingScorePct": { "type": "integer" },
+        "assignmentPrompt": { "type": "string", "minLength": 0, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["lessonId", "courseId", "instructorId", "moduleIndex", "moduleTitle", "orderIndex", "title", "notes", "durationLabel", "isFreePreview", "attachments", "quizQuestions", "passingScorePct", "createdAt", "updatedAt"]
+    },
+    "AcademyLessonCommentDoc": {
+      "title": "AcademyLessonCommentDoc",
+      "description": "Q&A question or reply posted beneath an Academy lesson.",
+      "type": "object",
+      "properties": {
+        "commentId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lessonId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "parentCommentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorHandle": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^@[a-zA-Z0-9_]+$" },
+        "authorAvatarUrl": { "type": "string", "minLength": 0, "maxLength": 160000 },
+        "isInstructor": { "type": "boolean" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["commentId", "courseId", "lessonId", "authorId", "authorName", "authorHandle", "isInstructor", "text", "createdAt"]
+    },
+    "AcademySubmissionDoc": {
+      "title": "AcademySubmissionDoc",
+      "description": "Student written assignment submission and admin instructor grade/feedback.",
+      "type": "object",
+      "properties": {
+        "submissionId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lessonId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "userHandle": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^@[a-zA-Z0-9_]+$" },
+        "answerText": { "type": "string", "minLength": 1, "maxLength": 6000 },
+        "attachmentUrl": { "type": "string", "minLength": 0, "maxLength": 1024 },
+        "attachmentName": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["submitted", "graded"] },
+        "gradeScore": { "type": "integer" },
+        "feedback": { "type": "string", "minLength": 0, "maxLength": 2000 },
+        "gradedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["submissionId", "courseId", "lessonId", "userId", "userName", "userHandle", "answerText", "status", "createdAt", "updatedAt"]
+    },
+    "AcademyEnrollmentDoc": {
+      "title": "AcademyEnrollmentDoc",
+      "description": "Student enrollment record unlocking an Academy course via free, VIP, wallet, Paystack, or admin grant.",
+      "type": "object",
+      "properties": {
+        "enrollmentId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "accessType": { "type": "string", "enum": ["free", "vip", "paid", "admin_granted"] },
+        "status": { "type": "string", "enum": ["active", "revoked"] },
+        "paymentMethod": { "type": "string", "enum": ["free", "vip", "wallet", "paystack", "admin"] },
+        "paymentRef": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "grossAmountNgn": { "type": "integer" },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["enrollmentId", "courseId", "courseTitle", "userId", "userName", "accessType", "status", "paymentMethod", "grossAmountNgn", "grantedBy", "createdAt", "updatedAt"]
+    },
+    "AcademyProgressDoc": {
+      "title": "AcademyProgressDoc",
+      "description": "Per-student lesson completions, quiz scores, percentage progress, and Certificate of Completion issuance.",
+      "type": "object",
+      "properties": {
+        "progressId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "completedLessonIds": { "type": "array", "description": "Up to 100 completed lesson IDs." },
+        "quizScores": { "type": "object", "description": "Map of lessonId to quiz score details." },
+        "passedQuizLessonIds": { "type": "array", "description": "Up to 100 quiz-passed lesson IDs." },
+        "completionPercent": { "type": "integer" },
+        "certificateId": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "certificateIssuedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["progressId", "courseId", "userId", "studentName", "completedLessonIds", "quizScores", "passedQuizLessonIds", "completionPercent", "createdAt", "updatedAt"]
+    },
+    "LedgerTransactionDoc": {
+      "title": "LedgerTransactionDoc",
+      "description": "Company business ledger transaction logged automatically from Paystack/VTU endpoints or entered manually by admins.",
+      "type": "object",
+      "properties": {
+        "transactionId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": {
+          "type": "string",
+          "enum": ["VIP Class", "Course", "Airtime", "Data", "Electricity", "Exam Pin", "Manual Income", "Manual Expense", "Services", "Wallet Top-up"]
+        },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "customerEmail": { "type": "string", "minLength": 0, "maxLength": 254 },
+        "details": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "amountNgn": { "type": "integer" },
+        "profitNgn": { "type": "integer" },
+        "status": { "type": "string", "enum": ["success", "pending", "failed", "refunded", "recorded"] },
+        "reference": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "paymentMethod": { "type": "string", "enum": ["paystack", "wallet", "bank_transfer", "cash", "gateway", "expense"] },
+        "entrySource": { "type": "string", "enum": ["auto", "manual"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "transactionId",
+        "userId",
+        "category",
+        "customerName",
+        "customerEmail",
+        "details",
+        "amountNgn",
+        "profitNgn",
+        "status",
+        "reference",
+        "paymentMethod",
+        "entrySource",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -2093,6 +2274,34 @@
     "/courseEnrollments/{enrollmentId}": {
       "schema": { "$ref": "#/entities/CourseEnrollmentDoc" },
       "description": "Verified student enrollments unlocking course lessons."
+    },
+    "/academyCourses/{courseId}": {
+      "schema": { "$ref": "#/entities/AcademyCourseDoc" },
+      "description": "Usy FX Academy LMS courses created and maintained solely by admins."
+    },
+    "/academyCourses/{courseId}/lessons/{lessonId}": {
+      "schema": { "$ref": "#/entities/AcademyLessonDoc" },
+      "description": "Usy FX Academy lessons readable by admins, VIP students, or enrolled students."
+    },
+    "/academyCourses/{courseId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/AcademyLessonCommentDoc" },
+      "description": "Q&A comments and instructor/student replies under Academy lessons."
+    },
+    "/academyCourses/{courseId}/submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/AcademySubmissionDoc" },
+      "description": "Written assignment submissions and instructor grades/feedback."
+    },
+    "/academyEnrollments/{enrollmentId}": {
+      "schema": { "$ref": "#/entities/AcademyEnrollmentDoc" },
+      "description": "Enrollment records granting Academy course access."
+    },
+    "/academyProgress/{progressId}": {
+      "schema": { "$ref": "#/entities/AcademyProgressDoc" },
+      "description": "Per-student completion tracking, quiz results, and certificates."
+    },
+    "/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/LedgerTransactionDoc" },
+      "description": "Admin Business Ledger transactions auto-logged from Paystack & VTU endpoints or recorded manually by admins."
     }
   }
 }

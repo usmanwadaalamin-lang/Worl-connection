@@ -1,4 +1,4 @@
-export type TabId = 'chat' | 'updates' | 'communities' | 'notifications' | 'profile';
+export type TabId = 'chat' | 'updates' | 'academy' | 'communities' | 'notifications' | 'profile' | 'ledger';
 
 export type ActiveConversation =
   | { kind: 'deep_think' }
@@ -17,6 +17,8 @@ export interface UserProfile {
   followingCount: number;
   isOnline?: boolean;
   lastActiveAtMs?: number;
+  role?: 'admin' | 'student';
+  isVip?: boolean;
 }
 
 export interface CommentItem {
@@ -359,7 +361,7 @@ export interface SmePlugCatalogResponse {
   vtpassConfigured?: boolean;
   smeplugConfigured?: boolean;
   provider?: DataGatewayProvider;
-  source: 'bilalsadasub' | 'smeplug' | 'vtpass' | 'fallback';
+  source: 'bilalsadasub' | 'smeplug' | 'vtpass' | 'unconfigured' | 'error';
   warning?: string;
   networks: SmePlugNetworkItem[];
   plans: SmePlugDataPlanItem[];
@@ -435,7 +437,7 @@ export interface BillsCatalogResponse {
   vtpassConfigured: boolean;
   bilalsadasubConfigured?: boolean;
   liveBillingConfigured?: boolean;
-  catalogSource?: 'live' | 'fallback';
+  catalogSource?: 'live' | 'error';
   providers: BillProviderCatalogItem[];
   fees: Record<BillCategory, number>;
 }
@@ -595,5 +597,218 @@ export interface ChatLiveLocation {
   heading?: number;
   active: boolean;
   expiresAtMs: number;
+  updatedAtMs: number;
+}
+
+// ============================================================================
+// USY FX ACADEMY CLASSROOM (LMS)
+// ============================================================================
+
+export type AcademyCategory =
+  | 'forex'
+  | 'price_action'
+  | 'risk_management'
+  | 'psychology'
+  | 'fundamentals'
+  | 'other';
+
+export type AcademyAccessLevel = 'free' | 'vip' | 'paid';
+
+export interface AcademyLessonOutlineItem {
+  lessonId: string;
+  moduleIndex: number;
+  moduleTitle: string;
+  orderIndex: number;
+  title: string;
+  durationLabel: string;
+  hasQuiz: boolean;
+  hasAssignment: boolean;
+  isFreePreview: boolean;
+}
+
+export interface AcademyCourseItem {
+  id: string;
+  courseId: string;
+  instructorId: string;
+  instructorName: string;
+  title: string;
+  description: string;
+  category: AcademyCategory;
+  accessLevel: AcademyAccessLevel;
+  priceNgn: number;
+  coverImageUrl?: string;
+  modulesCount: number;
+  lessonsCount: number;
+  enrolledCount: number;
+  lessonOutline: AcademyLessonOutlineItem[];
+  status: 'active' | 'draft';
+  createdAt: string;
+  createdAtMs: number;
+}
+
+export interface AcademyLessonAttachment {
+  id: string;
+  name: string;
+  url: string;
+  kind: 'image' | 'pdf';
+}
+
+export interface AcademyQuizQuestion {
+  id: string;
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation?: string;
+}
+
+export interface AcademyLessonItem {
+  id: string;
+  lessonId: string;
+  courseId: string;
+  instructorId: string;
+  moduleIndex: number;
+  moduleTitle: string;
+  orderIndex: number;
+  title: string;
+  notes: string;
+  videoUrl?: string;
+  durationLabel: string;
+  isFreePreview: boolean;
+  attachments: AcademyLessonAttachment[];
+  quizQuestions: AcademyQuizQuestion[];
+  passingScorePct: number;
+  assignmentPrompt?: string;
+  createdAt: string;
+  createdAtMs: number;
+}
+
+export interface AcademyEnrollmentItem {
+  id: string;
+  enrollmentId: string;
+  courseId: string;
+  courseTitle: string;
+  userId: string;
+  userName: string;
+  accessType: 'free' | 'vip' | 'paid' | 'admin_granted';
+  status: 'active' | 'revoked';
+  paymentMethod: 'free' | 'vip' | 'wallet' | 'paystack' | 'admin';
+  paymentRef?: string;
+  grossAmountNgn: number;
+  grantedBy: string;
+  createdAt: string;
+  createdAtMs: number;
+}
+
+export interface AcademyLessonQuizScore {
+  scorePct: number;
+  correctCount: number;
+  totalQuestions: number;
+  passed: boolean;
+  updatedAtMs: number;
+}
+
+export interface AcademyProgressItem {
+  id: string;
+  progressId: string;
+  courseId: string;
+  userId: string;
+  studentName: string;
+  completedLessonIds: string[];
+  quizScores: Record<string, AcademyLessonQuizScore>;
+  passedQuizLessonIds: string[];
+  completionPercent: number;
+  certificateId?: string;
+  certificateIssuedAt?: string;
+  certificateIssuedAtMs?: number;
+  updatedAtMs: number;
+}
+
+export interface AcademyAssignmentSubmission {
+  id: string;
+  submissionId: string;
+  courseId: string;
+  lessonId: string;
+  userId: string;
+  userName: string;
+  userHandle: string;
+  answerText: string;
+  attachmentUrl?: string;
+  attachmentName?: string;
+  status: 'submitted' | 'graded';
+  gradeScore?: number;
+  feedback?: string;
+  gradedBy?: string;
+  createdAt: string;
+  createdAtMs: number;
+  updatedAt: string;
+  updatedAtMs: number;
+}
+
+export interface AcademyLessonComment {
+  id: string;
+  commentId: string;
+  courseId: string;
+  lessonId: string;
+  parentCommentId?: string;
+  authorId: string;
+  authorName: string;
+  authorHandle: string;
+  authorAvatarUrl?: string;
+  isInstructor: boolean;
+  text: string;
+  createdAt: string;
+  createdAtMs: number;
+}
+
+// ============================================================================
+// ADMIN BUSINESS LEDGER & ANALYTICS
+// ============================================================================
+
+export type LedgerCategory =
+  | 'VIP Class'
+  | 'Course'
+  | 'Airtime'
+  | 'Data'
+  | 'Electricity'
+  | 'Exam Pin'
+  | 'Manual Income'
+  | 'Manual Expense'
+  | 'Services'
+  | 'Wallet Top-up';
+
+export type LedgerStatus =
+  | 'success'
+  | 'pending'
+  | 'failed'
+  | 'refunded'
+  | 'recorded';
+
+export type LedgerPaymentMethod =
+  | 'paystack'
+  | 'wallet'
+  | 'bank_transfer'
+  | 'cash'
+  | 'gateway'
+  | 'expense';
+
+export type LedgerEntrySource = 'auto' | 'manual';
+
+export interface LedgerTransactionItem {
+  id: string;
+  transactionId: string;
+  userId: string;
+  category: LedgerCategory;
+  customerName: string;
+  customerEmail: string;
+  details: string;
+  amountNgn: number;
+  profitNgn: number;
+  status: LedgerStatus;
+  reference: string;
+  paymentMethod: LedgerPaymentMethod;
+  entrySource: LedgerEntrySource;
+  createdBy: string;
+  createdAt: string;
+  createdAtMs: number;
   updatedAtMs: number;
 }

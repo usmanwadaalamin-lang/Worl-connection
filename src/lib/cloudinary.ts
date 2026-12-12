@@ -269,3 +269,122 @@ export async function uploadToCloudinary(params: {
         : undefined,
   };
 }
+
+export interface AcademyAttachmentUploadResult {
+  url: string;
+  name: string;
+  kind: 'image' | 'pdf';
+}
+
+export async function uploadAcademyAttachmentToCloudinary(params: {
+  file: File;
+  onProgress?: (pct: number) => void;
+  signal?: AbortSignal;
+}): Promise<AcademyAttachmentUploadResult> {
+  const { file, onProgress, signal } = params;
+  if (signal?.aborted) {
+    throw new Error('ABORTED');
+  }
+  const { cloudName, uploadPreset } = getCloudinaryConfig();
+  if (!cloudName || !uploadPreset || cloudinaryBlockedByConfig) {
+    throw new Error('CLOUDINARY_NOT_CONFIGURED');
+  }
+  const isPdf =
+    file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+  const isImage = file.type.startsWith('image/');
+  if (!isPdf && !isImage) {
+    throw new Error('Please choose a JPG, PNG, WebP image or a PDF document.');
+  }
+  if (file.size <= 0 || file.size > MAX_CLOUDINARY_IMAGE_BYTES) {
+    throw new Error('Attachment must be under 10 MB.');
+  }
+
+  const endpoint = `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/${isPdf ? 'raw' : 'image'}/upload`;
+  const formData = new FormData();
+  formData.append('file', file, file.name || `academy_${Date.now()}`);
+  formData.append('upload_preset', uploadPreset);
+  formData.append('folder', 'world_connection/courses');
+
+  onProgress?.(5);
+
+  const responseJson = await new Promise<Record<string, unknown>>(
+    (resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      let settled = false;
+
+      const handleAbort = () => {
+        if (settled) return;
+        settled = true;
+        try {
+          xhr.abort();
+        } catch {
+          // ignore
+        }
+        reject(new Error('ABORTED'));
+      };
+      signal?.addEventListener('abort', handleAbort, { once: true });
+
+      xhr.open('POST', endpoint, true);
+      xhr.timeout = 90_000;
+      xhr.upload.onprogress = (evt) => {
+        if (!settled && evt.lengthComputable && evt.total > 0) {
+          onProgress?.(
+            Math.min(98, Math.max(5, Math.round((evt.loaded / evt.total) * 98))),
+          );
+        }
+      };
+      xhr.onload = () => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', handleAbort);
+        try {
+          const parsed = JSON.parse(xhr.responseText || '{}') as Record<
+            string,
+            unknown
+          >;
+          if (
+            xhr.status >= 200 &&
+            xhr.status < 300 &&
+            typeof parsed.secure_url === 'string'
+          ) {
+            resolve(parsed);
+          } else {
+            const errMsg =
+              typeof (parsed.error as { message?: unknown } | undefined)
+                ?.message === 'string'
+                ? String((parsed.error as { message: string }).message)
+                : `CLOUDINARY_HTTP_${xhr.status}`;
+            reject(new Error(errMsg));
+          }
+        } catch {
+          reject(new Error('CLOUDINARY_UPLOAD_FAILED'));
+        }
+      };
+      xhr.onerror = () => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', handleAbort);
+        reject(new Error('CLOUDINARY_NETWORK_ERROR'));
+      };
+      xhr.ontimeout = () => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', handleAbort);
+        reject(new Error('CLOUDINARY_TIMEOUT'));
+      };
+      xhr.send(formData);
+    },
+  );
+
+  const rawSecureUrl = String(responseJson.secure_url || '');
+  if (!rawSecureUrl.startsWith('https://res.cloudinary.com/')) {
+    throw new Error('CLOUDINARY_INVALID_URL');
+  }
+  onProgress?.(100);
+
+  return {
+    url: isImage ? optimizeCloudinaryUrl(rawSecureUrl, 'feed_image') : rawSecureUrl,
+    name: file.name.slice(0, 100) || (isPdf ? 'Lesson Guide.pdf' : 'Forex Chart'),
+    kind: isPdf ? 'pdf' : 'image',
+  };
+}

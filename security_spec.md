@@ -37,3 +37,8 @@
 19. **Orphan / Cross-User Media Attachment**: User A creates `/posts/p1` referencing `/media/m_of_userB` owned by User B or a non-existent `mediaId`.
 20. **Oversized or Unowned Media Chunk Injection**: User B writes `/media/m_of_userA/chunks/0` or injects a chunk with `index >= chunkCount` or `data.size() > 660000`.
 21. **Post Media Mutation After Publish**: User A attempts to swap `mediaId` or `mediaPoster` on an already published `/posts/p1`.
+22. **Admin Role & VIP Privilege Escalation**: User A sets `role: "admin"` or `isVip: true` on `/users/userA` during create or update.
+23. **Non-Admin Academy Course Tampering**: Student attempts to create, update, or delete `/academyCourses/{courseId}` or `/academyCourses/{courseId}/lessons/{lessonId}`.
+24. **Unenrolled / Non-VIP Lesson Scraping**: Unenrolled non-VIP student reads a locked VIP/paid `/academyCourses/{courseId}/lessons/{lessonId}` document.
+25. **Student Self-Grading or Cross-User Progress Spoof**: Student grades their own `/academyCourses/{courseId}/submissions/{submissionId}` (`status: "graded"`) or writes `/academyProgress/{courseId}_{otherUid}`.
+

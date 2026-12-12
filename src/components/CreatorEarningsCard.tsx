@@ -25,7 +25,6 @@ import {
   formatNaira,
   initiatePaystackPayout,
   matchBankCodeByName,
-  NIGERIAN_BANKS_FALLBACK,
   PaystackConfigStatus,
   resolveNigerianBankAccount,
 } from '../lib/paystack';
@@ -67,7 +66,7 @@ export function CreatorEarningsCard({
   t,
   onShowToast,
 }: CreatorEarningsCardProps) {
-  const [banks, setBanks] = useState<PaystackBankOption[]>(NIGERIAN_BANKS_FALLBACK);
+  const [banks, setBanks] = useState<PaystackBankOption[]>([]);
   const [bankCode, setBankCode] = useState(
     earnings?.bankCode || defaultBankCode || '',
   );

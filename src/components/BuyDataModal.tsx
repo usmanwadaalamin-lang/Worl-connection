@@ -201,6 +201,8 @@ export function BuyDataModal({
               ? prev
               : data.networks[0].id,
           );
+        } else {
+          setSelectedNetworkId('');
         }
       } catch (err) {
         setErrorMsg(
@@ -315,6 +317,9 @@ export function BuyDataModal({
       channelId: 'data_wallet_topup',
       expectedAmountNgn,
       billingCycle: 'once',
+      categoryHint: 'Wallet Top-up',
+      details: `VTU Wallet Top-up (₦${Math.round(expectedAmountNgn).toLocaleString('en-NG')})`,
+      profitNgn: 0,
     });
 
     await recordDataWalletTopup({
@@ -419,6 +424,10 @@ export function BuyDataModal({
 
   const handleBuyData = async (mode: 'wallet' | 'smeplug_direct') => {
     setErrorMsg('');
+    if (!catalogConfigured || networks.length === 0) {
+      setErrorMsg(catalogWarning || t.smePlugNotConfiguredNotice);
+      return;
+    }
     if (!selectedNetworkId) {
       setErrorMsg('Please select a mobile network.');
       return;
@@ -1053,32 +1062,40 @@ export function BuyDataModal({
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {networks.map((net) => {
-                      const active = net.id === selectedNetworkId;
-                      const accent = getNetworkAccent(net.name);
-                      return (
-                        <button
-                          key={net.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedNetworkId(net.id);
-                            setErrorMsg('');
-                          }}
-                          className={`min-h-[44px] px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-2 transition-all ${
-                            active
-                              ? accent.activeClass
-                              : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                          }`}
-                        >
-                          <span
-                            className={`w-2.5 h-2.5 rounded-full shrink-0 ${accent.dotClass}`}
-                          />
-                          <span>{net.name}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {networks.length === 0 ? (
+                    <div className="py-5 px-3 text-center text-xs text-slate-500 dark:text-slate-400 rounded-xl border border-dashed border-slate-200 dark:border-slate-800">
+                      {loadingCatalog
+                        ? t.plansLoadingLabel
+                        : catalogWarning || t.noPlansForNetwork}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {networks.map((net) => {
+                        const active = net.id === selectedNetworkId;
+                        const accent = getNetworkAccent(net.name);
+                        return (
+                          <button
+                            key={net.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedNetworkId(net.id);
+                              setErrorMsg('');
+                            }}
+                            className={`min-h-[44px] px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-2 transition-all ${
+                              active
+                                ? accent.activeClass
+                                : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            <span
+                              className={`w-2.5 h-2.5 rounded-full shrink-0 ${accent.dotClass}`}
+                            />
+                            <span>{net.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 {/* Phone Number Input */}
@@ -1325,6 +1342,8 @@ export function BuyDataModal({
                       type="button"
                       disabled={
                         submitting ||
+                        !catalogConfigured ||
+                        !selectedNetworkId ||
                         !phoneValid ||
                         (serviceType === 'airtime' ? !airtimeValid : !selectedPlan)
                       }
@@ -1363,6 +1382,8 @@ export function BuyDataModal({
                       type="button"
                       disabled={
                         submitting ||
+                        !catalogConfigured ||
+                        !selectedNetworkId ||
                         !phoneValid ||
                         !hasSufficientWallet ||
                         (serviceType === 'airtime' ? !airtimeValid : !selectedPlan)

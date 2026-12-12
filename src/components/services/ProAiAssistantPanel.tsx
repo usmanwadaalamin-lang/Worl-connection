@@ -137,6 +137,9 @@ export function ProAiAssistantPanel({
           channelId: 'svc_pro_ai_pass',
           expectedAmountNgn: passPrice,
           billingCycle: 'monthly',
+          categoryHint: 'Services',
+          details: 'Pro AI 30-Day Unlimited Pass',
+          profitNgn: passPrice,
         });
         paystackRef = verified.reference;
       }
@@ -222,6 +225,9 @@ export function ProAiAssistantPanel({
             channelId: `svc_pro_ai_${selectedTask}`,
             expectedAmountNgn: currentTaskMeta.priceNgn,
             billingCycle: 'once',
+            categoryHint: 'Services',
+            details: `Pro AI Task: ${taskLabels[selectedTask]}`,
+            profitNgn: currentTaskMeta.priceNgn,
           });
           const savedRef = await recordPaystackServicePayment({
             userId,

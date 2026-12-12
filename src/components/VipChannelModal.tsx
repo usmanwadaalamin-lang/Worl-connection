@@ -49,7 +49,6 @@ import {
   fetchNigerianBanks,
   fetchPaystackStatus,
   matchBankCodeByName,
-  NIGERIAN_BANKS_FALLBACK,
   PaystackConfigStatus,
   resolveNigerianBankAccount,
 } from '../lib/paystack';
@@ -103,7 +102,7 @@ export function VipChannelModal({
   const [activeTab, setActiveTab] = useState<ModalTab>('members');
   const [billingCycle, setBillingCycle] = useState<VipBillingCycle>('monthly');
   const [priceNgnInput, setPriceNgnInput] = useState('1000');
-  const [banks, setBanks] = useState<PaystackBankOption[]>(NIGERIAN_BANKS_FALLBACK);
+  const [banks, setBanks] = useState<PaystackBankOption[]>([]);
   const [bankCode, setBankCode] = useState('');
   const [bankName, setBankName] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
