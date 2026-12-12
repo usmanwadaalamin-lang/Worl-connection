@@ -32,7 +32,7 @@ export function LegalPage({
             className="min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-2 transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>{isHa ? 'Koma World Connection' : 'Back to World Connection'}</span>
+            <span>{isHa ? 'Koma USY FX' : 'Back to USY FX'}</span>
           </button>
 
           <LanguageSwitcher
@@ -56,14 +56,14 @@ export function LegalPage({
                 <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100">
                   {isPrivacy
                     ? isHa
-                      ? 'Dokar Sirri — World Connection'
-                      : 'Privacy Policy — World Connection'
+                      ? 'Dokar Sirri — USY FX'
+                      : 'Privacy Policy — USY FX'
                     : isHa
-                      ? 'Ka’idojin Amfani — World Connection'
-                      : 'Terms of Service — World Connection'}
+                      ? 'Ka’idojin Amfani — USY FX'
+                      : 'Terms of Service — USY FX'}
                 </h1>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  World Connection Community Platform
+                  USY FX Community &amp; Education Platform — operated under World Connection
                 </p>
               </div>
             </div>
@@ -102,8 +102,8 @@ export function LegalPage({
                 </h2>
                 <p>
                   {isHa
-                    ? 'Idan ka yi rajista ko ka shiga World Connection (ta Google, Email, ko Lambar Waya), muna adana sunanka, adireshin email ko lambar wayarka, da hoton profile don ƙirƙirar asusunka da kuma haɗa ka da sauran jama’a.'
-                    : 'When you sign in to World Connection (via Google Sign-In, Email, or Phone), we store your display name, email address or phone number, and optional profile photo solely to create your account and enable community interactions.'}
+                    ? 'Idan ka yi rajista ko ka shiga USY FX (ta Google, Email, ko Lambar Waya), muna adana sunanka, adireshin email ko lambar wayarka, da hoton profile don ƙirƙirar asusunka da kuma haɗa ka da ɗaliban kasuwanci da al’umma.'
+                    : 'When you sign in to USY FX (via Google Sign-In, Email, or Phone), we store your display name, email address or phone number, and optional profile photo solely to create your account and enable community and educational interactions.'}
                 </p>
               </section>
 
@@ -113,19 +113,19 @@ export function LegalPage({
                 </h2>
                 <p>
                   {isHa
-                    ? 'Ana amfani da bayananka ne kaɗai don ba ka damar yin hira (chat), kiran murya da bidiyo, shiga groups da channels, da kuma wallafa rubuce-rubuce a cikin app ɗin. Ba ma sayar da bayananka ga kowa.'
-                    : 'Your data is used strictly to power messaging, voice notes, voice/video calls, groups, channels, and community updates inside World Connection. We never sell your personal information to third parties.'}
+                    ? 'Ana amfani da bayananka ne kaɗai don ba ka damar yin hira (chat), kiran murya da bidiyo, shiga groups da channels na koyon trading, amfani da AI, da kuma biyan kuɗin Paystack a cikin USY FX. Ba ma sayar da bayananka ga kowa.'
+                    : 'Your data is used strictly to power messaging, voice notes, voice/video calls, study groups, VIP channels, AI learning tools, and Paystack-verified services inside USY FX. We never sell your personal information to third parties.'}
                 </p>
               </section>
 
               <section className="space-y-1.5">
                 <h2 className="font-semibold text-slate-900 dark:text-slate-100">
-                  {isHa ? '3. Tsaro da Kulawa' : '3. Data Security & Control'}
+                  {isHa ? '3. Tsaro, Biyan Kuɗi da Kulawa' : '3. Data Security, Payments & Control'}
                 </h2>
                 <p>
                   {isHa
-                    ? 'Ana kiyaye asusunka da saƙonninka ta hanyar tsarin tsaro na Firebase Authentication da Cloud Firestore. Kana iya sabunta sunanka ko bayananka a shafin Profile a kowane lokaci.'
-                    : 'Accounts and messages are protected using Firebase Authentication and Cloud Firestore security rules. You can update your profile details or sign out at any time from your Profile page.'}
+                    ? 'Ana kiyaye asusunka da saƙonninka ta hanyar tsarin tsaro na Firebase Authentication da Cloud Firestore. Biyan kuɗi ta Paystack yana ƙarƙashin tsarin World Connection don tabbatar da tsaro da bin ƙa’ida. Kana iya sabunta sunanka ko bayananka a shafin Profile a kowane lokaci.'
+                    : 'Accounts and messages are protected using Firebase Authentication and Cloud Firestore security rules. Payments processed via Paystack operate under the registered World Connection merchant entity for compliance clarity. You can update your profile details or sign out at any time from your Profile page.'}
                 </p>
               </section>
             </div>
@@ -133,12 +133,12 @@ export function LegalPage({
             <div className="space-y-4 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
               <section className="space-y-1.5">
                 <h2 className="font-semibold text-slate-900 dark:text-slate-100">
-                  {isHa ? '1. Girmama Juna' : '1. Community Conduct'}
+                  {isHa ? '1. Girmama Juna da Ilimi' : '1. Community & Educational Conduct'}
                 </h2>
                 <p>
                   {isHa
-                    ? 'World Connection dandali ne na sada zumunci da tattaunawa cikin girmamawa. Ana sa ran kowane memba ya guji cin zarafi, saƙonnin ƙarya, ko yaɗa abubuwan da suka saɓa wa doka.'
-                    : 'World Connection is a respectful social and communication space. Members agree not to post abusive content, spam, impersonation, or unlawful material.'}
+                    ? 'USY FX dandali ne na koyon kasuwanci (trading education), tattaunawa cikin girmamawa, da haɗin kai. Abubuwan da ake tattaunawa don ilimi ne kaɗai, kuma ana sa ran kowane memba ya guji cin zarafi, yaudara, ko yaɗa abubuwan da suka saɓa wa doka.'
+                    : 'USY FX is a respectful trading education, AI learning, and community communication platform. Content shared on the platform is for educational purposes, and members agree not to post abusive content, spam, impersonation, or unlawful material.'}
                 </p>
               </section>
 
@@ -159,12 +159,16 @@ export function LegalPage({
                 </h2>
                 <p>
                   {isHa
-                    ? 'Ana samar da World Connection a halin yanzu don taimakawa al’umma haɗuwa cikin sauƙi, kuma ana iya inganta fasaloli a kowane lokaci don ƙara inganci.'
-                    : 'World Connection is provided to help communities connect seamlessly, and features may be updated or improved over time to enhance reliability and safety.'}
+                    ? 'Ana samar da USY FX a halin yanzu don taimakawa al’umma haɗuwa da koyon kasuwanci cikin sauƙi, kuma ana iya inganta fasaloli a kowane lokaci don ƙara inganci.'
+                    : 'USY FX is provided to support trading education and community learning, and features may be updated or improved over time to enhance reliability and safety.'}
                 </p>
               </section>
             </div>
           )}
+
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 text-center">
+            USY FX Community &amp; Education Platform — operated under World Connection
+          </div>
         </div>
       </div>
     </div>

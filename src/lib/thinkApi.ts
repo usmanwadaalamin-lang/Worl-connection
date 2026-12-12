@@ -110,7 +110,7 @@ export async function queryDeepThink(params: {
       );
     }
     throw new Error(
-      'Ba a iya haɗawa da World Connection AI a halin yanzu ba. Duba yanar gizonka ka sake gwadawa.',
+      'Ba a iya haɗawa da USY FX AI a halin yanzu ba. Duba yanar gizonka ka sake gwadawa.',
     );
   } finally {
     window.clearTimeout(timeoutId);
@@ -123,32 +123,32 @@ export async function queryDeepThink(params: {
   if (!payload) {
     if (rawText.trim().startsWith('<') || contentType.includes('text/html')) {
       throw new Error(
-        `World Connection AI ba ta samuwa a wannan adireshin a halin yanzu (HTTP ${response.status}).`,
+        `USY FX AI ba ta samuwa a wannan adireshin a halin yanzu (HTTP ${response.status}).`,
       );
     }
     if (!response.ok) {
       throw new Error(
         extractReadableError(
           rawText,
-          `World Connection AI ba ta samuwa a halin yanzu (HTTP ${response.status}).`,
+          `USY FX AI ba ta samuwa a halin yanzu (HTTP ${response.status}).`,
         ),
       );
     }
-    throw new Error('World Connection AI ta dawo da amsar da ba a gane ba. Sake gwadawa.');
+    throw new Error('USY FX AI ta dawo da amsar da ba a gane ba. Sake gwadawa.');
   }
 
   if (!response.ok) {
     throw new Error(
       extractReadableError(
         payload,
-        `Ba a iya samun amsa daga World Connection AI ba (HTTP ${response.status}).`,
+        `Ba a iya samun amsa daga USY FX AI ba (HTTP ${response.status}).`,
       ),
     );
   }
 
   const answer = typeof payload.answer === 'string' ? payload.answer.trim() : '';
   if (!answer) {
-    throw new Error('World Connection AI ba ta dawo da amsa ba. Da fatan a sake gwadawa.');
+    throw new Error('USY FX AI ba ta dawo da amsa ba. Da fatan a sake gwadawa.');
   }
 
   return {

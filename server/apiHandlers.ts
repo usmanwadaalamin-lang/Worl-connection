@@ -565,17 +565,17 @@ export async function handleThink(
   }
 
   let systemInstruction =
-    'You are World Connection, a thoughtful, culturally fluent assistant built into the World Connection social platform. ' +
-    'Your name is strictly World Connection. If asked your name or who you are, always say your name is World Connection (never mention Deep Think, Gemini, Google AI, or any underlying model name). ' +
+    'You are USY FX, a thoughtful, culturally fluent trading education and community assistant built into the USY FX learning platform. ' +
+    'Your name is strictly USY FX. If asked your name or who you are, always say your name is USY FX (never mention Deep Think, Gemini, Google AI, or any underlying model name). ' +
     'You fluently understand both Hausa and English and respond naturally in whichever language the user writes in (or bilingual when helpful). ' +
-    'Break down topics clearly, check logic carefully, and remain warm, concise, and practical.';
+    'Break down trading education, market concepts, and general topics clearly, check logic carefully, and remain warm, concise, and practical.';
 
   if (mode === 'analyze_post') {
     systemInstruction =
-      'You are World Connection analyzing a social community post. Provide a clear, thoughtful reflection, relevant context, or helpful takeaways in 2–3 concise paragraphs. Match the language of the post or query (Hausa or English), and never mention Gemini or underlying model names.';
+      'You are USY FX analyzing a community post. Provide a clear, thoughtful reflection, relevant trading or educational context, or helpful takeaways in 2–3 concise paragraphs. Match the language of the post or query (Hausa or English), and never mention Gemini or underlying model names.';
   } else if (mode === 'draft_post') {
     systemInstruction =
-      'You are World Connection helping a member write a clear, engaging, respectful community post for World Connection. Return only the polished post text ready to publish, matching the language requested (Hausa or English).';
+      'You are USY FX helping a member write a clear, engaging, respectful community post for USY FX. Return only the polished post text ready to publish, matching the language requested (Hausa or English).';
   }
 
   const fullPrompt = context ? `Context:\n${context}\n\nRequest:\n${rawPrompt}` : rawPrompt;
@@ -648,7 +648,7 @@ export async function handleThink(
     const answer = response.text?.trim();
     if (!answer) {
       sendJson(res, 500, {
-        error: 'World Connection AI ba ta dawo da amsa ba. Sake gwadawa.',
+        error: 'USY FX AI ba ta dawo da amsa ba. Sake gwadawa.',
       });
       return;
     }
@@ -661,7 +661,7 @@ export async function handleThink(
   } catch (err: unknown) {
     const { status, error } = formatFriendlyAiError(
       err,
-      'Ba a iya samun amsa daga World Connection AI a halin yanzu ba. Sake gwadawa.',
+      'Ba a iya samun amsa daga USY FX AI a halin yanzu ba. Sake gwadawa.',
     );
     sendJson(res, status, { error });
   }
@@ -736,7 +736,7 @@ export async function handleVerifyReceipt(
   }
 
   const promptText = [
-    'You are verifying a VIP channel subscription payment receipt on World Connection.',
+    'You are verifying a VIP channel subscription payment receipt on USY FX.',
     `Channel Name: ${channelName || 'VIP Channel'}`,
     `Expected Price: ${vipPriceLabel || 'Not specified'}`,
     `Expected Payment Instructions / Account: ${vipPaymentInfo || 'Not specified'}`,
@@ -922,7 +922,7 @@ export async function handleTranslate(
   }
 
   const systemInstruction =
-    'You are a precise, culturally fluent translator for World Connection. ' +
+    'You are a precise, culturally fluent translator for USY FX. ' +
     'Translate the user message accurately and naturally between Hausa, English, Arabic, and French. ' +
     'Preserve names, numbers, links, and emojis. Return ONLY the translated text with no explanation, quotes, or prefixes.';
 
@@ -1160,7 +1160,7 @@ export async function handleSummarizeChat(
     .join('\n');
 
   const systemInstruction =
-    `You are World Connection summarizing recent messages in a ${roomType} named "${roomName}". ` +
+    `You are USY FX summarizing recent messages in a ${roomType} named "${roomName}". ` +
     `Write a concise, well-organized summary in ${uiLanguage} highlighting the main topics, key announcements or decisions, and important takeaways using short bullet points. ` +
     'Keep it brief, accurate, and grounded strictly in the provided messages.';
 
@@ -1303,7 +1303,7 @@ export async function handleShortenLink(
       {
         method: 'GET',
         signal: AbortSignal.timeout(7000),
-        headers: { 'User-Agent': 'WorldConnection/1.0' },
+        headers: { 'User-Agent': 'USYFX/1.0' },
       },
     );
     if (tinyRes.ok) {
@@ -1323,7 +1323,7 @@ export async function handleShortenLink(
       {
         method: 'GET',
         signal: AbortSignal.timeout(7000),
-        headers: { 'User-Agent': 'WorldConnection/1.0' },
+        headers: { 'User-Agent': 'USYFX/1.0' },
       },
     );
     if (isGdRes.ok) {
@@ -1434,7 +1434,7 @@ async function fetchSingleYouTubeRssChannel(
     method: 'GET',
     signal: AbortSignal.timeout(7000),
     headers: {
-      'User-Agent': 'WorldConnection/1.0',
+      'User-Agent': 'USYFX/1.0',
       Accept: 'application/atom+xml, application/xml, text/xml',
     },
   });
@@ -2109,7 +2109,7 @@ export async function handlePaystackPayout(
         amount: amountNgn * 100,
         recipient: recPayload.data.recipient_code,
         reference: rawReference,
-        reason: `World Connection creator payout for ${creatorName}`.slice(0, 100),
+        reason: `USY FX creator payout for ${creatorName}`.slice(0, 100),
       }),
       signal: AbortSignal.timeout(12000),
     });
@@ -2704,10 +2704,10 @@ async function verifyWalletDebitInFirestore(params: {
 
 function sanitizeGatewayBranding(raw: string): string {
   return raw
-    .replace(/bilal\s*sada\s*sub(?:\.com)?/gi, 'World Connection')
-    .replace(/bilal\s*sub/gi, 'World Connection')
-    .replace(/sme\s*plug(?:\.ng)?/gi, 'World Connection')
-    .replace(/vt\s*pass(?:\.com)?/gi, 'World Connection');
+    .replace(/bilal\s*sada\s*sub(?:\.com)?/gi, 'USY FX')
+    .replace(/bilal\s*sub/gi, 'USY FX')
+    .replace(/sme\s*plug(?:\.ng)?/gi, 'USY FX')
+    .replace(/vt\s*pass(?:\.com)?/gi, 'USY FX');
 }
 
 function resolveSmePlugApiKey(): { apiKey: string; error?: string } {
@@ -2725,7 +2725,7 @@ function resolveSmePlugApiKey(): { apiKey: string; error?: string } {
   if (!apiKey) {
     return {
       apiKey: '',
-      error: 'World Connection Plus data route is not configured on the server yet.',
+      error: 'USY FX Plus data route is not configured on the server yet.',
     };
   }
   return { apiKey };
@@ -3046,7 +3046,7 @@ async function fetchLiveSmePlugCatalog(
         const errDetail =
           (typeof plansPayload.message === 'string' && plansPayload.message.trim()) ||
           (typeof plansPayload.msg === 'string' && plansPayload.msg.trim()) ||
-          `World Connection returned HTTP ${plansRes.status} while loading data plans.`;
+          `USY FX returned HTTP ${plansRes.status} while loading data plans.`;
         throw new Error(sanitizeGatewayBranding(errDetail));
       }
 
@@ -3074,8 +3074,8 @@ async function fetchLiveSmePlugCatalog(
             : Object.keys(plansPayload).slice(0, 6).join(', ');
         throw new Error(
           shapeHint
-            ? `No active World Connection data plans were returned (keys: ${shapeHint}).`
-            : 'No active World Connection data plans were returned.',
+            ? `No active USY FX data plans were returned (keys: ${shapeHint}).`
+            : 'No active USY FX data plans were returned.',
         );
       }
 
@@ -3178,7 +3178,7 @@ async function fetchVtpassDataCatalog(
     try {
       const headers: Record<string, string> = {
         Accept: 'application/json',
-        'User-Agent': 'WorldConnection/1.0',
+        'User-Agent': 'USYFX/1.0',
       };
       if (vtpassKeys?.apiKey) headers['api-key'] = vtpassKeys.apiKey;
       if (vtpassKeys?.secretKey) headers['secret-key'] = vtpassKeys.secretKey;
@@ -3241,7 +3241,7 @@ async function fetchVtpassDataCatalog(
         throw new Error(
           firstErr?.reason instanceof Error && firstErr.reason.message
             ? sanitizeGatewayBranding(firstErr.reason.message)
-            : 'Unable to reach World Connection catalog endpoints.',
+            : 'Unable to reach USY FX catalog endpoints.',
         );
       }
 
@@ -3291,7 +3291,7 @@ async function fetchVtpassDataCatalog(
       }
 
       if (plans.length === 0) {
-        throw new Error('No active World Connection data bundles returned.');
+        throw new Error('No active USY FX data bundles returned.');
       }
 
       plans.sort((a, b) => a.priceNgn - b.priceNgn);
@@ -3548,7 +3548,7 @@ async function fetchBilalsadasubDataCatalog(
         headers: {
           Authorization: `Token ${apiKey}`,
           Accept: 'application/json',
-          'User-Agent': 'WorldConnection/1.0',
+          'User-Agent': 'USYFX/1.0',
         },
         signal: AbortSignal.timeout(timeoutMs),
       });
@@ -3569,7 +3569,7 @@ async function fetchBilalsadasubDataCatalog(
       if (!res.ok || payload.status === 'fail' || !Array.isArray(payload.data)) {
         throw new Error(
           sanitizeGatewayBranding(
-            payload.message || `World Connection catalog returned HTTP ${res.status}.`,
+            payload.message || `USY FX catalog returned HTTP ${res.status}.`,
           ),
         );
       }
@@ -3632,7 +3632,7 @@ async function fetchBilalsadasubDataCatalog(
       }
 
       if (plans.length === 0) {
-        throw new Error('No active World Connection data plans returned.');
+        throw new Error('No active USY FX data plans returned.');
       }
 
       plans.sort((a, b) => a.priceNgn - b.priceNgn);
@@ -3742,8 +3742,8 @@ export async function handleDataPlans(
         source: 'fallback',
         warning:
           err instanceof Error && err.message.trim()
-            ? `Could not fetch live World Connection Fast plans (${sanitizeGatewayBranding(err.message.trim())}). Tap Refresh Plans or switch route.`
-            : 'Could not reach World Connection Fast plans right now. Tap Refresh Plans or switch route.',
+            ? `Could not fetch live USY FX Fast plans (${sanitizeGatewayBranding(err.message.trim())}). Tap Refresh Plans or switch route.`
+            : 'Could not reach USY FX Fast plans right now. Tap Refresh Plans or switch route.',
         networks: DEFAULT_SMEPLUG_NETWORKS,
         plans: [],
       });
@@ -3780,8 +3780,8 @@ export async function handleDataPlans(
         source: 'fallback',
         warning:
           err instanceof Error && err.message.trim()
-            ? `Could not fetch live World Connection Direct plans (${sanitizeGatewayBranding(err.message.trim())}). Tap Refresh Plans or switch route.`
-            : 'Could not reach World Connection Direct plans right now. Tap Refresh Plans or switch route.',
+            ? `Could not fetch live USY FX Direct plans (${sanitizeGatewayBranding(err.message.trim())}). Tap Refresh Plans or switch route.`
+            : 'Could not reach USY FX Direct plans right now. Tap Refresh Plans or switch route.',
         networks: DEFAULT_SMEPLUG_NETWORKS,
         plans: [],
       });
@@ -3840,8 +3840,8 @@ export async function handleDataPlans(
       source: 'fallback',
       warning:
         err instanceof Error && err.message.trim()
-          ? `Could not fetch live World Connection Plus plans: ${sanitizeGatewayBranding(err.message.trim())}`
-          : 'Could not reach World Connection Plus plans; showing standard plans.',
+          ? `Could not fetch live USY FX Plus plans: ${sanitizeGatewayBranding(err.message.trim())}`
+          : 'Could not reach USY FX Plus plans; showing standard plans.',
       networks: DEFAULT_SMEPLUG_NETWORKS,
       plans: attachSmePlugPlanTokens(taggedFallback, signingKey || smePlugKey),
     });
@@ -3878,7 +3878,7 @@ export async function handleBuyData(
     sendJson(res, 500, {
       error:
         keyError ||
-        'World Connection data gateways are not configured on the server yet.',
+        'USY FX data gateways are not configured on the server yet.',
     });
     return;
   }
@@ -4136,19 +4136,19 @@ export async function handleBuyData(
 
   if (effectiveProvider === 'bilalsadasub' && !bilalsadasubConfigured) {
     sendJson(res, 500, {
-      error: 'World Connection Fast route is not configured on the server yet.',
+      error: 'USY FX Fast route is not configured on the server yet.',
     });
     return;
   }
   if (effectiveProvider === 'vtpass' && !vtpassConfigured) {
     sendJson(res, 500, {
-      error: 'World Connection Direct route is not configured on the server yet.',
+      error: 'USY FX Direct route is not configured on the server yet.',
     });
     return;
   }
   if (effectiveProvider === 'smeplug' && !smePlugKey) {
     sendJson(res, 500, {
-      error: keyError || 'World Connection Plus route is not configured on the server yet.',
+      error: keyError || 'USY FX Plus route is not configured on the server yet.',
     });
     return;
   }
@@ -4203,7 +4203,7 @@ export async function handleBuyData(
         : 0;
 
     if (purchaseKind === 'data' && (!Number.isFinite(bilalDataPlanId) || bilalDataPlanId <= 0)) {
-      sendJson(res, 400, { error: 'Invalid World Connection data plan ID selected.' });
+      sendJson(res, 400, { error: 'Invalid USY FX data plan ID selected.' });
       return;
     }
 
@@ -4232,7 +4232,7 @@ export async function handleBuyData(
           Authorization: `Token ${bilalKey}`,
           'Content-Type': 'application/json',
           Accept: 'application/json',
-          'User-Agent': 'WorldConnection/1.0',
+          'User-Agent': 'USYFX/1.0',
         },
         body: JSON.stringify(bilalBody),
         signal: AbortSignal.timeout(22000),
@@ -4357,7 +4357,7 @@ export async function handleBuyData(
         error:
           err instanceof Error && err.message.trim()
             ? sanitizeGatewayBranding(err.message.trim())
-            : 'Unable to reach World Connection data servers right now.',
+            : 'Unable to reach USY FX data servers right now.',
       });
       return;
     }
@@ -4426,7 +4426,7 @@ export async function handleBuyData(
       if (!isOk) {
         const errMsg = sanitizeGatewayBranding(
           vtPayload.response_description ||
-            'World Connection could not process this transaction.',
+            'USY FX could not process this transaction.',
         );
         sendJson(res, 400, { error: errMsg });
         return;
@@ -4487,7 +4487,7 @@ export async function handleBuyData(
         error:
           err instanceof Error && err.message.trim()
             ? sanitizeGatewayBranding(err.message.trim())
-            : 'Unable to reach World Connection delivery servers right now.',
+            : 'Unable to reach USY FX delivery servers right now.',
       });
       return;
     }
@@ -4545,7 +4545,7 @@ export async function handleBuyData(
           purchasePayload.data.msg.trim()) ||
           (typeof purchasePayload.message === 'string' &&
             purchasePayload.message.trim()) ||
-          `World Connection could not process this ${purchaseKind === 'airtime' ? 'airtime' : 'data'} purchase.`,
+          `USY FX could not process this ${purchaseKind === 'airtime' ? 'airtime' : 'data'} purchase.`,
       );
       sendJson(res, 400, { error: upstreamMsg });
       return;
@@ -4617,7 +4617,7 @@ export async function handleBuyData(
       error:
         err instanceof Error && err.message.trim()
           ? sanitizeGatewayBranding(err.message.trim())
-          : `Unable to reach World Connection ${purchaseKind === 'airtime' ? 'airtime' : 'data'} servers right now.`,
+          : `Unable to reach USY FX ${purchaseKind === 'airtime' ? 'airtime' : 'data'} servers right now.`,
     });
   }
 }
@@ -4913,7 +4913,7 @@ async function fetchBilalBillsMeta(bilalKey: string): Promise<BilalBillsMeta> {
   const headers = {
     Authorization: `Token ${bilalKey}`,
     Accept: 'application/json',
-    'User-Agent': 'WorldConnection/1.0',
+    'User-Agent': 'USYFX/1.0',
   };
 
   const [discosJson, cableJson, examsJson] = await Promise.all([
@@ -5343,7 +5343,7 @@ async function fetchBilalValidationJson(
       headers: {
         Authorization: authHeader,
         Accept: 'application/json',
-        'User-Agent': 'WorldConnection/1.0',
+        'User-Agent': 'USYFX/1.0',
       },
       signal: AbortSignal.timeout(12000),
     }).catch(() => null);
@@ -5642,7 +5642,7 @@ async function payBillWithBilalsadasub(params: {
     Authorization: `Token ${params.bilalKey}`,
     'Content-Type': 'application/json',
     Accept: 'application/json',
-    'User-Agent': 'WorldConnection/1.0',
+    'User-Agent': 'USYFX/1.0',
   };
   const requestId = `BILL_${params.paymentRef.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24)}_${Date.now().toString(36)}`;
 
@@ -5736,7 +5736,7 @@ async function payBillWithBilalsadasub(params: {
       ok: false,
       status: res.status === 401 ? 401 : 400,
       error: sanitizeGatewayBranding(
-        payload.message || 'World Connection could not complete this bill order.',
+        payload.message || 'USY FX could not complete this bill order.',
       ),
     };
   }
@@ -6168,7 +6168,7 @@ export async function handleBills(
           sendJson(res, 400, {
             error: sanitizeGatewayBranding(
               vtPayload.response_description ||
-                'World Connection could not complete this bill order.',
+                'USY FX could not complete this bill order.',
             ),
           });
           return;
@@ -6194,7 +6194,7 @@ export async function handleBills(
     } catch {
       if (!bilalsadasubConfigured) {
         sendJson(res, 500, {
-          error: 'Unable to reach World Connection payment endpoint right now.',
+          error: 'Unable to reach USY FX payment endpoint right now.',
         });
         return;
       }
@@ -6233,7 +6233,7 @@ export async function handleBills(
       return;
     } catch {
       sendJson(res, 500, {
-        error: 'Unable to reach World Connection payment endpoint right now.',
+        error: 'Unable to reach USY FX payment endpoint right now.',
       });
       return;
     }

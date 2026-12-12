@@ -1,15 +1,15 @@
 {
   "id": "/",
-  "name": "World Connection",
-  "short_name": "World Connection",
-  "description": "Connect with friends, chat in real time, share voice notes, and explore groups & channels in Hausa and English.",
+  "name": "USY FX",
+  "short_name": "USY FX",
+  "description": "USY FX — Trading education, real-time community chats, study groups, and AI-powered learning in Hausa and English.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
   "theme_color": "#0f172a",
   "background_color": "#0f172a",
-  "categories": ["social", "communication"],
+  "categories": ["education", "finance", "social"],
   "icons": [
     {
       "src": "/pwa-192x192.png",

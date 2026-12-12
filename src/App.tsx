@@ -1919,7 +1919,7 @@ export default function App() {
     const snippet = post.text.trim();
     const shareText = snippet
       ? `${post.user}: ${snippet}`
-      : `${post.user} • World Connection`;
+      : `${post.user} • USY FX`;
     const fullText = `${shareText}\n${shareUrl}`;
 
     const fallbackCopy = () => {
@@ -1957,7 +1957,7 @@ export default function App() {
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       navigator
         .share({
-          title: `${post.user} • World Connection`,
+          title: `${post.user} • USY FX`,
           text: shareText,
           url: shareUrl,
         })
@@ -2535,6 +2535,28 @@ export default function App() {
             >
               <LogOut className="w-4 h-4" />
             </button>
+          </div>
+          <div className="pt-2 text-center space-y-1">
+            <div className="flex items-center justify-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+              <button
+                type="button"
+                onClick={() => openLegalPage('privacy')}
+                className="hover:text-slate-700 dark:hover:text-slate-200 underline underline-offset-2"
+              >
+                {settings.language === 'ha' ? 'Dokar Sirri' : 'Privacy'}
+              </button>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => openLegalPage('terms')}
+                className="hover:text-slate-700 dark:hover:text-slate-200 underline underline-offset-2"
+              >
+                {settings.language === 'ha' ? 'Ka’idoji' : 'Terms'}
+              </button>
+            </div>
+            <p className="text-[10px] leading-tight text-slate-400 dark:text-slate-500">
+              USY FX Community &amp; Education Platform — operated under World Connection
+            </p>
           </div>
         </aside>
 

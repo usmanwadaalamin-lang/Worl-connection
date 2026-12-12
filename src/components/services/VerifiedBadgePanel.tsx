@@ -71,7 +71,7 @@ export function VerifiedBadgePanel({
           email: effectiveEmail,
           amountNgn: priceNgn,
           channelId: `svc_verified_${selectedPlan}`,
-          channelName: `World Connection Blue Badge (${selectedPlan})`,
+          channelName: `USY FX Blue Badge (${selectedPlan})`,
           billingCycle: selectedPlan === 'annual' ? 'once' : 'monthly',
           userId,
         });
@@ -131,7 +131,7 @@ export function VerifiedBadgePanel({
             <div className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
               {isVerified && activeBadge
                 ? `${t.verifiedActiveLabel} · Valid until ${activeBadge.expiresAt}`
-                : 'Preview how your verified name appears across World Connection'}
+                : 'Preview how your verified name appears across USY FX'}
             </div>
           </div>
         </div>

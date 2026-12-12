@@ -169,8 +169,8 @@ export function AuthPage({
             </h1>
             <p className="text-base leading-relaxed text-slate-600 dark:text-slate-300 max-w-md">
               {language === 'ha'
-                ? 'Haɗu da abokai, wallafa ra’ayoyinka a Hausa ko Turanci, yi tattaunawa kai tsaye, kuma ka yi amfani da mataimakin World Connection don samun amsoshi cikin sauri.'
-                : 'Connect with friends, share your ideas in Hausa or English, message directly, and explore topics with the World Connection AI assistant.'}
+                ? 'Koyi dabarun kasuwanci (trading), yi tattaunawa kai tsaye a groups da channels, kuma ka yi amfani da mataimakin USY FX AI don nazari cikin sauri a Hausa ko Turanci.'
+                : 'Learn trading education, connect in real-time community chats, study groups & VIP channels, and grow faster with the USY FX AI assistant.'}
             </p>
           </div>
           <div className="pt-2 space-y-3.5 text-sm text-slate-700 dark:text-slate-300">
@@ -313,22 +313,27 @@ export function AuthPage({
           </div>
 
           {onOpenLegal && (
-            <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-center gap-4 text-xs text-slate-500 dark:text-slate-400">
-              <button
-                type="button"
-                onClick={() => onOpenLegal('privacy')}
-                className="hover:text-slate-700 dark:hover:text-slate-200 underline underline-offset-2"
-              >
-                {language === 'ha' ? 'Dokar Sirri' : 'Privacy Policy'}
-              </button>
-              <span aria-hidden="true">·</span>
-              <button
-                type="button"
-                onClick={() => onOpenLegal('terms')}
-                className="hover:text-slate-700 dark:hover:text-slate-200 underline underline-offset-2"
-              >
-                {language === 'ha' ? 'Ka’idojin Amfani' : 'Terms of Service'}
-              </button>
+            <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800/80 space-y-2 text-center">
+              <div className="flex items-center justify-center gap-4 text-xs text-slate-500 dark:text-slate-400">
+                <button
+                  type="button"
+                  onClick={() => onOpenLegal('privacy')}
+                  className="hover:text-slate-700 dark:hover:text-slate-200 underline underline-offset-2"
+                >
+                  {language === 'ha' ? 'Dokar Sirri' : 'Privacy Policy'}
+                </button>
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={() => onOpenLegal('terms')}
+                  className="hover:text-slate-700 dark:hover:text-slate-200 underline underline-offset-2"
+                >
+                  {language === 'ha' ? 'Ka’idojin Amfani' : 'Terms of Service'}
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                USY FX Community &amp; Education Platform — operated under World Connection
+              </p>
             </div>
           )}
         </div>

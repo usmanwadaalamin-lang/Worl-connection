@@ -230,7 +230,7 @@ async function ensureUserProfileInternal(user: User): Promise<boolean> {
     const displayName = (
       user.displayName ||
       user.email?.split('@')[0] ||
-      'World Connection Member'
+      'USY FX Member'
     )
       .replace(/[\r\n\u200B-\u200D\uFEFF]+/g, ' ')
       .trim()
@@ -353,7 +353,8 @@ async function ensureUserProfileInternal(user: User): Promise<boolean> {
           Boolean(user.displayName && user.displayName.trim()) &&
           (!hasValidExistingName ||
             existingData.name === 'Al Amana Member' ||
-            existingData.name === 'World Connection Member');
+            existingData.name === 'World Connection Member' ||
+            existingData.name === 'USY FX Member');
         const resolvedName = (
           shouldUseGoogleName
             ? user.displayName!.replace(/[\r\n]+/g, ' ').trim()
@@ -361,7 +362,7 @@ async function ensureUserProfileInternal(user: User): Promise<boolean> {
               ? existingData.name.trim()
               : user.displayName?.replace(/[\r\n]+/g, ' ').trim() ||
                 user.email?.split('@')[0] ||
-                'World Connection Member'
+                'USY FX Member'
         ).slice(0, 80);
 
         if (hasValidCreatedAt) {
@@ -437,7 +438,8 @@ async function ensureUserProfileInternal(user: User): Promise<boolean> {
         user.displayName &&
         user.displayName.trim() &&
         (existingData.name === 'Al Amana Member' ||
-          existingData.name === 'World Connection Member')
+          existingData.name === 'World Connection Member' ||
+          existingData.name === 'USY FX Member')
       ) {
         attemptedBranch = 'sync_google_name';
         attemptedPatchKeys = ['name', 'updatedAt'];

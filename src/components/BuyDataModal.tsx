@@ -386,7 +386,7 @@ export function BuyDataModal({
         email: effectivePaystackEmail,
         amountNgn,
         channelId: 'data_wallet_topup',
-        channelName: 'World Connection Data Wallet',
+        channelName: 'USY FX Data Wallet',
         billingCycle: 'once',
         userId,
       });
@@ -951,7 +951,7 @@ export function BuyDataModal({
                           onClick={() => {
                             if (!bilalsadasubConfigured) {
                               setErrorMsg(
-                                'World Connection Fast route is not active on this server yet.',
+                                'USY FX Fast route is not active on this server yet.',
                               );
                               return;
                             }
@@ -966,7 +966,7 @@ export function BuyDataModal({
                               : 'text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40'
                           }`}
                         >
-                          World Connection Fast
+                          USY FX Fast
                         </button>
                       )}
                       {(vtpassConfigured || isAdmin) && (
@@ -976,7 +976,7 @@ export function BuyDataModal({
                           onClick={() => {
                             if (!vtpassConfigured) {
                               setErrorMsg(
-                                'World Connection Direct route is not active on this server yet.',
+                                'USY FX Direct route is not active on this server yet.',
                               );
                               return;
                             }
@@ -991,7 +991,7 @@ export function BuyDataModal({
                               : 'text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40'
                           }`}
                         >
-                          World Connection Direct
+                          USY FX Direct
                         </button>
                       )}
                       {(smeplugConfigured || isAdmin) && (
@@ -1001,7 +1001,7 @@ export function BuyDataModal({
                           onClick={() => {
                             if (!smeplugConfigured) {
                               setErrorMsg(
-                                'World Connection Plus route is not active on this server yet.',
+                                'USY FX Plus route is not active on this server yet.',
                               );
                               return;
                             }
@@ -1016,7 +1016,7 @@ export function BuyDataModal({
                               : 'text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40'
                           }`}
                         >
-                          World Connection Plus
+                          USY FX Plus
                         </button>
                       )}
                     </div>
@@ -1293,9 +1293,9 @@ export function BuyDataModal({
                     <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
                     <span className="font-medium">
                       {selectedProvider === 'bilalsadasub'
-                        ? 'Use World Connection Fast wallet directly (Admin — skips user wallet)'
+                        ? 'Use USY FX Fast wallet directly (Admin — skips user wallet)'
                         : selectedProvider === 'vtpass'
-                          ? 'Use World Connection Direct balance directly (Admin — skips user wallet)'
+                          ? 'Use USY FX Direct balance directly (Admin — skips user wallet)'
                           : t.adminDirectSmePlugToggle}
                     </span>
                   </label>

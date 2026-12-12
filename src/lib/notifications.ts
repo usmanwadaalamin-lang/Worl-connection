@@ -154,7 +154,7 @@ export async function showDeviceNotification(
 }
 
 const DEFAULT_APP_TITLE =
-  'World Connection – Real-Time Chat, Groups & Updates';
+  'USY FX – Trading Education, Community Chats, Groups & AI Learning';
 
 type BadgingNavigator = Navigator & {
   setAppBadge?: (contents?: number) => Promise<void>;

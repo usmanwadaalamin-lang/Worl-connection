@@ -74,7 +74,7 @@ export function CallOverlay({
   const peerId = outgoingCall?.peer.id ?? incomingCall?.callerId ?? '';
   const peerProfile = users.find((u) => u.id === peerId) ?? outgoingCall?.peer;
   const peerName =
-    peerProfile?.name ?? incomingCall?.callerName ?? 'World Connection Member';
+    peerProfile?.name ?? incomingCall?.callerName ?? 'USY FX Member';
 
   const [phase, setPhase] = useState<
     'ringing_in' | 'calling_out' | 'connecting' | 'connected'

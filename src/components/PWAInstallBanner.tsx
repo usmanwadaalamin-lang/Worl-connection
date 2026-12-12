@@ -35,7 +35,7 @@ export function PWAInstallBanner({
           <div className="flex items-center gap-3 min-w-0">
             <img
               src="/pwa-192x192.png"
-              alt="World Connection"
+              alt="USY FX"
               className="w-10 h-10 rounded-xl border border-emerald-500/30 shrink-0 object-cover"
             />
             <div className="min-w-0">
@@ -84,7 +84,7 @@ export function PWAInstallBanner({
               <div className="flex items-center gap-3">
                 <img
                   src="/pwa-192x192.png"
-                  alt="World Connection"
+                  alt="USY FX"
                   className="w-11 h-11 rounded-xl border border-emerald-500/30 shrink-0"
                 />
                 <div>

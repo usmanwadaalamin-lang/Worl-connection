@@ -44,7 +44,12 @@ const PORT = resolvePort();
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' }));
+
+  app.get('/api/health', (_req, res) => {
+    res.status(200).json({ ok: true, service: 'usy-fx' });
+  });
 
   app.post('/api/verify-email-domain', handleVerifyEmailDomain);
   app.post('/api/think', (req, res) => {
@@ -79,10 +84,16 @@ async function startServer() {
   });
 
   app.get('/.well-known/assetlinks.json', (_req, res) => {
-    const assetLinksPath = path.resolve(__dirname, 'public', '.well-known', 'assetlinks.json');
-    if (fs.existsSync(assetLinksPath)) {
-      res.type('application/json').sendFile(assetLinksPath);
-      return;
+    const candidates = [
+      path.resolve(__dirname, 'dist', '.well-known', 'assetlinks.json'),
+      path.resolve(__dirname, 'public', '.well-known', 'assetlinks.json'),
+    ];
+    for (const assetLinksPath of candidates) {
+      if (fs.existsSync(assetLinksPath)) {
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        res.type('application/json; charset=utf-8').sendFile(assetLinksPath);
+        return;
+      }
     }
     res.status(404).json({ error: 'assetlinks.json not found.' });
   });
@@ -121,6 +132,14 @@ async function startServer() {
   } else {
     const distPath = path.resolve(__dirname, 'dist');
     if (fs.existsSync(distPath)) {
+      app.get('/sw.js', (_req, res, next) => {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        next();
+      });
+      app.get('/manifest.json', (_req, res, next) => {
+        res.setHeader('Cache-Control', 'no-cache');
+        next();
+      });
       app.use(express.static(distPath, { dotfiles: 'allow' }));
       app.get('*', (_req, res) => {
         res.sendFile(path.join(distPath, 'index.html'));
@@ -129,7 +148,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`World Connection server listening on http://0.0.0.0:${PORT}`);
+    console.log(`USY FX server listening on http://0.0.0.0:${PORT}`);
   });
 }
 

@@ -2676,7 +2676,7 @@ export function ChatView({
       const code = err instanceof Error ? err.message : '';
       if (code === 'DRIVE_ACCOUNT_MISMATCH') {
         setChannelDriveError(
-          'Please sign in with the same Admin Google account used for World Connection.',
+          'Please sign in with the same Admin Google account used for USY FX.',
         );
       } else if (code === 'DRIVE_NO_ACCESS_TOKEN') {
         setChannelDriveError(
@@ -2854,7 +2854,7 @@ export function ChatView({
       >
         {/* Search + Filter Bar + Symmetrical Quick Create Strip */}
         <div className="px-3.5 pt-3 pb-2.5 space-y-2.5 border-b border-slate-100 dark:border-slate-800/80 bg-white/95 dark:bg-slate-900/95 shrink-0">
-          {/* Search / Ask World Connection AI Bar */}
+          {/* Search / Ask USY FX AI Bar */}
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -5210,10 +5210,10 @@ export function ChatView({
               <div className="flex flex-wrap items-center gap-2">
                 <a
                   href={`mailto:${ADMIN_DRIVE_EMAIL}?subject=${encodeURIComponent(
-                    `[World Connection ${activeChannel.isVip ? 'VIP Channel' : 'Channel'} Video] ${activeChannel.name}`,
+                    `[USY FX ${activeChannel.isVip ? 'VIP Channel' : 'Channel'} Video] ${activeChannel.name}`,
                   )}&body=${encodeURIComponent(
                     [
-                      'Hello World Connection Admin,',
+                      'Hello USY FX Admin,',
                       '',
                       'Please upload this video to Admin Google Drive for my channel:',
                       `Creator: ${currentUserName} (${auth.currentUser?.email || currentUser.handle})`,

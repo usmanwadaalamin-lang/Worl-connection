@@ -210,7 +210,7 @@ export function AdminChannelDriveModal({
       const code = err instanceof Error ? err.message : '';
       if (code === 'DRIVE_ACCOUNT_MISMATCH') {
         setErrorMsg(
-          'Please sign in with the same Admin Google account used for World Connection.',
+          'Please sign in with the same Admin Google account used for USY FX.',
         );
       } else if (code === 'DRIVE_NO_ACCESS_TOKEN') {
         setErrorMsg(

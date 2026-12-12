@@ -279,7 +279,7 @@ export function PaidCoursesPanel({
       const code = err instanceof Error ? err.message : '';
       if (code === 'DRIVE_ACCOUNT_MISMATCH') {
         setErrorMsg(
-          'Please select the same Google account you used to sign into World Connection.',
+          'Please select the same Google account you used to sign into USY FX.',
         );
       } else if (code === 'DRIVE_NO_ACCESS_TOKEN') {
         setErrorMsg('Google did not grant Drive access permission. Please try again.');
@@ -313,8 +313,8 @@ export function PaidCoursesPanel({
 
     try {
       const folderName = folderLabel
-        ? `World Connection - ${folderLabel}`.slice(0, 80)
-        : 'World Connection Courses';
+        ? `USY FX - ${folderLabel}`.slice(0, 80)
+        : 'USY FX Courses';
       const uploaded = await uploadVideoToGoogleDriveResumable({
         file,
         shareWithLink: true,
@@ -657,11 +657,11 @@ export function PaidCoursesPanel({
       params.target === 'first' ? firstLessonTitle : newLessonTitle
     ).trim();
     const mailSubject = encodeURIComponent(
-      `[World Connection Course Video] ${resolvedCourseName}`,
+      `[USY FX Course Video] ${resolvedCourseName}`,
     );
     const mailBody = encodeURIComponent(
       [
-        'Hello World Connection Admin,',
+        'Hello USY FX Admin,',
         '',
         'Please upload this video to Admin Google Drive and attach it to my Paid Course:',
         `Creator: ${userName} (${userEmail || userHandle})`,
@@ -790,7 +790,7 @@ export function PaidCoursesPanel({
                 <span>{t.adminDriveBadge}</span>
               </span>
               <span className="text-slate-500 dark:text-slate-400 truncate">
-                Folder: World Connection - {resolvedCourseName}
+                Folder: USY FX - {resolvedCourseName}
               </span>
             </div>
             {!driveConnected ? (

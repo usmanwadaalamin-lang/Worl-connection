@@ -727,6 +727,9 @@ export function ProfileView({
             {activeDialog === 'about' && (
               <div className="mt-4 space-y-3 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                 <p>{t.aboutBody}</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  USY FX Community &amp; Education Platform — operated under World Connection
+                </p>
               </div>
             )}
           </div>

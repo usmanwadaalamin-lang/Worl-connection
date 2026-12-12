@@ -298,7 +298,7 @@ export async function createPaystackSubaccount(params: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       action: 'create_subaccount',
-      businessName: params.businessName.trim().slice(0, 80) || 'World Connection Creator',
+      businessName: params.businessName.trim().slice(0, 80) || 'USY FX Creator',
       bankCode: params.bankCode.trim(),
       accountNumber: params.accountNumber.replace(/\D/g, ''),
       existingSubaccountCode: params.existingSubaccountCode?.trim() || '',

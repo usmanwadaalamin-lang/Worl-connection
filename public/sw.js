@@ -1,6 +1,6 @@
-const CACHE_NAME = 'world-connection-shell-v54';
-const RUNTIME_CACHE_NAME = 'world-connection-runtime-v54';
-const FONT_CACHE_NAME = 'world-connection-fonts-v1';
+const CACHE_NAME = 'usy-fx-shell-v55';
+const RUNTIME_CACHE_NAME = 'usy-fx-runtime-v55';
+const FONT_CACHE_NAME = 'usy-fx-fonts-v1';
 
 const STATIC_SHELL_ASSETS = [
   '/',
@@ -20,7 +20,7 @@ const VALID_CACHES = new Set([
 ]);
 
 const OFFLINE_FALLBACK_HTML =
-  '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>World Connection</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0f172a;color:#f8fafc;font-family:system-ui,-apple-system,sans-serif;padding:24px;text-align:center}main{max-width:360px}h1{font-size:20px;margin:0 0 8px}p{font-size:14px;color:#cbd5e1;line-height:1.5;margin:0 0 20px}button{background:#059669;color:#fff;border:0;border-radius:12px;padding:12px 20px;font-size:14px;font-weight:600;cursor:pointer}</style></head><body><main><h1>World Connection</h1><p>Babu haɗin yanar gizo a yanzu. Duba data/Wi-Fi ɗinka sannan ka sake gwadawa.<br><br>You appear to be offline. Check your connection and try again.</p><button onclick="location.reload()">Sake Gwadawa / Retry</button></main></body></html>';
+  '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>USY FX</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0f172a;color:#f8fafc;font-family:system-ui,-apple-system,sans-serif;padding:24px;text-align:center}main{max-width:360px}h1{font-size:20px;margin:0 0 8px}p{font-size:14px;color:#cbd5e1;line-height:1.5;margin:0 0 20px}button{background:#059669;color:#fff;border:0;border-radius:12px;padding:12px 20px;font-size:14px;font-weight:600;cursor:pointer}</style></head><body><main><h1>USY FX</h1><p>Babu haɗin yanar gizo a yanzu. Duba data/Wi-Fi ɗinka sannan ka sake gwadawa.<br><br>You appear to be offline. Check your connection and try again.</p><button onclick="location.reload()">Sake Gwadawa / Retry</button></main></body></html>';
 
 function extractBundleAssetPaths(html) {
   const discovered = new Set();
@@ -336,8 +336,8 @@ self.addEventListener('push', (event) => {
   } catch {
     payload = { body: event.data.text() };
   }
-  const title = payload.title || 'World Connection';
-  const body = payload.body || 'New message on World Connection';
+  const title = payload.title || 'USY FX';
+  const body = payload.body || 'New message on USY FX';
   const chatTarget =
     payload.data && typeof payload.data.chatTarget === 'string'
       ? payload.data.chatTarget
@@ -356,7 +356,7 @@ self.addEventListener('push', (event) => {
         icon: '/pwa-192x192.png',
         badge: '/pwa-192x192.png',
         vibrate: [160, 80, 160],
-        tag: payload.tag || 'world-connection-msg',
+        tag: payload.tag || 'usy-fx-msg',
         renotify: true,
         data: { chatTarget },
       }),
