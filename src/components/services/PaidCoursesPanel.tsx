@@ -50,6 +50,7 @@ import {
   getDriveAccessToken,
   getDriveConnectedEmail,
   GoogleDriveVideoFile,
+  isDriveSessionValid,
   listGoogleDriveVideos,
   uploadVideoToGoogleDriveResumable,
 } from '../../lib/googleDrive';
@@ -300,10 +301,29 @@ export function PaidCoursesPanel({
 
   const handleConfirmDriveUpload = async () => {
     if (!pendingDriveUpload || !isAdmin) return;
-    const { file, target, folderLabel } = pendingDriveUpload;
+    const uploadItem = pendingDriveUpload;
+    const { file, target, folderLabel } = uploadItem;
     setPendingDriveUpload(null);
     setErrorMsg('');
     setDrivePrivateNoticeUrl(null);
+
+    if (!isDriveSessionValid()) {
+      setDriveConnecting(true);
+      try {
+        const res = await connectGoogleDriveWithPopup();
+        setDriveConnected(true);
+        setDriveEmail(res.email);
+      } catch (err) {
+        const code = err instanceof Error ? err.message : '';
+        if (!code.includes('popup-closed-by-user')) {
+          setErrorMsg(code || 'Unable to reconnect Google Drive.');
+        }
+        setPendingDriveUpload(uploadItem);
+        return;
+      } finally {
+        setDriveConnecting(false);
+      }
+    }
 
     const controller = new AbortController();
     driveUploadAbortRef.current?.abort();
@@ -351,7 +371,8 @@ export function PaidCoursesPanel({
       if (code === 'DRIVE_TOKEN_EXPIRED' || code === 'DRIVE_NOT_CONNECTED') {
         setDriveConnected(false);
         setDriveEmail(null);
-        setErrorMsg('Google Drive session expired. Please reconnect Google Drive and try again.');
+        setPendingDriveUpload(uploadItem);
+        setErrorMsg('Google Drive session expired. Click "Upload to Drive" to reconnect and resume.');
       } else {
         setErrorMsg(mapCourseVideoError(err, 'Unable to upload video to Google Drive.'));
       }

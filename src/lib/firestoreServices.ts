@@ -13,7 +13,13 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import {
+  db,
+  handleFirestoreError,
+  isTransientOfflineError,
+  OperationType,
+  retryOnOffline,
+} from './firebase';
 import {
   BillCategory,
   BillOrderItem,
@@ -1251,13 +1257,24 @@ export async function fetchUnlockedCourseLessons(
 ): Promise<CourseLessonItem[]> {
   if (!course.lessonIds.length) return [];
   const snaps = await Promise.all(
-    course.lessonIds.map((lid) =>
-      getDoc(doc(db, 'courses', course.courseId, 'lessons', lid)),
-    ),
+    course.lessonIds.map(async (lid) => {
+      try {
+        return await retryOnOffline(() =>
+          getDoc(doc(db, 'courses', course.courseId, 'lessons', lid)),
+        );
+      } catch (err) {
+        const code = (err as { code?: string })?.code;
+        if (code === 'permission-denied') return null;
+        if (isTransientOfflineError(err)) {
+          throw new Error('Connection temporarily offline. Please try again.');
+        }
+        throw err;
+      }
+    }),
   );
   const lessons: CourseLessonItem[] = [];
   snaps.forEach((snap) => {
-    if (!snap.exists()) return;
+    if (!snap || !snap.exists()) return;
     const data = snap.data();
     const { label } = formatTs(data.createdAt);
     lessons.push({

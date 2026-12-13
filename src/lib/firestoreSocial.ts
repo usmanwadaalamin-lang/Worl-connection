@@ -1154,7 +1154,7 @@ async function createNotification(params: {
   recipientId: string;
   actorId: string;
   actorName: string;
-  type: 'like' | 'follow' | 'comment' | 'friend_request' | 'friend_accept';
+  type: 'like' | 'follow' | 'comment' | 'friend_request' | 'friend_accept' | 'quiz_result';
   message: string;
 }): Promise<void> {
   const notifRef = doc(collection(db, 'notifications'));

@@ -1,4 +1,5 @@
 import {
+  Award,
   CheckCheck,
   Heart,
   MessageCircle,
@@ -40,6 +41,8 @@ export function NotificationsView({
         return <UserPlus className="w-4 h-4 text-blue-600" />;
       case 'friend_accept':
         return <UserCheck className="w-4 h-4 text-emerald-600" />;
+      case 'quiz_result':
+        return <Award className="w-4 h-4 text-amber-500" />;
     }
   };
 

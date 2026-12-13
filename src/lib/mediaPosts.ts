@@ -620,8 +620,9 @@ export async function prepareChatVideoMetadata(
   file: File,
   maxDurationSec: number,
   maxBytes = MAX_CHANNEL_STORAGE_BYTES,
+  skipPoster = false,
 ): Promise<PreparedChatVideoMeta> {
-  const mimeType = normalizeVideoMimeType(file);
+  const mimeType = normalizeVideoMimeType(file, true);
   if (!mimeType) {
     throw new Error('INVALID_MEDIA');
   }
@@ -631,55 +632,112 @@ export async function prepareChatVideoMetadata(
 
   const objectUrl = URL.createObjectURL(file);
   try {
-    const meta = await new Promise<{
-      duration: number;
-      width: number;
-      height: number;
-    }>((resolve, reject) => {
-      const video = document.createElement('video');
-      video.preload = 'metadata';
-      video.muted = true;
-      video.playsInline = true;
-      const timeout = window.setTimeout(
-        () => reject(new Error('INVALID_MEDIA')),
-        8000,
-      );
-      video.onloadedmetadata = () => {
-        window.clearTimeout(timeout);
-        const duration = Number.isFinite(video.duration) ? video.duration : 0;
-        const width = Math.min(4096, Math.max(1, video.videoWidth || 720));
-        const height = Math.min(4096, Math.max(1, video.videoHeight || 1280));
-        video.removeAttribute('src');
-        resolve({ duration, width, height });
-      };
-      video.onerror = () => {
-        window.clearTimeout(timeout);
-        reject(new Error('INVALID_MEDIA'));
-      };
-      video.src = objectUrl;
-    });
-
-    if (meta.duration <= 0) {
-      throw new Error('INVALID_MEDIA');
+    let meta: { duration: number; width: number; height: number } | null = null;
+    try {
+      meta = await new Promise<{
+        duration: number;
+        width: number;
+        height: number;
+      }>((resolve, reject) => {
+        const video = document.createElement('video');
+        video.preload = 'metadata';
+        video.muted = true;
+        video.playsInline = true;
+        let settled = false;
+        const finish = (duration: number, width: number, height: number) => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timeout);
+          video.removeAttribute('src');
+          resolve({ duration, width, height });
+        };
+        const timeout = window.setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          reject(new Error('METADATA_UNAVAILABLE'));
+        }, 8000);
+        video.onloadedmetadata = () => {
+          const width = Math.min(4096, Math.max(1, video.videoWidth || 720));
+          const height = Math.min(4096, Math.max(1, video.videoHeight || 1280));
+          if (Number.isFinite(video.duration) && video.duration > 0) {
+            finish(video.duration, width, height);
+            return;
+          }
+          const fallbackWait = window.setTimeout(() => {
+            const resolvedDuration =
+              Number.isFinite(video.duration) && video.duration > 0
+                ? video.duration
+                : 0;
+            finish(resolvedDuration, width, height);
+          }, 1200);
+          video.ondurationchange = () => {
+            if (Number.isFinite(video.duration) && video.duration > 0) {
+              window.clearTimeout(fallbackWait);
+              finish(
+                video.duration,
+                Math.min(4096, Math.max(1, video.videoWidth || 720)),
+                Math.min(4096, Math.max(1, video.videoHeight || 1280)),
+              );
+            }
+          };
+          try {
+            if (video.duration === Infinity) {
+              video.currentTime = 1e6;
+            }
+          } catch {
+            // Wait for fallbackWait
+          }
+        };
+        video.onerror = () => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timeout);
+          reject(new Error('METADATA_UNAVAILABLE'));
+        };
+        video.src = objectUrl;
+      });
+    } catch {
+      meta = null;
     }
-    if (meta.duration > maxDurationSec) {
+
+    if (meta && meta.duration > maxDurationSec) {
       throw new Error('VIDEO_TOO_LONG');
     }
     // Allow slightly oversized raw files up to 220MB if short enough to compress cleanly
-    if (file.size > maxBytes && (meta.duration > 90 || file.size > 220 * 1024 * 1024)) {
+    if (
+      file.size > maxBytes &&
+      (!meta || meta.duration <= 0 || meta.duration > 90 || file.size > 220 * 1024 * 1024)
+    ) {
       throw new Error('VIDEO_TOO_LARGE');
+    }
+
+    if (!meta || meta.duration <= 0) {
+      if (maxBytes === MAX_CLOUDINARY_VIDEO_BYTES && file.size <= maxBytes) {
+        // Let Cloudinary inspect duration on upload for codecs/containers the browser metadata reader skips
+        return {
+          file,
+          mimeType,
+          posterDataUrl: '',
+          durationSec: 0,
+          width: meta?.width || 720,
+          height: meta?.height || 1280,
+        };
+      }
+      throw new Error('INVALID_MEDIA');
     }
 
     const durationSec = Math.max(
       1,
       Math.min(maxDurationSec, Math.round(meta.duration)),
     );
-    const posterDataUrl = await captureVideoPoster(
-      objectUrl,
-      meta.duration,
-      meta.width,
-      meta.height,
-    );
+    const posterDataUrl = skipPoster
+      ? ''
+      : await captureVideoPoster(
+          objectUrl,
+          meta.duration,
+          meta.width,
+          meta.height,
+        ).catch(() => '');
 
     return {
       file,
@@ -880,7 +938,14 @@ export async function uploadSponsoredAdMedia(params: {
 
 export async function uploadCourseLessonVideo(params: {
   file: File;
+  skipPoster?: boolean;
   onProgress?: (pct: number) => void;
+  onProgressDetail?: (info: {
+    pct: number;
+    loadedBytes: number;
+    totalBytes: number;
+    speedBps?: number;
+  }) => void;
   signal?: AbortSignal;
 }): Promise<{
   videoUrl: string;
@@ -888,7 +953,7 @@ export async function uploadCourseLessonVideo(params: {
   durationLabel: string;
   posterDataUrl: string;
 }> {
-  const { file, onProgress, signal } = params;
+  const { file, skipPoster = false, onProgress, onProgressDetail, signal } = params;
   if (signal?.aborted) {
     throw new Error('ABORTED');
   }
@@ -900,6 +965,7 @@ export async function uploadCourseLessonVideo(params: {
     file,
     MAX_COURSE_VIDEO_SECONDS,
     MAX_CLOUDINARY_VIDEO_BYTES,
+    skipPoster,
   );
 
   if (signal?.aborted) {
@@ -929,6 +995,13 @@ export async function uploadCourseLessonVideo(params: {
           ? Math.min(100, 45 + Math.round(pct * 0.55))
           : pct,
       ),
+    onProgressDetail: (info) =>
+      onProgressDetail?.({
+        ...info,
+        pct: hasCompressionStep
+          ? Math.min(100, 45 + Math.round(info.pct * 0.55))
+          : info.pct,
+      }),
     signal,
   });
 
@@ -940,10 +1013,20 @@ export async function uploadCourseLessonVideo(params: {
     throw new Error('VIDEO_URL_TOO_LONG');
   }
 
+  const resolvedDurationSec =
+    meta.durationSec > 0
+      ? meta.durationSec
+      : typeof uploaded.duration === 'number' && Number.isFinite(uploaded.duration) && uploaded.duration > 0
+        ? Math.round(uploaded.duration)
+        : 0;
+
   return {
     videoUrl: candidateUrl,
-    durationSec: meta.durationSec,
-    durationLabel: formatMediaDuration(meta.durationSec),
+    durationSec: resolvedDurationSec,
+    durationLabel:
+      resolvedDurationSec > 0
+        ? formatMediaDuration(resolvedDurationSec)
+        : '15 mins',
     posterDataUrl: meta.posterDataUrl,
   };
 }

@@ -125,6 +125,61 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+export function isTransientOfflineError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = (error as { code?: unknown }).code;
+  if (code === 'unavailable') return true;
+  const msg =
+    error instanceof Error
+      ? error.message.toLowerCase()
+      : String(error).toLowerCase();
+  return (
+    msg.includes('client is offline') ||
+    msg.includes('failed to get document because the client is offline') ||
+    msg.includes('could not reach cloud firestore') ||
+    msg.includes('offline_transient')
+  );
+}
+
+async function waitBrieflyForOnline(delayMs: number): Promise<void> {
+  if (typeof window === 'undefined') return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    await new Promise<void>((resolve) => {
+      const timer = window.setTimeout(() => {
+        window.removeEventListener('online', onOnline);
+        resolve();
+      }, delayMs);
+      const onOnline = () => {
+        window.clearTimeout(timer);
+        window.removeEventListener('online', onOnline);
+        resolve();
+      };
+      window.addEventListener('online', onOnline, { once: true });
+    });
+    return;
+  }
+  await new Promise((resolve) => window.setTimeout(resolve, delayMs));
+}
+
+export async function retryOnOffline<T>(
+  fn: () => Promise<T>,
+  attempts = 3,
+): Promise<T> {
+  let lastError: unknown;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await fn();
+    } catch (error) {
+      lastError = error;
+      if (!isTransientOfflineError(error) || i === attempts - 1) {
+        throw error;
+      }
+      await waitBrieflyForOnline(900 * (i + 1));
+    }
+  }
+  throw lastError;
+}
+
 async function waitForBootSettle(): Promise<void> {
   if (typeof window === 'undefined') return;
 

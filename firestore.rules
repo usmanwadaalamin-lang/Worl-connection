@@ -359,7 +359,7 @@ service cloud.firestore {
         && isValidId(data.recipientId)
         && isValidId(data.actorId)
         && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80
-        && data.type in ['like', 'follow', 'comment', 'friend_request', 'friend_accept']
+        && data.type in ['like', 'follow', 'comment', 'friend_request', 'friend_accept', 'quiz_result']
         && data.message is string && data.message.size() >= 1 && data.message.size() <= 240
         && data.read is bool
         && data.createdAt is timestamp;
@@ -3002,7 +3002,6 @@ service cloud.firestore {
           && resource != null
           && (existing().userId == request.auth.uid || isAdmin());
         allow list: if isSignedIn()
-          && existing().courseId == courseId
           && (existing().userId == request.auth.uid || isAdmin());
         allow create: if isVerifiedUser()
           && isValidId(courseId)

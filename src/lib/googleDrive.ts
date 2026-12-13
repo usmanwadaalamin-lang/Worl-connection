@@ -66,17 +66,32 @@ export interface GoogleDriveVideoFile {
 // In-memory cache ONLY (never stored in localStorage or sessionStorage).
 let cachedDriveAccessToken: string | null = null;
 let cachedDriveAccountEmail: string | null = null;
+let cachedDriveTokenExpiresAt = 0;
+
+const DRIVE_TOKEN_SAFE_TTL_MS = 50 * 60 * 1000;
 
 if (typeof window !== 'undefined') {
   onAuthStateChanged(auth, (user) => {
     if (!user) {
       cachedDriveAccessToken = null;
       cachedDriveAccountEmail = null;
+      cachedDriveTokenExpiresAt = 0;
     }
   });
 }
 
+export function isDriveSessionValid(): boolean {
+  if (!cachedDriveAccessToken) return false;
+  if (cachedDriveTokenExpiresAt > 0 && Date.now() >= cachedDriveTokenExpiresAt) {
+    cachedDriveAccessToken = null;
+    cachedDriveTokenExpiresAt = 0;
+    return false;
+  }
+  return true;
+}
+
 export function getDriveAccessToken(): string | null {
+  if (!isDriveSessionValid()) return null;
   return cachedDriveAccessToken;
 }
 
@@ -87,6 +102,7 @@ export function getDriveConnectedEmail(): string | null {
 export function clearDriveAccessToken(): void {
   cachedDriveAccessToken = null;
   cachedDriveAccountEmail = null;
+  cachedDriveTokenExpiresAt = 0;
 }
 
 function buildDriveAuthProvider(loginHint?: string | null): GoogleAuthProvider {
@@ -148,6 +164,7 @@ export async function connectGoogleDriveWithPopup(): Promise<{
 
   cachedDriveAccessToken = credential.accessToken;
   cachedDriveAccountEmail = result.user.email ?? currentUser?.email ?? null;
+  cachedDriveTokenExpiresAt = Date.now() + DRIVE_TOKEN_SAFE_TTL_MS;
   return {
     accessToken: cachedDriveAccessToken,
     email: cachedDriveAccountEmail,
@@ -173,7 +190,7 @@ export async function listGoogleDriveVideos(params?: {
   search?: string;
   pageSize?: number;
 }): Promise<GoogleDriveVideoFile[]> {
-  const token = cachedDriveAccessToken;
+  const token = getDriveAccessToken();
   if (!token) {
     throw new Error('DRIVE_NOT_CONNECTED');
   }
@@ -258,7 +275,7 @@ async function readLocalVideoDurationSec(file: File): Promise<number | undefined
       video.preload = 'metadata';
       video.muted = true;
       video.playsInline = true;
-      const timer = window.setTimeout(() => resolve(undefined), 5000);
+      const timer = window.setTimeout(() => resolve(undefined), 2500);
       video.onloadedmetadata = () => {
         window.clearTimeout(timer);
         const d = Number.isFinite(video.duration) && video.duration > 0
@@ -279,6 +296,98 @@ async function readLocalVideoDurationSec(file: File): Promise<number | undefined
   }
 }
 
+class RetryableDriveChunkError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RetryableDriveChunkError';
+  }
+}
+
+function parseRangeEndOffset(rangeHeader: string | null): number | null {
+  if (!rangeHeader) return null;
+  const match = rangeHeader.match(/bytes=\s*0\s*-\s*(\d+)/i);
+  if (!match?.[1]) return null;
+  const parsed = Number(match[1]);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed + 1 : null;
+}
+
+async function queryDriveUploadOffset(
+  uploadUrl: string,
+  total: number,
+  signal?: AbortSignal,
+): Promise<{ done: boolean; fileId?: string; nextOffset: number | null }> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error('ABORTED'));
+      return;
+    }
+    const xhr = new XMLHttpRequest();
+    let settled = false;
+    const cleanup = () => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+    };
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      try {
+        xhr.abort();
+      } catch {
+        // ignore
+      }
+      reject(new Error('ABORTED'));
+    };
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+
+    xhr.open('PUT', uploadUrl, true);
+    xhr.timeout = 20_000;
+    xhr.setRequestHeader('Content-Range', `bytes */${total}`);
+
+    xhr.onload = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (xhr.status === 308) {
+        resolve({
+          done: false,
+          nextOffset: parseRangeEndOffset(xhr.getResponseHeader('Range')),
+        });
+        return;
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        let parsedId = '';
+        try {
+          const parsed = JSON.parse(xhr.responseText || '{}') as { id?: string };
+          parsedId = parsed.id ? String(parsed.id) : '';
+        } catch {
+          parsedId = '';
+        }
+        resolve({ done: true, fileId: parsedId, nextOffset: total });
+        return;
+      }
+      if (xhr.status === 401) {
+        clearDriveAccessToken();
+        reject(new Error('DRIVE_TOKEN_EXPIRED'));
+        return;
+      }
+      resolve({ done: false, nextOffset: null });
+    };
+    xhr.onerror = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve({ done: false, nextOffset: null });
+    };
+    xhr.ontimeout = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve({ done: false, nextOffset: null });
+    };
+    xhr.send();
+  });
+}
+
 function uploadDriveChunk(params: {
   uploadUrl: string;
   chunk: Blob;
@@ -287,7 +396,7 @@ function uploadDriveChunk(params: {
   total: number;
   onChunkProgress: (loadedBytesInChunk: number) => void;
   signal?: AbortSignal;
-}): Promise<{ done: boolean; fileId?: string }> {
+}): Promise<{ done: boolean; fileId?: string; confirmedOffset?: number | null }> {
   const { uploadUrl, chunk, start, end, total, onChunkProgress, signal } = params;
 
   return new Promise((resolve, reject) => {
@@ -298,11 +407,41 @@ function uploadDriveChunk(params: {
 
     const xhr = new XMLHttpRequest();
     let settled = false;
+    let lastLoaded = -1;
+    let stallTimer: number | null = null;
+    const STALL_MS = 90_000;
+
+    const clearStallTimer = () => {
+      if (stallTimer !== null) {
+        window.clearTimeout(stallTimer);
+        stallTimer = null;
+      }
+    };
 
     const cleanup = () => {
+      clearStallTimer();
       if (signal) {
         signal.removeEventListener('abort', onAbort);
       }
+    };
+
+    const bumpStallTimer = () => {
+      clearStallTimer();
+      stallTimer = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        try {
+          xhr.abort();
+        } catch {
+          // ignore
+        }
+        reject(
+          new RetryableDriveChunkError(
+            'Upload connection stalled. Retrying chunk...',
+          ),
+        );
+      }, STALL_MS);
     };
 
     const onAbort = () => {
@@ -322,12 +461,18 @@ function uploadDriveChunk(params: {
     }
 
     xhr.open('PUT', uploadUrl, true);
-    xhr.timeout = 300_000;
+    xhr.timeout = 180_000;
     xhr.setRequestHeader('Content-Range', `bytes ${start}-${end - 1}/${total}`);
+
+    bumpStallTimer();
 
     xhr.upload.onprogress = (evt) => {
       if (settled) return;
       if (evt.lengthComputable) {
+        if (evt.loaded > lastLoaded) {
+          lastLoaded = evt.loaded;
+          bumpStallTimer();
+        }
         onChunkProgress(evt.loaded);
       }
     };
@@ -338,7 +483,10 @@ function uploadDriveChunk(params: {
       cleanup();
 
       if (xhr.status === 308) {
-        resolve({ done: false });
+        resolve({
+          done: false,
+          confirmedOffset: parseRangeEndOffset(xhr.getResponseHeader('Range')),
+        });
         return;
       }
 
@@ -360,6 +508,15 @@ function uploadDriveChunk(params: {
         return;
       }
 
+      if (xhr.status === 408 || xhr.status === 429 || xhr.status >= 500) {
+        reject(
+          new RetryableDriveChunkError(
+            `Temporary Google Drive error (HTTP ${xhr.status}).`,
+          ),
+        );
+        return;
+      }
+
       reject(new Error(`Google Drive upload failed (HTTP ${xhr.status}).`));
     };
 
@@ -367,14 +524,22 @@ function uploadDriveChunk(params: {
       if (settled) return;
       settled = true;
       cleanup();
-      reject(new Error('Network error while uploading to Google Drive.'));
+      reject(
+        new RetryableDriveChunkError(
+          'Network error while uploading to Google Drive.',
+        ),
+      );
     };
 
     xhr.ontimeout = () => {
       if (settled) return;
       settled = true;
       cleanup();
-      reject(new Error('Google Drive chunk upload timed out. Please try again.'));
+      reject(
+        new RetryableDriveChunkError(
+          'Google Drive chunk upload timed out. Please try again.',
+        ),
+      );
     };
 
     xhr.send(chunk);
@@ -382,7 +547,7 @@ function uploadDriveChunk(params: {
 }
 
 export async function ensureDriveFolder(folderName: string): Promise<string | null> {
-  const token = cachedDriveAccessToken;
+  const token = getDriveAccessToken();
   const cleanName = folderName
     .replace(/['\\\r\n]+/g, ' ')
     .trim()
@@ -437,6 +602,12 @@ export async function uploadVideoToGoogleDriveResumable(params: {
   shareWithLink: boolean;
   folderName?: string;
   onProgress?: (pct: number) => void;
+  onProgressDetail?: (info: {
+    pct: number;
+    loadedBytes: number;
+    totalBytes: number;
+    speedBps?: number;
+  }) => void;
   signal?: AbortSignal;
 }): Promise<{
   fileId: string;
@@ -444,22 +615,33 @@ export async function uploadVideoToGoogleDriveResumable(params: {
   durationSec?: number;
   sharedByLink: boolean;
 }> {
-  const { file, shareWithLink, folderName, onProgress, signal } = params;
-  const token = cachedDriveAccessToken;
+  const {
+    file,
+    shareWithLink,
+    folderName,
+    onProgress,
+    onProgressDetail,
+    signal,
+  } = params;
+  const token = getDriveAccessToken();
   if (!token) {
     throw new Error('DRIVE_NOT_CONNECTED');
   }
   if (signal?.aborted) {
     throw new Error('ABORTED');
   }
-  if (!file.type.startsWith('video/') && !/\.(mp4|mov|webm|m4v|mkv)$/i.test(file.name)) {
+  const isKnownVideoExt = /\.(mp4|mov|webm|m4v|mkv|3gp|3gpp|avi|mpeg|mpg|ts|ogg|ogv)$/i.test(
+    file.name,
+  );
+  const looksLikeUnknownAndroidVideo = !file.type && !file.name.includes('.');
+  if (!file.type.startsWith('video/') && !isKnownVideoExt && !looksLikeUnknownAndroidVideo) {
     throw new Error('INVALID_MEDIA');
   }
   if (file.size <= 0) {
     throw new Error('INVALID_MEDIA');
   }
 
-  const mimeType = file.type || 'video/mp4';
+  const mimeType = file.type && file.type.startsWith('video/') ? file.type : 'video/mp4';
   const durationSec = await readLocalVideoDurationSec(file);
   if (signal?.aborted) {
     throw new Error('ABORTED');
@@ -505,35 +687,140 @@ export async function uploadVideoToGoogleDriveResumable(params: {
     throw new Error('Google Drive did not return a resumable upload session URL.');
   }
 
-  // Upload in 8 MB chunks (must be a multiple of 256 KB per Drive Resumable API spec).
-  const CHUNK_SIZE = 8 * 1024 * 1024;
+  // Adaptive chunk sizing (multiples of 256 KB per Drive Resumable API spec):
+  // start at 512 KB so progress starts moving quickly on mobile, then scale up to 4 MB
+  // based on real connection throughput to minimize HTTP round-trips.
+  const KB_256 = 256 * 1024;
+  let chunkSize = 2 * KB_256; // 512 KB initial chunk
+  const MAX_CHUNK_SIZE = 16 * KB_256; // 4 MB max chunk
+  const MAX_CHUNK_RETRIES = 5;
   let offset = 0;
   let uploadedFileId = '';
+  let consecutiveRetries = 0;
+  let smoothedSpeedBps = 0;
+
+  onProgressDetail?.({ pct: 1, loadedBytes: 0, totalBytes: file.size, speedBps: 0 });
 
   while (offset < file.size) {
     if (signal?.aborted) {
       throw new Error('ABORTED');
     }
-    const end = Math.min(file.size, offset + CHUNK_SIZE);
+    const end = Math.min(file.size, offset + chunkSize);
     const chunk = file.slice(offset, end);
+    const chunkStartedAt = Date.now();
 
-    const chunkRes = await uploadDriveChunk({
-      uploadUrl,
-      chunk,
-      start: offset,
-      end,
-      total: file.size,
-      signal,
-      onChunkProgress: (loadedInChunk) => {
-        const totalLoaded = Math.min(file.size, offset + loadedInChunk);
-        const pct = Math.min(97, Math.max(1, Math.round((totalLoaded / file.size) * 97)));
-        onProgress?.(pct);
-      },
-    });
+    try {
+      const chunkRes = await uploadDriveChunk({
+        uploadUrl,
+        chunk,
+        start: offset,
+        end,
+        total: file.size,
+        signal,
+        onChunkProgress: (loadedInChunk) => {
+          const totalLoaded = Math.min(file.size, offset + loadedInChunk);
+          const elapsedSec = Math.max(0.25, (Date.now() - chunkStartedAt) / 1000);
+          const instantSpeed = loadedInChunk / elapsedSec;
+          const displaySpeed =
+            smoothedSpeedBps > 0 ? Math.round(smoothedSpeedBps * 0.6 + instantSpeed * 0.4) : Math.round(instantSpeed);
+          const pct = Math.min(
+            97,
+            Math.max(1, Math.round((totalLoaded / file.size) * 97)),
+          );
+          onProgress?.(pct);
+          onProgressDetail?.({
+            pct,
+            loadedBytes: totalLoaded,
+            totalBytes: file.size,
+            speedBps: displaySpeed,
+          });
+        },
+      });
 
-    offset = end;
-    if (chunkRes.done && chunkRes.fileId) {
-      uploadedFileId = chunkRes.fileId;
+      const confirmedNext =
+        typeof chunkRes.confirmedOffset === 'number' &&
+        chunkRes.confirmedOffset > offset &&
+        chunkRes.confirmedOffset <= end
+          ? chunkRes.confirmedOffset
+          : end;
+
+      const bytesSent = Math.max(0, confirmedNext - offset);
+      const elapsedSec = Math.max(0.2, (Date.now() - chunkStartedAt) / 1000);
+      const measuredBps = bytesSent / elapsedSec;
+      smoothedSpeedBps =
+        smoothedSpeedBps > 0 ? smoothedSpeedBps * 0.5 + measuredBps * 0.5 : measuredBps;
+
+      // Adapt next chunk size to connection speed
+      if (smoothedSpeedBps >= 700 * 1024) {
+        chunkSize = MAX_CHUNK_SIZE; // 4 MB
+      } else if (smoothedSpeedBps >= 250 * 1024) {
+        chunkSize = 8 * KB_256; // 2 MB
+      } else if (smoothedSpeedBps >= 100 * 1024) {
+        chunkSize = 4 * KB_256; // 1 MB
+      } else {
+        chunkSize = 2 * KB_256; // 512 KB
+      }
+
+      offset = confirmedNext;
+      consecutiveRetries = 0;
+      const pctAfterChunk = Math.min(
+        97,
+        Math.max(1, Math.round((offset / file.size) * 97)),
+      );
+      onProgress?.(pctAfterChunk);
+      onProgressDetail?.({
+        pct: pctAfterChunk,
+        loadedBytes: offset,
+        totalBytes: file.size,
+        speedBps: Math.round(smoothedSpeedBps),
+      });
+      if (chunkRes.done && chunkRes.fileId) {
+        uploadedFileId = chunkRes.fileId;
+      }
+    } catch (err) {
+      if (
+        !(err instanceof RetryableDriveChunkError) ||
+        consecutiveRetries >= MAX_CHUNK_RETRIES
+      ) {
+        throw err;
+      }
+      consecutiveRetries += 1;
+      chunkSize = Math.max(2 * KB_256, Math.floor(chunkSize / 2));
+
+      const statusCheck = await queryDriveUploadOffset(
+        uploadUrl,
+        file.size,
+        signal,
+      );
+      if (statusCheck.done && statusCheck.fileId) {
+        uploadedFileId = statusCheck.fileId;
+        offset = file.size;
+        break;
+      }
+      if (
+        typeof statusCheck.nextOffset === 'number' &&
+        statusCheck.nextOffset > offset
+      ) {
+        offset = statusCheck.nextOffset;
+        consecutiveRetries = 0;
+      }
+
+      await new Promise<void>((resolve, reject) => {
+        if (signal?.aborted) {
+          reject(new Error('ABORTED'));
+          return;
+        }
+        const waitMs = Math.min(5000, 800 * consecutiveRetries);
+        const t = window.setTimeout(() => {
+          if (signal) signal.removeEventListener('abort', onAbortWait);
+          resolve();
+        }, waitMs);
+        const onAbortWait = () => {
+          window.clearTimeout(t);
+          reject(new Error('ABORTED'));
+        };
+        if (signal) signal.addEventListener('abort', onAbortWait, { once: true });
+      });
     }
   }
 

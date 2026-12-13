@@ -14,7 +14,14 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  isTransientOfflineError,
+  OperationType,
+  retryOnOffline,
+} from './firebase';
 import { applyAtomicServicePayment } from './firestoreServices';
 import {
   AcademyAccessLevel,
@@ -29,6 +36,7 @@ import {
   AcademyLessonQuizScore,
   AcademyProgressItem,
   AcademyQuizQuestion,
+  AcademyQuizQuestionResult,
   UserProfile,
 } from '../types/social';
 
@@ -222,7 +230,10 @@ export function subscribeAcademyCourses(
         .sort((a, b) => b.createdAtMs - a.createdAtMs);
       onUpdate(items);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, 'academyCourses'),
+    (err) => {
+      if (isTransientOfflineError(err)) return;
+      handleFirestoreError(err, OperationType.LIST, 'academyCourses');
+    },
   );
 }
 
@@ -271,9 +282,107 @@ export function subscribeUserAcademyEnrollments(
       });
       onUpdate(next);
     },
-    (err) =>
-      handleFirestoreError(err, OperationType.LIST, 'academyEnrollments'),
+    (err) => {
+      if (isTransientOfflineError(err)) return;
+      handleFirestoreError(err, OperationType.LIST, 'academyEnrollments');
+    },
   );
+}
+
+function mapAcademyProgressDoc(
+  id: string,
+  data: Record<string, unknown>,
+  fallbackUserId = '',
+): AcademyProgressItem | null {
+  const courseId = String(data.courseId ?? '');
+  if (!courseId) return null;
+  const { label: certDate, ms: certMs } = data.certificateIssuedAt
+    ? formatTs(data.certificateIssuedAt)
+    : { label: undefined, ms: undefined };
+  const { ms: updatedMs } = formatTs(data.updatedAt);
+
+  const rawScores =
+    data.quizScores && typeof data.quizScores === 'object'
+      ? (data.quizScores as Record<string, unknown>)
+      : {};
+  const quizScores: Record<string, AcademyLessonQuizScore> = {};
+  for (const [k, v] of Object.entries(rawScores)) {
+    if (v && typeof v === 'object') {
+      const sv = v as Record<string, unknown>;
+      const rawSelected =
+        sv.selectedAnswers && typeof sv.selectedAnswers === 'object'
+          ? (sv.selectedAnswers as Record<string, unknown>)
+          : undefined;
+      const selectedAnswers: Record<string, number> | undefined = rawSelected
+        ? Object.fromEntries(
+            Object.entries(rawSelected)
+              .filter(([, val]) => typeof val === 'number' && Number.isFinite(val))
+              .map(([qk, qv]) => [qk, Math.round(Number(qv))]),
+          )
+        : undefined;
+
+      const questionResults: AcademyQuizQuestionResult[] | undefined = Array.isArray(
+        sv.questionResults,
+      )
+        ? sv.questionResults
+            .filter((item): item is Record<string, unknown> =>
+              Boolean(item && typeof item === 'object'),
+            )
+            .map((item) => ({
+              questionId: String(item.questionId ?? ''),
+              questionText: String(item.questionText ?? ''),
+              selectedIndex: Math.round(Number(item.selectedIndex ?? -1)),
+              selectedOption: String(item.selectedOption ?? ''),
+              correctIndex: Math.round(Number(item.correctIndex ?? 0)),
+              correctOption: String(item.correctOption ?? ''),
+              isCorrect: Boolean(item.isCorrect),
+            }))
+            .filter((item) => Boolean(item.questionId))
+        : undefined;
+
+      quizScores[k] = {
+        scorePct: Math.round(Number(sv.scorePct ?? 0)),
+        correctCount: Math.round(Number(sv.correctCount ?? 0)),
+        totalQuestions: Math.round(Number(sv.totalQuestions ?? 0)),
+        passed: Boolean(sv.passed),
+        updatedAtMs: Math.round(Number(sv.updatedAtMs ?? Date.now())),
+        ...(typeof sv.attemptsCount === 'number'
+          ? { attemptsCount: Math.max(1, Math.round(sv.attemptsCount)) }
+          : {}),
+        ...(typeof sv.sentToInstructorAtMs === 'number'
+          ? { sentToInstructorAtMs: Math.round(sv.sentToInstructorAtMs) }
+          : {}),
+        ...(selectedAnswers ? { selectedAnswers } : {}),
+        ...(questionResults ? { questionResults } : {}),
+      };
+    }
+  }
+
+  return {
+    id,
+    progressId: String(data.progressId ?? id),
+    courseId,
+    userId: String(data.userId ?? fallbackUserId),
+    studentName: String(data.studentName ?? 'Student'),
+    completedLessonIds: Array.isArray(data.completedLessonIds)
+      ? data.completedLessonIds.filter((x): x is string => typeof x === 'string')
+      : [],
+    quizScores,
+    passedQuizLessonIds: Array.isArray(data.passedQuizLessonIds)
+      ? data.passedQuizLessonIds.filter((x): x is string => typeof x === 'string')
+      : [],
+    completionPercent: Math.min(
+      100,
+      Math.max(0, Math.round(Number(data.completionPercent ?? 0))),
+    ),
+    certificateId:
+      typeof data.certificateId === 'string' && data.certificateId
+        ? data.certificateId
+        : undefined,
+    certificateIssuedAt: certDate,
+    certificateIssuedAtMs: certMs,
+    updatedAtMs: updatedMs,
+  };
 }
 
 export function subscribeUserAcademyProgress(
@@ -294,65 +403,51 @@ export function subscribeUserAcademyProgress(
     (snap) => {
       const next: Record<string, AcademyProgressItem> = {};
       snap.docs.forEach((d) => {
-        const data = d.data();
-        const courseId = String(data.courseId ?? '');
-        if (!courseId) return;
-        const { label: certDate, ms: certMs } = data.certificateIssuedAt
-          ? formatTs(data.certificateIssuedAt)
-          : { label: undefined, ms: undefined };
-        const { ms: updatedMs } = formatTs(data.updatedAt);
-
-        const rawScores =
-          data.quizScores && typeof data.quizScores === 'object'
-            ? (data.quizScores as Record<string, unknown>)
-            : {};
-        const quizScores: Record<string, AcademyLessonQuizScore> = {};
-        for (const [k, v] of Object.entries(rawScores)) {
-          if (v && typeof v === 'object') {
-            const sv = v as Record<string, unknown>;
-            quizScores[k] = {
-              scorePct: Math.round(Number(sv.scorePct ?? 0)),
-              correctCount: Math.round(Number(sv.correctCount ?? 0)),
-              totalQuestions: Math.round(Number(sv.totalQuestions ?? 0)),
-              passed: Boolean(sv.passed),
-              updatedAtMs: Math.round(Number(sv.updatedAtMs ?? Date.now())),
-            };
-          }
+        const mapped = mapAcademyProgressDoc(d.id, d.data(), userId);
+        if (mapped) {
+          next[mapped.courseId] = mapped;
         }
-
-        next[courseId] = {
-          id: d.id,
-          progressId: String(data.progressId ?? d.id),
-          courseId,
-          userId: String(data.userId ?? userId),
-          studentName: String(data.studentName ?? 'Student'),
-          completedLessonIds: Array.isArray(data.completedLessonIds)
-            ? data.completedLessonIds.filter(
-                (x): x is string => typeof x === 'string',
-              )
-            : [],
-          quizScores,
-          passedQuizLessonIds: Array.isArray(data.passedQuizLessonIds)
-            ? data.passedQuizLessonIds.filter(
-                (x): x is string => typeof x === 'string',
-              )
-            : [],
-          completionPercent: Math.min(
-            100,
-            Math.max(0, Math.round(Number(data.completionPercent ?? 0))),
-          ),
-          certificateId:
-            typeof data.certificateId === 'string' && data.certificateId
-              ? data.certificateId
-              : undefined,
-          certificateIssuedAt: certDate,
-          certificateIssuedAtMs: certMs,
-          updatedAtMs: updatedMs,
-        };
       });
       onUpdate(next);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, 'academyProgress'),
+    (err) => {
+      if (isTransientOfflineError(err)) return;
+      handleFirestoreError(err, OperationType.LIST, 'academyProgress');
+    },
+  );
+}
+
+export function subscribeAdminCourseQuizProgress(
+  courseId: string,
+  isAdmin: boolean,
+  onUpdate: (items: AcademyProgressItem[]) => void,
+): () => void {
+  if (!courseId || !isAdmin) {
+    onUpdate([]);
+    return () => {};
+  }
+  const q = query(
+    collection(db, 'academyProgress'),
+    where('courseId', '==', courseId),
+    limit(100),
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapAcademyProgressDoc(d.id, d.data()))
+        .filter((item): item is AcademyProgressItem => item !== null)
+        .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+      onUpdate(list);
+    },
+    (err) => {
+      const code = (err as { code?: string })?.code;
+      if (code === 'permission-denied' || isTransientOfflineError(err)) {
+        if (code === 'permission-denied') onUpdate([]);
+        return;
+      }
+      handleFirestoreError(err, OperationType.LIST, 'academyProgress');
+    },
   );
 }
 
@@ -366,18 +461,62 @@ export async function fetchAcademyLessonsForCourse(params: {
   );
   if (targets.length === 0) return [];
 
+  await auth.authStateReady().catch(() => undefined);
+  if (!auth.currentUser) return [];
+
+  const lessonsColPath = `academyCourses/${course.courseId}/lessons`;
+  try {
+    const q = hasCourseAccess
+      ? query(
+          collection(db, 'academyCourses', course.courseId, 'lessons'),
+          where('courseId', '==', course.courseId),
+          limit(100),
+        )
+      : query(
+          collection(db, 'academyCourses', course.courseId, 'lessons'),
+          where('courseId', '==', course.courseId),
+          where('isFreePreview', '==', true),
+          limit(100),
+        );
+    const snap = await retryOnOffline(() => getDocs(q), 3);
+    const list = snap.docs
+      .map((d) => mapAcademyLesson(d.id, d.data()))
+      .filter((l) => hasCourseAccess || l.isFreePreview)
+      .sort((a, b) =>
+        a.moduleIndex !== b.moduleIndex
+          ? a.moduleIndex - b.moduleIndex
+          : a.orderIndex - b.orderIndex,
+      );
+    if (list.length > 0 || targets.length === 0) {
+      return list;
+    }
+  } catch (err) {
+    const code = (err as { code?: string })?.code;
+    if (isTransientOfflineError(err)) {
+      throw new Error('OFFLINE_TRANSIENT: Could not load lessons while offline.');
+    }
+    if (code !== 'permission-denied') {
+      handleFirestoreError(err, OperationType.LIST, lessonsColPath);
+    }
+    // Fall through to per-lesson getDoc fallback if list query was denied.
+  }
+
   const results = await Promise.all(
     targets.map(async (item) => {
       const path = `academyCourses/${course.courseId}/lessons/${item.lessonId}`;
       try {
-        const snap = await getDoc(
-          doc(db, 'academyCourses', course.courseId, 'lessons', item.lessonId),
+        const snap = await retryOnOffline(
+          () => getDoc(doc(db, 'academyCourses', course.courseId, 'lessons', item.lessonId)),
+          3,
         );
         if (!snap.exists()) return null;
         return mapAcademyLesson(snap.id, snap.data());
       } catch (err) {
         const code = (err as { code?: string })?.code;
         if (code === 'permission-denied') return null;
+        if (isTransientOfflineError(err)) {
+          throw new Error('OFFLINE_TRANSIENT: Could not load lessons while offline.');
+        }
         handleFirestoreError(err, OperationType.GET, path);
       }
     }),
@@ -392,6 +531,81 @@ export async function fetchAcademyLessonsForCourse(params: {
     );
 }
 
+export function subscribeAcademyLessonsForCourse(params: {
+  course: AcademyCourseItem;
+  hasCourseAccess: boolean;
+  onUpdate: (lessons: AcademyLessonItem[]) => void;
+  onError?: (err: unknown) => void;
+}): () => void {
+  const { course, hasCourseAccess, onUpdate, onError } = params;
+  const targets = course.lessonOutline.filter(
+    (item) => hasCourseAccess || item.isFreePreview,
+  );
+  if (targets.length === 0 || !auth.currentUser) {
+    onUpdate([]);
+    return () => {};
+  }
+
+  let unmounted = false;
+  const q = hasCourseAccess
+    ? query(
+        collection(db, 'academyCourses', course.courseId, 'lessons'),
+        where('courseId', '==', course.courseId),
+        limit(100),
+      )
+    : query(
+        collection(db, 'academyCourses', course.courseId, 'lessons'),
+        where('courseId', '==', course.courseId),
+        where('isFreePreview', '==', true),
+        limit(100),
+      );
+
+  const unsub = onSnapshot(
+    q,
+    (snap) => {
+      if (unmounted) return;
+      const list = snap.docs
+        .map((d) => mapAcademyLesson(d.id, d.data()))
+        .filter((l) => hasCourseAccess || l.isFreePreview)
+        .sort((a, b) =>
+          a.moduleIndex !== b.moduleIndex
+            ? a.moduleIndex - b.moduleIndex
+            : a.orderIndex - b.orderIndex,
+        );
+      onUpdate(list);
+    },
+    (err) => {
+      if (unmounted) return;
+      const code = (err as { code?: string })?.code;
+      if (code === 'permission-denied') {
+        void fetchAcademyLessonsForCourse({ course, hasCourseAccess })
+          .then((fallback) => {
+            if (!unmounted) onUpdate(fallback);
+          })
+          .catch((fallbackErr) => {
+            if (!unmounted) onError?.(fallbackErr);
+          });
+        return;
+      }
+      if (isTransientOfflineError(err)) {
+        onError?.(err);
+        return;
+      }
+      onError?.(err);
+      handleFirestoreError(
+        err,
+        OperationType.LIST,
+        `academyCourses/${course.courseId}/lessons`,
+      );
+    },
+  );
+
+  return () => {
+    unmounted = true;
+    unsub();
+  };
+}
+
 export function subscribeLessonComments(
   courseId: string,
   lessonId: string,
@@ -404,44 +618,46 @@ export function subscribeLessonComments(
   }
   const q = query(
     collection(db, 'academyCourses', courseId, 'comments'),
-    where('lessonId', '==', lessonId),
-    limit(100),
+    where('courseId', '==', courseId),
+    limit(150),
   );
   return onSnapshot(
     q,
     (snap) => {
-      const items: AcademyLessonComment[] = snap.docs.map((d) => {
-        const data = d.data();
-        const { label, ms } = formatTs(data.createdAt);
-        return {
-          id: d.id,
-          commentId: String(data.commentId ?? d.id),
-          courseId: String(data.courseId ?? courseId),
-          lessonId: String(data.lessonId ?? lessonId),
-          parentCommentId:
-            typeof data.parentCommentId === 'string' && data.parentCommentId
-              ? data.parentCommentId
-              : undefined,
-          authorId: String(data.authorId ?? ''),
-          authorName: String(data.authorName ?? 'Member'),
-          authorHandle: String(data.authorHandle ?? '@member'),
-          authorAvatarUrl:
-            typeof data.authorAvatarUrl === 'string' && data.authorAvatarUrl
-              ? data.authorAvatarUrl
-              : undefined,
-          isInstructor: Boolean(data.isInstructor),
-          text: String(data.text ?? ''),
-          createdAt: label,
-          createdAtMs: ms,
-        };
-      });
+      const items: AcademyLessonComment[] = snap.docs
+        .map((d) => {
+          const data = d.data();
+          const { label, ms } = formatTs(data.createdAt);
+          return {
+            id: d.id,
+            commentId: String(data.commentId ?? d.id),
+            courseId: String(data.courseId ?? courseId),
+            lessonId: String(data.lessonId ?? ''),
+            parentCommentId:
+              typeof data.parentCommentId === 'string' && data.parentCommentId
+                ? data.parentCommentId
+                : undefined,
+            authorId: String(data.authorId ?? ''),
+            authorName: String(data.authorName ?? 'Member'),
+            authorHandle: String(data.authorHandle ?? '@member'),
+            authorAvatarUrl:
+              typeof data.authorAvatarUrl === 'string' && data.authorAvatarUrl
+                ? data.authorAvatarUrl
+                : undefined,
+            isInstructor: Boolean(data.isInstructor),
+            text: String(data.text ?? ''),
+            createdAt: label,
+            createdAtMs: ms,
+          };
+        })
+        .filter((item) => item.lessonId === lessonId);
       items.sort((a, b) => a.createdAtMs - b.createdAtMs);
       onUpdate(items);
     },
     (err) => {
       const code = (err as { code?: string })?.code;
-      if (code === 'permission-denied') {
-        onUpdate([]);
+      if (code === 'permission-denied' || isTransientOfflineError(err)) {
+        if (code === 'permission-denied') onUpdate([]);
         return;
       }
       handleFirestoreError(
@@ -460,8 +676,9 @@ export function subscribeLessonSubmissions(params: {
   isAdmin: boolean;
   hasCourseAccess: boolean;
   onUpdate: (submissions: AcademyAssignmentSubmission[]) => void;
+  onError?: (err: unknown) => void;
 }): () => void {
-  const { courseId, lessonId, userId, isAdmin, hasCourseAccess, onUpdate } =
+  const { courseId, lessonId, userId, isAdmin, hasCourseAccess, onUpdate, onError } =
     params;
   if (!courseId || !lessonId || !userId || !hasCourseAccess) {
     onUpdate([]);
@@ -535,10 +752,16 @@ export function subscribeLessonSubmissions(params: {
     },
     (err) => {
       const code = (err as { code?: string })?.code;
-      if (code === 'permission-denied') {
-        onUpdate([]);
+      if (isTransientOfflineError(err)) {
+        onError?.(err);
         return;
       }
+      if (code === 'permission-denied') {
+        onUpdate([]);
+        onError?.(err);
+        return;
+      }
+      onError?.(err);
       handleFirestoreError(
         err,
         OperationType.LIST,
@@ -582,7 +805,10 @@ export function subscribeAdminStudentRoster(
       users.sort((a, b) => a.name.localeCompare(b.name));
       onUpdate(users);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, 'users'),
+    (err) => {
+      if (isTransientOfflineError(err)) return;
+      handleFirestoreError(err, OperationType.LIST, 'users');
+    },
   );
 }
 
@@ -663,8 +889,10 @@ export async function saveAcademyCourse(params: {
 
 export async function deleteAcademyCourse(courseId: string): Promise<void> {
   try {
-    const lessonsSnap = await getDocs(
-      query(collection(db, 'academyCourses', courseId, 'lessons'), limit(100)),
+    const lessonsSnap = await retryOnOffline(() =>
+      getDocs(
+        query(collection(db, 'academyCourses', courseId, 'lessons'), limit(100)),
+      ),
     );
     const batch = writeBatch(db);
     lessonsSnap.docs.forEach((d) => batch.delete(d.ref));
@@ -1365,20 +1593,47 @@ export async function submitLessonQuizResult(params: {
     params;
   const total = lesson.quizQuestions.length;
   let correct = 0;
+  const cleanSelectedAnswers: Record<string, number> = {};
+  const questionResults: AcademyQuizQuestionResult[] = [];
+
   for (const q of lesson.quizQuestions) {
-    if (selectedAnswers[q.id] === q.correctIndex) {
+    const picked =
+      typeof selectedAnswers[q.id] === 'number' && Number.isFinite(selectedAnswers[q.id])
+        ? Math.round(selectedAnswers[q.id])
+        : -1;
+    if (picked >= 0) {
+      cleanSelectedAnswers[q.id] = picked;
+    }
+    const isCorrect = picked === q.correctIndex;
+    if (isCorrect) {
       correct += 1;
     }
+    questionResults.push({
+      questionId: q.id,
+      questionText: q.question.slice(0, 220),
+      selectedIndex: picked,
+      selectedOption: (q.options[picked] ?? 'No answer').slice(0, 140),
+      correctIndex: q.correctIndex,
+      correctOption: (q.options[q.correctIndex] ?? '').slice(0, 140),
+      isCorrect,
+    });
   }
+
   const scorePct = total > 0 ? Math.round((correct / total) * 100) : 100;
   const passed = scorePct >= (lesson.passingScorePct ?? 70);
+  const nowMs = Date.now();
+  const prevScore = existingProgress?.quizScores?.[lesson.lessonId];
 
   const scoreEntry: AcademyLessonQuizScore = {
     scorePct,
     correctCount: correct,
     totalQuestions: total,
     passed,
-    updatedAtMs: Date.now(),
+    updatedAtMs: nowMs,
+    attemptsCount: (prevScore?.attemptsCount ?? 0) + 1,
+    sentToInstructorAtMs: nowMs,
+    selectedAnswers: cleanSelectedAnswers,
+    questionResults: questionResults.slice(0, 25),
   };
 
   const progressId = `${course.courseId}_${userId}`;
@@ -1445,6 +1700,31 @@ export async function submitLessonQuizResult(params: {
       }
       await updateDoc(ref, patch);
     }
+
+    // Automatically notify the course instructor with the student's score
+    if (course.instructorId && course.instructorId !== userId) {
+      try {
+        const notifRef = doc(collection(db, 'notifications'));
+        const cleanActor =
+          studentName.replace(/[\r\n]+/g, ' ').trim().slice(0, 80) || 'Student';
+        const cleanMsg =
+          `Quiz "${lesson.title.slice(0, 55)}": ${scorePct}% (${correct}/${total}) - ${
+            passed ? 'Passed' : 'Failed'
+          }`.slice(0, 240);
+        await setDoc(notifRef, {
+          recipientId: course.instructorId,
+          actorId: userId,
+          actorName: cleanActor,
+          type: 'quiz_result',
+          message: cleanMsg,
+          read: false,
+          createdAt: serverTimestamp(),
+        });
+      } catch {
+        // Non-blocking: full quiz score & per-question breakdown are already saved in academyProgress.
+      }
+    }
+
     return scoreEntry;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `academyProgress/${progressId}`);
@@ -1461,6 +1741,8 @@ export async function submitLessonAssignment(params: {
   attachmentUrl?: string;
   attachmentName?: string;
   existingSubmission?: AcademyAssignmentSubmission;
+  courseInstructorId?: string;
+  lessonTitle?: string;
 }): Promise<void> {
   const submissionId = `${params.lessonId}_${params.userId}`;
   const ref = doc(
@@ -1475,10 +1757,21 @@ export async function submitLessonAssignment(params: {
     throw new Error('Please write your assignment response before submitting.');
   }
   const cleanUrl = (params.attachmentUrl || '').trim().slice(0, 1024);
-  const cleanName = (params.attachmentName || '').trim().slice(0, 120);
+  if (
+    cleanUrl &&
+    !/^https:\/\/(firebasestorage\.googleapis\.com|storage\.googleapis\.com|res\.cloudinary\.com\/[a-zA-Z0-9_-]+\/(image|video|raw)\/upload)\//.test(
+      cleanUrl,
+    )
+  ) {
+    throw new Error('Invalid attachment URL. Please re-upload your chart or PDF.');
+  }
+  const cleanName = cleanUrl
+    ? (params.attachmentName || '').trim().slice(0, 120) || 'Chart Attachment'
+    : '';
 
   try {
-    if (!params.existingSubmission) {
+    const existingSnap = await retryOnOffline(() => getDoc(ref), 3);
+    if (!existingSnap.exists()) {
       const payload: Record<string, unknown> = {
         submissionId,
         courseId: params.courseId,
@@ -1493,10 +1786,14 @@ export async function submitLessonAssignment(params: {
       };
       if (cleanUrl) {
         payload.attachmentUrl = cleanUrl;
-        payload.attachmentName = cleanName || 'Chart Attachment';
+        payload.attachmentName = cleanName;
       }
       await setDoc(ref, payload);
     } else {
+      const existingData = existingSnap.data();
+      if (existingData.status === 'graded') {
+        throw new Error('ALREADY_GRADED');
+      }
       await updateDoc(ref, {
         answerText: cleanAnswer,
         attachmentUrl: cleanUrl,
@@ -1504,7 +1801,31 @@ export async function submitLessonAssignment(params: {
         updatedAt: serverTimestamp(),
       });
     }
+
+    if (params.courseInstructorId && params.courseInstructorId !== params.userId) {
+      try {
+        const notifRef = doc(collection(db, 'notifications'));
+        const cleanActor =
+          params.userName.replace(/[\r\n]+/g, ' ').trim().slice(0, 80) ||
+          'Student';
+        const titleLabel = (params.lessonTitle || 'Lesson').slice(0, 55);
+        await setDoc(notifRef, {
+          recipientId: params.courseInstructorId,
+          actorId: params.userId,
+          actorName: cleanActor,
+          type: 'comment',
+          message: `Assignment "${titleLabel}" submitted for grading.`.slice(0, 240),
+          read: false,
+          createdAt: serverTimestamp(),
+        });
+      } catch {
+        // Non-blocking: assignment is already saved cleanly in submissions.
+      }
+    }
   } catch (err) {
+    if (err instanceof Error && err.message === 'ALREADY_GRADED') {
+      throw err;
+    }
     handleFirestoreError(
       err,
       OperationType.WRITE,

@@ -98,7 +98,10 @@ async function startServer() {
     res.status(404).json({ error: 'assetlinks.json not found.' });
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  const isProduction =
+    process.env.NODE_ENV === 'production' || Boolean(process.env.K_SERVICE);
+
+  if (!isProduction) {
     let viteMiddleware: express.RequestHandler | null = null;
     const viteReady = import('vite')
       .then(({ createServer: createViteServer }) =>

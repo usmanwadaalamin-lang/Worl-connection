@@ -1,11 +1,17 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Crown,
+  ExternalLink,
   FileText,
+  FolderOpen,
   GraduationCap,
+  HardDrive,
   Image as ImageIcon,
+  Loader2,
   Plus,
+  RefreshCw,
+  Search,
   Shield,
   Trash2,
   Upload,
@@ -29,6 +35,21 @@ import {
   saveAcademyLesson,
 } from '../../lib/firestoreAcademy';
 import { uploadAcademyAttachmentToCloudinary } from '../../lib/cloudinary';
+import {
+  clearDriveAccessToken,
+  connectGoogleDriveWithPopup,
+  extractGoogleDriveVideoId,
+  getDriveAccessToken,
+  getDriveConnectedEmail,
+  GoogleDriveVideoFile,
+  isDriveSessionValid,
+  listGoogleDriveVideos,
+  uploadVideoToGoogleDriveResumable,
+} from '../../lib/googleDrive';
+import {
+  formatMediaDuration,
+  uploadCourseLessonVideo,
+} from '../../lib/mediaPosts';
 import { extractYouTubeVideoIdFromUrl } from '../../lib/youtube';
 import { YouTubeEmbed } from '../YouTubeEmbed';
 import { Language } from '../../lib/i18n';
@@ -138,6 +159,45 @@ export const AcademyAdminModal: React.FC<AcademyAdminModalProps> = ({
     lesson?.assignmentPrompt || '',
   );
 
+  // Google Drive video integration (access token stays in memory only)
+  const [driveDrawerOpen, setDriveDrawerOpen] = useState(false);
+  const [driveConnected, setDriveConnected] = useState<boolean>(() =>
+    Boolean(getDriveAccessToken()),
+  );
+  const [driveEmail, setDriveEmail] = useState<string | null>(() =>
+    getDriveConnectedEmail(),
+  );
+  const [driveConnecting, setDriveConnecting] = useState(false);
+  const [driveVideos, setDriveVideos] = useState<GoogleDriveVideoFile[]>([]);
+  const [driveLoadingList, setDriveLoadingList] = useState(false);
+  const [driveSearch, setDriveSearch] = useState('');
+  const [drivePrivateNoticeUrl, setDrivePrivateNoticeUrl] = useState<string | null>(
+    null,
+  );
+  const [pendingDriveUpload, setPendingDriveUpload] = useState<File | null>(null);
+  const [retryDriveFile, setRetryDriveFile] = useState<File | null>(null);
+  const [driveUploading, setDriveUploading] = useState(false);
+  const [driveUploadPct, setDriveUploadPct] = useState(0);
+  const [driveUploadBytes, setDriveUploadBytes] = useState<{
+    loaded: number;
+    total: number;
+    speedBps?: number;
+  } | null>(null);
+  const driveUploadAbortRef = useRef<AbortController | null>(null);
+  const driveVideoInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Direct device video upload (Cloudinary up to 100 MB)
+  const [deviceVideoUploading, setDeviceVideoUploading] = useState(false);
+  const [deviceVideoPct, setDeviceVideoPct] = useState(0);
+  const [deviceUploadBytes, setDeviceUploadBytes] = useState<{
+    loaded: number;
+    total: number;
+    speedBps?: number;
+  } | null>(null);
+  const [videoError, setVideoError] = useState('');
+  const deviceUploadAbortRef = useRef<AbortController | null>(null);
+  const deviceVideoInputRef = useRef<HTMLInputElement | null>(null);
+
   // Access Control state
   const [memberSearch, setMemberSearch] = useState('');
   const [grantCourseId, setGrantCourseId] = useState(
@@ -145,9 +205,262 @@ export const AcademyAdminModal: React.FC<AcademyAdminModalProps> = ({
   );
   const [busyUid, setBusyUid] = useState<string | null>(null);
 
+  const isHa = lang === 'ha';
   const detectedYtId = videoUrl
     ? extractYouTubeVideoIdFromUrl(videoUrl)
     : null;
+  const detectedDriveId = videoUrl
+    ? extractGoogleDriveVideoId(videoUrl)
+    : null;
+  const isDirectVideoPreview =
+    Boolean(videoUrl) &&
+    !detectedYtId &&
+    !detectedDriveId &&
+    (/\.(mp4|webm|mov|m4v)(\?|$)/i.test(videoUrl) ||
+      videoUrl.includes('/video/upload/'));
+
+  useEffect(() => {
+    return () => {
+      driveUploadAbortRef.current?.abort();
+      deviceUploadAbortRef.current?.abort();
+    };
+  }, []);
+
+  const loadDriveVideosList = async (searchText = driveSearch) => {
+    setDriveLoadingList(true);
+    setVideoError('');
+    try {
+      const files = await listGoogleDriveVideos({ search: searchText });
+      setDriveVideos(files);
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      if (code === 'DRIVE_TOKEN_EXPIRED' || code === 'DRIVE_NOT_CONNECTED') {
+        setDriveConnected(false);
+        setDriveEmail(null);
+      } else if (/has not been used in project|accessNotConfigured/i.test(code)) {
+        setVideoError(
+          isHa
+            ? 'Ba a kunna Google Drive API ba tukuna. Za ka iya amfani da "Ɗora Bidiyo Daga Waya" a sama yanzu.'
+            : 'Google Drive API is not enabled on this project yet. Use "Upload Video" above to upload directly from your device.',
+        );
+      } else {
+        setVideoError(code || 'Unable to load videos from Google Drive.');
+      }
+    } finally {
+      setDriveLoadingList(false);
+    }
+  };
+
+  const handleConnectDrive = async (fileToResume?: File | null) => {
+    setVideoError('');
+    setDriveConnecting(true);
+    try {
+      const res = await connectGoogleDriveWithPopup();
+      setDriveConnected(true);
+      setDriveEmail(res.email);
+      const pendingResume = fileToResume ?? retryDriveFile;
+      if (pendingResume) {
+        setRetryDriveFile(null);
+        setDriveConnecting(false);
+        await runDriveUpload(pendingResume);
+        return;
+      }
+      await loadDriveVideosList('');
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      if (code === 'DRIVE_ACCOUNT_MISMATCH') {
+        setVideoError(
+          isHa
+            ? 'Da fatan za a zaɓi asusun Google guda ɗaya da aka yi amfani da shi wajen shiga.'
+            : 'Please select the same Google account you used to sign into this app.',
+        );
+      } else if (code === 'DRIVE_NO_ACCESS_TOKEN') {
+        setVideoError(
+          isHa
+            ? 'Google bai bayar da izinin shiga Google Drive ba. Za ka iya amfani da "Ɗora Bidiyo Daga Waya" a sama.'
+            : 'Google did not grant Drive access permission. You can also upload directly from your device above.',
+        );
+      } else if (code.includes('popup-blocked')) {
+        setVideoError(
+          isHa
+            ? 'Browser ya toshe popup na Google. Bada izinin popup ko yi amfani da "Ɗora Bidiyo Daga Waya" a sama.'
+            : 'Popup was blocked by your browser. Allow popups or use "Upload Video" above.',
+        );
+      } else if (!code.includes('popup-closed-by-user')) {
+        setVideoError(code || 'Unable to connect Google Drive right now.');
+      }
+    } finally {
+      setDriveConnecting(false);
+    }
+  };
+
+  const handleDisconnectDrive = () => {
+    clearDriveAccessToken();
+    setDriveConnected(false);
+    setDriveEmail(null);
+    setDriveVideos([]);
+  };
+
+  const handleUploadDeviceVideo = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setVideoError('');
+    setDrivePrivateNoticeUrl(null);
+    const controller = new AbortController();
+    deviceUploadAbortRef.current?.abort();
+    deviceUploadAbortRef.current = controller;
+    setDeviceVideoUploading(true);
+    setDeviceVideoPct(2);
+    setDeviceUploadBytes({ loaded: 0, total: file.size, speedBps: 0 });
+
+    try {
+      const result = await uploadCourseLessonVideo({
+        file,
+        skipPoster: true,
+        signal: controller.signal,
+        onProgress: setDeviceVideoPct,
+        onProgressDetail: ({ pct, loadedBytes, totalBytes, speedBps }) => {
+          setDeviceVideoPct(pct);
+          setDeviceUploadBytes({ loaded: loadedBytes, total: totalBytes, speedBps });
+        },
+      });
+      setVideoUrl(result.videoUrl);
+      if (
+        result.durationSec > 0 &&
+        (!durationLabel.trim() || durationLabel === '15 mins')
+      ) {
+        setDurationLabel(result.durationLabel);
+      }
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      if (code === 'ABORTED') return;
+      if (code === 'VIDEO_TOO_LARGE') {
+        setVideoError(
+          isHa
+            ? 'Bidiyon ya wuce girman 100 MB. Don bidiyo mai tsawo sosai, yi amfani da YouTube (Unlisted) ko Google Drive.'
+            : 'Video exceeds the 100 MB direct-upload limit. For larger videos, use YouTube (Unlisted) or Google Drive.',
+        );
+      } else if (code === 'VIDEO_TOO_LONG') {
+        setVideoError(
+          isHa
+            ? 'Bidiyon ya yi tsawo fiye da iyaka.'
+            : 'Video duration exceeds the maximum lesson limit.',
+        );
+      } else if (code === 'INVALID_MEDIA') {
+        setVideoError(
+          isHa
+            ? 'Zaɓi fayil ɗin bidiyo mai inganci (MP4, WebM, MOV).'
+            : 'Please select a valid video file (MP4, WebM, or MOV).',
+        );
+      } else if (code === 'CLOUDINARY_NETWORK_ERROR' || code === 'CLOUDINARY_TIMEOUT') {
+        setVideoError(
+          isHa
+            ? 'Matsalar hanyar sadarwa yayin ɗora bidiyo. Sake gwadawa.'
+            : 'Network timeout while uploading video. Please try again.',
+        );
+      } else {
+        setVideoError(code || 'Unable to upload lesson video right now.');
+      }
+    } finally {
+      setDeviceVideoUploading(false);
+      setDeviceVideoPct(0);
+      setDeviceUploadBytes(null);
+      deviceUploadAbortRef.current = null;
+    }
+  };
+
+  const runDriveUpload = async (file: File) => {
+    setVideoError('');
+    setRetryDriveFile(null);
+    setDrivePrivateNoticeUrl(null);
+
+    const controller = new AbortController();
+    driveUploadAbortRef.current?.abort();
+    driveUploadAbortRef.current = controller;
+    setDriveUploading(true);
+    setDriveUploadPct(1);
+    setDriveUploadBytes({ loaded: 0, total: file.size, speedBps: 0 });
+
+    try {
+      const folderName = course?.title
+        ? `USY FX Academy - ${course.title}`.slice(0, 80)
+        : 'USY FX Academy';
+      const uploaded = await uploadVideoToGoogleDriveResumable({
+        file,
+        shareWithLink: true,
+        folderName,
+        signal: controller.signal,
+        onProgress: setDriveUploadPct,
+        onProgressDetail: ({ pct, loadedBytes, totalBytes, speedBps }) => {
+          setDriveUploadPct(pct);
+          setDriveUploadBytes({ loaded: loadedBytes, total: totalBytes, speedBps });
+        },
+      });
+
+      setVideoUrl(uploaded.videoUrl);
+      setRetryDriveFile(null);
+      if (
+        uploaded.durationSec &&
+        (!durationLabel.trim() || durationLabel === '15 mins')
+      ) {
+        setDurationLabel(formatMediaDuration(uploaded.durationSec));
+      }
+      if (!uploaded.sharedByLink) {
+        setDrivePrivateNoticeUrl(uploaded.videoUrl);
+      }
+      await loadDriveVideosList(driveSearch);
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      if (code === 'ABORTED') return;
+      if (code === 'DRIVE_TOKEN_EXPIRED' || code === 'DRIVE_NOT_CONNECTED') {
+        setDriveConnected(false);
+        setDriveEmail(null);
+        setRetryDriveFile(file);
+        setVideoError(
+          isHa
+            ? 'Zaman Google Drive ya ƙare. Danna "Sake Haɗa & Ɗora Bidiyo" a ƙasa domin ci gaba ba tare da sake zaɓar bidiyon ba.'
+            : 'Google Drive session expired. Tap "Reconnect & Upload" below to resume your upload.',
+        );
+      } else if (code === 'INVALID_MEDIA') {
+        setVideoError(
+          isHa
+            ? 'Da fatan za a zaɓi fayil ɗin bidiyo mai inganci (MP4, WebM, MOV).'
+            : 'Please choose a valid video file (MP4, WebM, or MOV).',
+        );
+      } else if (/has not been used in project|accessNotConfigured/i.test(code)) {
+        setVideoError(
+          isHa
+            ? 'Ba a kunna Google Drive API ba tukuna. Yi amfani da "Ɗora Bidiyo Daga Waya" a sama don ɗora bidiyo kai-tsaye.'
+            : 'Google Drive API is not enabled on this project yet. Use "Upload Video" above to upload directly from your device.',
+        );
+      } else {
+        setVideoError(code || 'Unable to upload video to Google Drive.');
+      }
+    } finally {
+      setDriveUploading(false);
+      setDriveUploadPct(0);
+      setDriveUploadBytes(null);
+      driveUploadAbortRef.current = null;
+      if (driveVideoInputRef.current) driveVideoInputRef.current.value = '';
+    }
+  };
+
+  const handleConfirmDriveUpload = async () => {
+    if (!pendingDriveUpload) return;
+    const file = pendingDriveUpload;
+    setPendingDriveUpload(null);
+
+    if (!isDriveSessionValid()) {
+      await handleConnectDrive(file);
+      return;
+    }
+
+    await runDriveUpload(file);
+  };
 
   const handleCoverUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -314,7 +627,9 @@ export const AcademyAdminModal: React.FC<AcademyAdminModalProps> = ({
         isFreePreview,
         attachments,
         quizQuestions,
-        passingScorePct: Number(passingScorePct) || 70,
+        passingScorePct: Number.isFinite(Number(passingScorePct))
+          ? Math.min(100, Math.max(0, Math.round(Number(passingScorePct))))
+          : 70,
         assignmentPrompt,
       });
       onSaved(
@@ -697,22 +1012,476 @@ export const AcademyAdminModal: React.FC<AcademyAdminModalProps> = ({
                 </label>
               </div>
 
-              {/* YouTube Video URL */}
-              <div>
-                <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  <Video className="w-3.5 h-3.5 text-emerald-600" />
-                  YouTube Video URL (Optional, Unlisted/Public)
-                </label>
+              {/* Video Upload (Device / YouTube / Google Drive) */}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    <Video className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>
+                      {isHa
+                        ? 'Bidiyon Darasi (Waya, YouTube ko Google Drive)'
+                        : 'Lesson Video (Upload, YouTube, or Google Drive)'}
+                    </span>
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      ref={deviceVideoInputRef}
+                      type="file"
+                      accept="video/*,.mp4,.mov,.webm,.m4v,.mkv,.3gp"
+                      onChange={handleUploadDeviceVideo}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={deviceVideoUploading || driveUploading}
+                      onClick={() => deviceVideoInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer transition"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>
+                        {deviceVideoUploading
+                          ? `${isHa ? 'Ana ɗorawa' : 'Uploading'} ${deviceVideoPct}%`
+                          : isHa
+                            ? 'Ɗora Bidiyo Daga Waya'
+                            : 'Upload Video'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !driveDrawerOpen;
+                        setDriveDrawerOpen(next);
+                        if (next) {
+                          const fresh = isDriveSessionValid();
+                          setDriveConnected(fresh);
+                          if (fresh && driveVideos.length === 0) {
+                            void loadDriveVideosList('');
+                          }
+                        }
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition ${
+                        driveDrawerOpen
+                          ? 'border-sky-500 bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      <HardDrive className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                      <span>
+                        {isHa
+                          ? 'Google Drive'
+                          : 'Google Drive'}
+                      </span>
+                    </button>
+                    {videoUrl.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVideoUrl('');
+                          setDrivePrivateNoticeUrl(null);
+                          setVideoError('');
+                        }}
+                        className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                      >
+                        {isHa ? 'Share' : 'Clear'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {deviceVideoUploading && (
+                  <div className="rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/50 dark:bg-emerald-950/30 p-3 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                      <span>
+                        {isHa
+                          ? 'Ana ɗora bidiyon darasi...'
+                          : 'Uploading lesson video...'}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="tabular-nums">
+                          {deviceUploadBytes && deviceUploadBytes.total > 0
+                            ? `${Math.floor(deviceUploadBytes.loaded / (1024 * 1024))}/${Math.max(1, Math.round(deviceUploadBytes.total / (1024 * 1024)))} MB${
+                                deviceUploadBytes.speedBps && deviceUploadBytes.speedBps > 0
+                                  ? deviceUploadBytes.speedBps >= 1024 * 1024
+                                    ? ` • ${(deviceUploadBytes.speedBps / (1024 * 1024)).toFixed(1)} MB/s`
+                                    : ` • ${Math.round(deviceUploadBytes.speedBps / 1024)} KB/s`
+                                  : ''
+                              } • ${deviceVideoPct}%`
+                            : `${deviceVideoPct}%`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => deviceUploadAbortRef.current?.abort()}
+                          className="text-rose-600 dark:text-rose-400 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                          <span>{isHa ? 'Soke' : 'Cancel'}</span>
+                        </button>
+                      </div>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                      <div
+                        className="h-full bg-emerald-600 transition-all duration-200"
+                        style={{ width: `${Math.max(4, deviceVideoPct)}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {videoError && (
+                  <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <span>{videoError}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVideoError('');
+                          setRetryDriveFile(null);
+                        }}
+                        className="shrink-0 p-0.5 hover:text-rose-900 dark:hover:text-white cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    {retryDriveFile && (
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          disabled={driveConnecting || driveUploading}
+                          onClick={() => void handleConnectDrive(retryDriveFile)}
+                          className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1.5"
+                        >
+                          {driveConnecting ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <RefreshCw className="w-3.5 h-3.5" />
+                          )}
+                          <span>
+                            {isHa
+                              ? `Sake Haɗa & Ɗora (${retryDriveFile.name})`
+                              : `Reconnect & Upload (${retryDriveFile.name})`}
+                          </span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <input
-                  type="url"
+                  type="text"
                   value={videoUrl}
-                  onChange={(e) => setVideoUrl(e.target.value)}
-                  placeholder="https://www.youtube.com/watch?v=..."
+                  onChange={(e) => {
+                    setVideoUrl(e.target.value);
+                    setDrivePrivateNoticeUrl(null);
+                    setVideoError('');
+                  }}
+                  placeholder="https://www.youtube.com/watch?v=... or https://drive.google.com/file/d/.../view"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
                 />
+
+                {driveDrawerOpen && (
+                  <div className="rounded-xl border border-sky-200 dark:border-sky-800/70 bg-sky-50/40 dark:bg-slate-950/60 p-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="inline-flex items-center gap-1 font-bold text-sky-800 dark:text-sky-300">
+                        <HardDrive className="w-3.5 h-3.5" />
+                        <span>
+                          {isHa
+                            ? 'Google Drive Bidiyon Classroom'
+                            : 'Google Drive Classroom Video'}
+                        </span>
+                      </span>
+                      <span className="text-slate-500 dark:text-slate-400 truncate">
+                        Folder: USY FX Academy{course?.title ? ` - ${course.title}` : ''}
+                      </span>
+                    </div>
+
+                    {!driveConnected ? (
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <p className="text-xs text-slate-600 dark:text-slate-300">
+                          {isHa
+                            ? 'Haɗa asusun Google Drive ɗinka don ɗora sabon bidiyo ko zaɓar bidiyo daga Drive.'
+                            : 'Connect your Google Drive account to upload a video file directly or pick an existing video.'}
+                        </p>
+                        <button
+                          type="button"
+                          disabled={driveConnecting}
+                          onClick={() => void handleConnectDrive()}
+                          className="min-h-[40px] px-4 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold inline-flex items-center justify-center gap-2 shadow-xs cursor-pointer shrink-0"
+                        >
+                          {driveConnecting ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <svg className="w-4 h-4 shrink-0" viewBox="0 0 48 48" aria-hidden="true">
+                              <path
+                                fill="#EA4335"
+                                d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                              />
+                              <path
+                                fill="#4285F4"
+                                d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                              />
+                              <path
+                                fill="#FBBC05"
+                                d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                              />
+                              <path
+                                fill="#34A853"
+                                d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                              />
+                            </svg>
+                          )}
+                          <span>
+                            {isHa ? 'Haɗa Google Drive' : 'Connect Google Drive'}
+                          </span>
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          <span className="font-semibold text-sky-800 dark:text-sky-300 truncate">
+                            {isHa ? 'An haɗa:' : 'Connected:'}{' '}
+                            {driveEmail || 'Google Drive'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleDisconnectDrive}
+                            className="text-rose-600 dark:text-rose-400 hover:underline font-semibold cursor-pointer"
+                          >
+                            {isHa ? 'Cire haɗi' : 'Disconnect'}
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            ref={driveVideoInputRef}
+                            type="file"
+                            accept="video/*,.mp4,.mov,.webm,.m4v,.mkv,.3gp"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              if (file) {
+                                setPendingDriveUpload(file);
+                              }
+                            }}
+                          />
+                          <button
+                            type="button"
+                            disabled={driveUploading}
+                            onClick={() => driveVideoInputRef.current?.click()}
+                            className="min-h-[38px] px-3 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Upload className="w-3.5 h-3.5" />
+                            <span>
+                              {isHa
+                                ? 'Ɗora Sabon Bidiyo'
+                                : 'Upload New Video'}
+                            </span>
+                          </button>
+
+                          <div className="flex-1 min-w-[160px] flex items-center gap-1.5">
+                            <div className="relative flex-1">
+                              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                              <input
+                                type="text"
+                                value={driveSearch}
+                                onChange={(e) => setDriveSearch(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    void loadDriveVideosList(driveSearch);
+                                  }
+                                }}
+                                placeholder={
+                                  isHa
+                                    ? 'Nemo bidiyo a Drive...'
+                                    : 'Search Drive videos...'
+                                }
+                                className="w-full min-h-[36px] pl-8 pr-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              disabled={driveLoadingList}
+                              onClick={() => void loadDriveVideosList(driveSearch)}
+                              aria-label="Refresh Drive videos"
+                              className="min-h-[36px] min-w-[36px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-center text-slate-600 dark:text-slate-300 cursor-pointer"
+                            >
+                              <RefreshCw
+                                className={`w-3.5 h-3.5 ${
+                                  driveLoadingList ? 'animate-spin' : ''
+                                }`}
+                              />
+                            </button>
+                          </div>
+                        </div>
+
+                        {driveUploading && (
+                          <div className="space-y-1 pt-1">
+                            <div className="flex items-center justify-between text-[11px] font-semibold text-sky-700 dark:text-sky-300">
+                              <span>
+                                {isHa
+                                  ? 'Ana ɗora bidiyo zuwa Google Drive...'
+                                  : 'Uploading video to Google Drive...'}
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <span className="tabular-nums">
+                                  {driveUploadBytes && driveUploadBytes.total > 0
+                                    ? `${Math.floor(driveUploadBytes.loaded / (1024 * 1024))}/${Math.max(1, Math.round(driveUploadBytes.total / (1024 * 1024)))} MB${
+                                        driveUploadBytes.speedBps && driveUploadBytes.speedBps > 0
+                                          ? driveUploadBytes.speedBps >= 1024 * 1024
+                                            ? ` • ${(driveUploadBytes.speedBps / (1024 * 1024)).toFixed(1)} MB/s`
+                                            : ` • ${Math.round(driveUploadBytes.speedBps / 1024)} KB/s`
+                                          : ''
+                                      } • ${driveUploadPct}%`
+                                    : `${driveUploadPct}%`}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => driveUploadAbortRef.current?.abort()}
+                                  className="text-rose-600 dark:text-rose-400 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+                                >
+                                  <X className="w-3 h-3" />
+                                  <span>{isHa ? 'Soke' : 'Cancel'}</span>
+                                </button>
+                              </div>
+                            </div>
+                            <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                              <div
+                                className="h-full bg-sky-600 transition-all duration-200"
+                                style={{ width: `${Math.max(4, driveUploadPct)}%` }}
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="max-h-48 overflow-y-auto space-y-1.5 pt-1">
+                          {driveLoadingList ? (
+                            <div className="py-4 flex items-center justify-center gap-2 text-xs text-slate-500">
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                              <span>Loading Drive videos...</span>
+                            </div>
+                          ) : driveVideos.length === 0 ? (
+                            <div className="py-4 text-center text-xs text-slate-500 flex flex-col items-center gap-1">
+                              <FolderOpen className="w-5 h-5 text-slate-400" />
+                              <span>
+                                {isHa
+                                  ? 'Babu bidiyo a wannan binciken. Danna Ɗora Sabon Bidiyo.'
+                                  : 'No videos found. Click Upload New Video above.'}
+                              </span>
+                            </div>
+                          ) : (
+                            driveVideos.map((file) => {
+                              const sizeMb =
+                                file.sizeBytes > 0
+                                  ? file.sizeBytes >= 1024 * 1024 * 1024
+                                    ? `${(file.sizeBytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
+                                    : `${Math.max(1, Math.round(file.sizeBytes / (1024 * 1024)))} MB`
+                                  : '';
+                              const durStr = file.durationSec
+                                ? formatMediaDuration(file.durationSec)
+                                : '';
+                              return (
+                                <button
+                                  key={file.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setVideoUrl(file.webViewLink);
+                                    if (
+                                      durStr &&
+                                      (!durationLabel.trim() || durationLabel === '15 mins')
+                                    ) {
+                                      setDurationLabel(durStr);
+                                    }
+                                    setDrivePrivateNoticeUrl(
+                                      file.shared ? null : file.webViewLink,
+                                    );
+                                  }}
+                                  className="w-full text-left rounded-lg border border-slate-200 dark:border-slate-700/80 hover:border-sky-400 dark:hover:border-sky-600 bg-white dark:bg-slate-900 px-2.5 py-2 flex items-center justify-between gap-2 cursor-pointer transition"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                      {file.name}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-2">
+                                      {durStr && (
+                                        <span className="tabular-nums">{durStr}</span>
+                                      )}
+                                      {sizeMb && (
+                                        <span className="tabular-nums">{sizeMb}</span>
+                                      )}
+                                      <span
+                                        className={
+                                          file.shared
+                                            ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                                            : 'text-amber-600 dark:text-amber-400 font-semibold'
+                                        }
+                                      >
+                                        {file.shared ? 'Shared' : 'Private in Drive'}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <span className="text-[11px] font-bold text-sky-600 dark:text-sky-400 shrink-0">
+                                    {isHa ? 'Zaɓa' : 'Select'}
+                                  </span>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+
+                        {drivePrivateNoticeUrl && (
+                          <div className="rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 px-2.5 py-2 text-[11px] text-amber-800 dark:text-amber-200 flex items-start justify-between gap-2">
+                            <span>
+                              {isHa
+                                ? 'Wannan bidiyon yana a sirri a Google Drive. Bude shi a Drive ka kunna "Anyone with the link can view" domin ɗalibai su kalla.'
+                                : 'This Drive video appears private. Set sharing to "Anyone with the link can view" in Google Drive so students can stream it.'}
+                            </span>
+                            <a
+                              href={drivePrivateNoticeUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-bold underline shrink-0 inline-flex items-center gap-0.5"
+                            >
+                              <span>Drive</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+
                 {detectedYtId && (
                   <div className="mt-2">
                     <YouTubeEmbed videoId={detectedYtId} compact />
+                  </div>
+                )}
+
+                {!detectedYtId && detectedDriveId && (
+                  <div className="mt-2 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-black">
+                    <div className="relative w-full aspect-video">
+                      <iframe
+                        src={`https://drive.google.com/file/d/${detectedDriveId}/preview`}
+                        title={lessonTitle || 'Google Drive Video Preview'}
+                        loading="lazy"
+                        allow="autoplay; fullscreen"
+                        allowFullScreen
+                        className="absolute inset-0 w-full h-full border-0"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {isDirectVideoPreview && (
+                  <div className="mt-2 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-black">
+                    <video
+                      controls
+                      playsInline
+                      src={videoUrl.trim()}
+                      className="w-full aspect-video bg-black"
+                    />
                   </div>
                 )}
               </div>
@@ -799,7 +1568,9 @@ export const AcademyAdminModal: React.FC<AcademyAdminModalProps> = ({
                       Interactive Multiple-Choice Quiz ({quizQuestions.length})
                     </p>
                     <p className="text-[11px] text-slate-500">
-                      Auto-graded immediately; required for 100% completion certificate.
+                      {isHa
+                        ? 'Dole ne ɗalibai su amsa kuma su ci wannan jarabawa; app yana duba maki kai-tsaye ya tura wa malami.'
+                        : 'Mandatory before lesson completion; auto-graded with score & question breakdown sent to instructor.'}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -1049,7 +1820,7 @@ export const AcademyAdminModal: React.FC<AcademyAdminModalProps> = ({
                   ? 'academy-course-form'
                   : 'academy-lesson-form'
               }
-              disabled={saving}
+              disabled={saving || driveUploading || deviceVideoUploading}
               className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
             >
               {saving ? 'Saving...' : 'Save Changes'}
@@ -1057,6 +1828,63 @@ export const AcademyAdminModal: React.FC<AcademyAdminModalProps> = ({
           )}
         </div>
       </div>
+
+      {pendingDriveUpload && (
+        <div
+          className="fixed inset-0 z-[70] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm Google Drive Upload"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 shadow-2xl">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-sky-100 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                <HardDrive className="w-5 h-5" />
+              </div>
+              <h4 className="font-bold text-sm text-slate-900 dark:text-white">
+                {isHa
+                  ? 'Tabbatar da Ɗora Bidiyo zuwa Google Drive'
+                  : 'Confirm Google Drive Video Upload'}
+              </h4>
+            </div>
+
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 space-y-0.5">
+              <div className="font-semibold truncate">{pendingDriveUpload.name}</div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                {pendingDriveUpload.size >= 1024 * 1024 * 1024
+                  ? `${(pendingDriveUpload.size / (1024 * 1024 * 1024)).toFixed(2)} GB`
+                  : `${Math.max(1, Math.round(pendingDriveUpload.size / (1024 * 1024)))} MB`}
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              {isHa
+                ? 'Za a ɗora wannan bidiyon zuwa Google Drive ɗinka kuma a buɗe shi ta hanyar hanyar haɗi (link) domin ɗaliban Classroom su iya kallon darasin.'
+                : 'This video will be uploaded to your Google Drive and set to link-viewable so enrolled Classroom students can watch the lesson.'}
+            </p>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingDriveUpload(null);
+                  if (driveVideoInputRef.current) driveVideoInputRef.current.value = '';
+                }}
+                className="min-h-[40px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+              >
+                {isHa ? 'Soke' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmDriveUpload()}
+                className="min-h-[40px] px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold cursor-pointer"
+              >
+                {isHa ? 'Ɗora Bidiyo' : 'Upload to Drive'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

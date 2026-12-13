@@ -638,7 +638,7 @@
         },
         "type": {
           "type": "string",
-          "enum": ["like", "follow", "comment", "friend_request", "friend_accept"]
+          "enum": ["like", "follow", "comment", "friend_request", "friend_accept", "quiz_result"]
         },
         "message": {
           "type": "string",

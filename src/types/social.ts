@@ -319,7 +319,7 @@ export interface FriendRequestItem {
 
 export interface NotificationItem {
   id: string;
-  type: 'like' | 'follow' | 'comment' | 'friend_request' | 'friend_accept';
+  type: 'like' | 'follow' | 'comment' | 'friend_request' | 'friend_accept' | 'quiz_result';
   actor: string;
   actorId?: string;
   message: string;
@@ -699,12 +699,26 @@ export interface AcademyEnrollmentItem {
   createdAtMs: number;
 }
 
+export interface AcademyQuizQuestionResult {
+  questionId: string;
+  questionText: string;
+  selectedIndex: number;
+  selectedOption: string;
+  correctIndex: number;
+  correctOption: string;
+  isCorrect: boolean;
+}
+
 export interface AcademyLessonQuizScore {
   scorePct: number;
   correctCount: number;
   totalQuestions: number;
   passed: boolean;
   updatedAtMs: number;
+  attemptsCount?: number;
+  sentToInstructorAtMs?: number;
+  selectedAnswers?: Record<string, number>;
+  questionResults?: AcademyQuizQuestionResult[];
 }
 
 export interface AcademyProgressItem {

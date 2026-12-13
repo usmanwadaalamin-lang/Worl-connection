@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import {
+  AlertCircle,
   Award,
   BookOpen,
   CheckCircle2,
@@ -13,6 +14,7 @@ import {
   Download,
   Edit3,
   ExternalLink,
+  Eye,
   FileText,
   GraduationCap,
   HelpCircle,
@@ -22,6 +24,7 @@ import {
   PlayCircle,
   Plus,
   Reply,
+  RotateCcw,
   Search,
   Send,
   Shield,
@@ -32,20 +35,27 @@ import {
   Users,
   Wallet,
   X,
+  XCircle,
 } from 'lucide-react';
-import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
+import {
+  db,
+  handleFirestoreError,
+  isTransientOfflineError,
+  OperationType,
+} from '../../lib/firebase';
 import {
   adminCreateStarterForexCurriculum,
   adminGradeSubmission,
   deleteAcademyLesson,
   deleteLessonComment,
   enrollInAcademyCourse,
-  fetchAcademyLessonsForCourse,
   isAcademyAdminUser,
   postLessonComment,
   submitLessonAssignment,
   submitLessonQuizResult,
   subscribeAcademyCourses,
+  subscribeAcademyLessonsForCourse,
+  subscribeAdminCourseQuizProgress,
   subscribeAdminStudentRoster,
   subscribeLessonComments,
   subscribeLessonSubmissions,
@@ -61,6 +71,7 @@ import {
   verifyPaystackPaymentOnServer,
 } from '../../lib/paystack';
 import { extractYouTubeVideoIdFromUrl } from '../../lib/youtube';
+import { extractGoogleDriveVideoId } from '../../lib/googleDrive';
 import { Language } from '../../lib/i18n';
 import {
   AcademyAssignmentSubmission,
@@ -102,7 +113,7 @@ const CATEGORY_FILTERS: Array<{
 ];
 
 function isDirectVideoFileUrl(url: string): boolean {
-  return /\.(mp4|webm|mov)(\?|$)/i.test(url) || url.includes('/video/upload/');
+  return /\.(mp4|webm|mov|m4v|ogg|ogv)(\?|$)/i.test(url) || url.includes('/video/upload/');
 }
 
 export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
@@ -132,7 +143,10 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
         setProfileRole(d.role === 'admin' ? 'admin' : 'student');
         setIsVip(Boolean(d.isVip));
       },
-      (err) => handleFirestoreError(err, OperationType.GET, `users/${currentUser.id}`),
+      (err) => {
+        if (isTransientOfflineError(err)) return;
+        handleFirestoreError(err, OperationType.GET, `users/${currentUser.id}`);
+      },
     );
     return () => unsub();
   }, [currentUser.id]);
@@ -187,6 +201,7 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
   const [lessonsMap, setLessonsMap] = useState<Record<string, AcademyLessonItem>>({});
   const [loadingLessons, setLoadingLessons] = useState(false);
+  const [lessonsLoadError, setLessonsLoadError] = useState(false);
   const [lessonsRefreshTick, setLessonsRefreshTick] = useState(0);
   const [mobileSyllabusOpen, setMobileSyllabusOpen] = useState(false);
 
@@ -204,13 +219,21 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
   const [enrollError, setEnrollError] = useState('');
 
   // Lesson completion + Quiz state
+  const [studentPreviewMode, setStudentPreviewMode] = useState(false);
   const [togglingComplete, setTogglingComplete] = useState(false);
   const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
   const [submittingQuiz, setSubmittingQuiz] = useState(false);
   const [quizFeedbackVisible, setQuizFeedbackVisible] = useState(false);
+  const [quizRetaking, setQuizRetaking] = useState(false);
+  const [quizValidationAttempted, setQuizValidationAttempted] = useState(false);
+  const [courseStudentProgress, setCourseStudentProgress] = useState<AcademyProgressItem[]>([]);
+  const [expandedStudentQuizId, setExpandedStudentQuizId] = useState<string | null>(null);
+  const quizSectionRef = useRef<HTMLDivElement | null>(null);
+  const pendingScrollToQuizRef = useRef(false);
 
   // Written Assignment state
   const [submissions, setSubmissions] = useState<AcademyAssignmentSubmission[]>([]);
+  const [submissionsLoadError, setSubmissionsLoadError] = useState(false);
   const [assignmentText, setAssignmentText] = useState('');
   const [assignmentAttUrl, setAssignmentAttUrl] = useState('');
   const [assignmentAttName, setAssignmentAttName] = useState('');
@@ -260,31 +283,35 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
       .join('|');
   }, [selectedCourse]);
 
-  // Fetch accessible lessons whenever selected course or access changes
+  // Subscribe to accessible lessons whenever selected course or access changes
   useEffect(() => {
     if (!selectedCourse) {
       setLessonsMap({});
+      setLoadingLessons(false);
+      setLessonsLoadError(false);
       return;
     }
-    let cancelled = false;
     setLoadingLessons(true);
-    fetchAcademyLessonsForCourse({
+    setLessonsLoadError(false);
+    const unsub = subscribeAcademyLessonsForCourse({
       course: selectedCourse,
       hasCourseAccess: hasSelectedCourseAccess,
-    })
-      .then((list) => {
-        if (cancelled) return;
+      onUpdate: (list) => {
         const map: Record<string, AcademyLessonItem> = {};
         list.forEach((l) => {
           map[l.lessonId] = l;
         });
         setLessonsMap(map);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingLessons(false);
-      });
+        setLoadingLessons(false);
+        setLessonsLoadError(false);
+      },
+      onError: () => {
+        setLoadingLessons(false);
+        setLessonsLoadError(true);
+      },
+    });
     return () => {
-      cancelled = true;
+      unsub();
     };
   }, [
     selectedCourse?.courseId,
@@ -328,10 +355,25 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
   useEffect(() => {
     setQuizAnswers({});
     setQuizFeedbackVisible(false);
+    setQuizRetaking(false);
+    setQuizValidationAttempted(false);
+    setExpandedStudentQuizId(null);
     setReplyTo(null);
     setCommentText('');
     setEnrollError('');
   }, [selectedLessonId, selectedCourseId]);
+
+  useEffect(() => {
+    if (!selectedCourse || !isAdmin) {
+      setCourseStudentProgress([]);
+      return;
+    }
+    return subscribeAdminCourseQuizProgress(
+      selectedCourse.courseId,
+      isAdmin,
+      setCourseStudentProgress,
+    );
+  }, [selectedCourse?.courseId, isAdmin]);
 
   // Subscribe to Q&A Comments & Assignment Submissions for the active lesson
   useEffect(() => {
@@ -350,15 +392,23 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
   useEffect(() => {
     if (!selectedCourse || !selectedLessonId || !hasSelectedCourseAccess) {
       setSubmissions([]);
+      setSubmissionsLoadError(false);
       return;
     }
+    setSubmissionsLoadError(false);
     return subscribeLessonSubmissions({
       courseId: selectedCourse.courseId,
       lessonId: selectedLessonId,
       userId: currentUser.id,
       isAdmin,
       hasCourseAccess: hasSelectedCourseAccess,
-      onUpdate: setSubmissions,
+      onUpdate: (list) => {
+        setSubmissions(list);
+        setSubmissionsLoadError(false);
+      },
+      onError: () => {
+        setSubmissionsLoadError(true);
+      },
     });
   }, [
     selectedCourse?.courseId,
@@ -525,8 +575,86 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
     }
   };
 
+  const enforceStudentProgression = !isAdmin || studentPreviewMode;
+
+  const isLessonQuizPassed = (lessonId: string): boolean =>
+    Boolean(
+      selectedProgress?.quizScores[lessonId]?.passed ||
+        selectedProgress?.passedQuizLessonIds.includes(lessonId),
+    );
+
+  const doesOutlineItemHaveQuiz = (item: AcademyLessonOutlineItem): boolean =>
+    Boolean(
+      item.hasQuiz || (lessonsMap[item.lessonId]?.quizQuestions?.length ?? 0) > 0,
+    );
+
+  const getBlockingQuizLessonForIndex = (
+    targetIdx: number,
+  ): AcademyLessonOutlineItem | null => {
+    if (!selectedCourse || targetIdx <= 0) return null;
+    for (let i = 0; i < targetIdx; i++) {
+      const prior = selectedCourse.lessonOutline[i];
+      if (!prior) continue;
+      if (doesOutlineItemHaveQuiz(prior) && !isLessonQuizPassed(prior.lessonId)) {
+        return prior;
+      }
+    }
+    return null;
+  };
+
+  const scrollToQuizSection = (delayMs = 0) => {
+    if (delayMs > 0) {
+      pendingScrollToQuizRef.current = true;
+      return;
+    }
+    quizSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const formatAcademyActionError = (err: unknown, fallbackEn: string, fallbackHa: string): string => {
+    if (isTransientOfflineError(err)) {
+      return isHa
+        ? 'Babu hanyar sadarwa a yanzu. Sake gwadawa da zarar network ya dawo.'
+        : 'Connection is offline right now. Please try again when back online.';
+    }
+    if (err instanceof Error) {
+      if (err.message === 'ALREADY_GRADED') {
+        return isHa
+          ? 'Malami ya riga ya ba da maki ga wannan aikin rubutu.'
+          : 'This written assignment has already been graded by the instructor.';
+      }
+      if (err.message.trim().startsWith('{')) {
+        try {
+          const parsed = JSON.parse(err.message) as { error?: string };
+          if (parsed.error && /permission/i.test(parsed.error)) {
+            return isHa
+              ? 'Baka da izinin yin wannan aikin. Tabbatar ka yi rajistar kwas kuma an tabbatar da asusunka.'
+              : 'Permission denied. Make sure your account is verified and enrolled in this course.';
+          }
+          if (parsed.error) return parsed.error;
+        } catch {
+          // ignore JSON parse failure
+        }
+      }
+      return err.message;
+    }
+    return isHa ? fallbackHa : fallbackEn;
+  };
+
   const handleToggleCompleted = async () => {
     if (!selectedCourse || !activeLesson || togglingComplete || !hasSelectedCourseAccess) {
+      return;
+    }
+    if (
+      enforceStudentProgression &&
+      activeLesson.quizQuestions.length > 0 &&
+      !isLessonQuizPassed(activeLesson.lessonId)
+    ) {
+      scrollToQuizSection();
+      onNotify(
+        isHa
+          ? `Dole ka amsa kuma ka ci jarabawar wannan darasi (${activeLesson.passingScorePct}%+) kafin ka kammala darasin.`
+          : `You must answer and pass this lesson's mandatory quiz (${activeLesson.passingScorePct}%+) before marking it completed.`,
+      );
       return;
     }
     setTogglingComplete(true);
@@ -550,6 +678,14 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
             ? 'An cire alamar kammala darasi.'
             : 'Lesson unmarked.',
       );
+    } catch (err) {
+      onNotify(
+        formatAcademyActionError(
+          err,
+          'Unable to update lesson progress.',
+          'Ba a iya sabunta ci gaban darasi ba.',
+        ),
+      );
     } finally {
       setTogglingComplete(false);
     }
@@ -560,11 +696,16 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
     if (!selectedCourse || !activeLesson || submittingQuiz || !hasSelectedCourseAccess) {
       return;
     }
-    if (Object.keys(quizAnswers).length < activeLesson.quizQuestions.length) {
+    setQuizValidationAttempted(true);
+    const hasMissingAnswer = activeLesson.quizQuestions.some(
+      (q) => quizAnswers[q.id] === undefined,
+    );
+    if (hasMissingAnswer) {
+      scrollToQuizSection();
       onNotify(
         isHa
-          ? 'Da fatan za ka amsa dukkan tambayoyin jarabawar.'
-          : 'Please answer all quiz questions before submitting.',
+          ? 'Dole ne ka amsa dukkan tambayoyin jarabawar kafin ka tura!'
+          : 'All quiz questions are mandatory. Please answer every question before submitting.',
       );
       return;
     }
@@ -579,14 +720,24 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
         existingProgress: selectedProgress,
       });
       setQuizFeedbackVisible(true);
+      setQuizRetaking(false);
+      setQuizValidationAttempted(false);
       onNotify(
         score.passed
           ? isHa
-            ? `Ka ci jarabawa da ${score.scorePct}%!`
-            : `Quiz passed with ${score.scorePct}%!`
+            ? `Ka ci jarabawa da ${score.scorePct}% (${score.correctCount}/${score.totalQuestions})! Yanzu za ka iya wucewa darasi na gaba.`
+            : `Passed with ${score.scorePct}% (${score.correctCount}/${score.totalQuestions})! Next lesson unlocked.`
           : isHa
-            ? `Maki: ${score.scorePct}%. Ka sake gwadawa don wucewa (${activeLesson.passingScorePct}%).`
-            : `Scored ${score.scorePct}%. Review explanations and retake to pass (${activeLesson.passingScorePct}%).`,
+            ? `Makinka: ${score.scorePct}% (${score.correctCount}/${score.totalQuestions}). Dole sai ka ci ${activeLesson.passingScorePct}%+ sannan za ka iya gaba — sake gwadawa.`
+            : `Scored ${score.scorePct}% (${score.correctCount}/${score.totalQuestions}). You need ${activeLesson.passingScorePct}%+ to unlock the next lesson — please retake.`,
+      );
+    } catch (err) {
+      onNotify(
+        formatAcademyActionError(
+          err,
+          'Unable to submit quiz.',
+          'Ba a iya tura jarabawa ba.',
+        ),
       );
     } finally {
       setSubmittingQuiz(false);
@@ -609,7 +760,11 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
       setAssignmentAttName(uploaded.name);
     } catch (err) {
       onNotify(
-        err instanceof Error ? err.message : 'Failed to upload assignment file.',
+        formatAcademyActionError(
+          err,
+          'Failed to upload assignment file.',
+          'An kasa ɗora fayil ɗin jarabawar rubutu.',
+        ),
       );
     } finally {
       setUploadingAssignPct(null);
@@ -624,8 +779,8 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
     if (!assignmentText.trim()) {
       onNotify(
         isHa
-          ? 'Rubuta amsar aikin gida kafin turawa.'
-          : 'Write your assignment response before submitting.',
+          ? 'Rubuta amsar jarabawar rubutu kafin turawa.'
+          : 'Write your written assignment response before submitting.',
       );
       return;
     }
@@ -641,15 +796,21 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
         attachmentUrl: assignmentAttUrl,
         attachmentName: assignmentAttName,
         existingSubmission: mySubmission || undefined,
+        courseInstructorId: selectedCourse.instructorId,
+        lessonTitle: activeLesson.title,
       });
       onNotify(
         isHa
-          ? 'An tura aikin gida zuwa ga malami!'
-          : 'Assignment submitted for instructor review!',
+          ? 'An tura jarabawar rubutu zuwa ga malami!'
+          : 'Written assignment submitted for instructor review!',
       );
     } catch (err) {
       onNotify(
-        err instanceof Error ? err.message : 'Unable to submit assignment.',
+        formatAcademyActionError(
+          err,
+          'Unable to submit written assignment.',
+          'Ba a iya tura jarabawar rubutu ba.',
+        ),
       );
     } finally {
       setSubmittingAssign(false);
@@ -672,7 +833,19 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
         gradeScore: numericScore,
         feedback: draft.feedback,
       });
-      onNotify(`Graded ${sub.userName}: ${numericScore}/100`);
+      onNotify(
+        isHa
+          ? `An ba ${sub.userName} maki: ${numericScore}/100`
+          : `Graded ${sub.userName}: ${numericScore}/100`,
+      );
+    } catch (err) {
+      onNotify(
+        formatAcademyActionError(
+          err,
+          'Unable to save grade.',
+          'Ba a iya ajiye makin ba.',
+        ),
+      );
     } finally {
       setGradingId(null);
     }
@@ -704,6 +877,10 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
       });
       setCommentText('');
       setReplyTo(null);
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : 'Unable to post comment.',
+      );
     } finally {
       setPostingComment(false);
     }
@@ -711,9 +888,25 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
 
   const handleDeleteLesson = async (item: AcademyLessonOutlineItem) => {
     if (!selectedCourse || !isAdmin) return;
-    await deleteAcademyLesson(selectedCourse.courseId, item.lessonId);
-    setLessonsRefreshTick((n) => n + 1);
-    onNotify(`Deleted lesson "${item.title}".`);
+    try {
+      await deleteAcademyLesson(selectedCourse.courseId, item.lessonId);
+      setLessonsRefreshTick((n) => n + 1);
+      onNotify(`Deleted lesson "${item.title}".`);
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : 'Unable to delete lesson.',
+      );
+    }
+  };
+
+  const handleDeleteComment = async (courseId: string, commentId: string) => {
+    try {
+      await deleteLessonComment(courseId, commentId);
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : 'Unable to delete comment.',
+      );
+    }
   };
 
   // Comments grouping (top-level + replies)
@@ -739,7 +932,7 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
     ? progressMap[certificateCourseId] || null
     : null;
 
-  // Compute remaining items for certificate tooltip
+  // Compute remaining items for certificate tooltip & sequential quiz lock
   const activeIdx = selectedCourse
     ? selectedCourse.lessonOutline.findIndex((l) => l.lessonId === selectedLessonId)
     : -1;
@@ -761,6 +954,74 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
   const currentQuizScore = activeLesson
     ? selectedProgress?.quizScores[activeLesson.lessonId]
     : undefined;
+  const currentLessonHasQuiz = Boolean(
+    (activeLesson && activeLesson.quizQuestions.length > 0) ||
+      activeOutlineItem?.hasQuiz,
+  );
+  const requiresQuizPass = Boolean(
+    enforceStudentProgression &&
+      currentLessonHasQuiz &&
+      activeOutlineItem &&
+      !isLessonQuizPassed(activeOutlineItem.lessonId),
+  );
+  const nextBlockingQuiz =
+    enforceStudentProgression && nextOutline && activeIdx >= 0
+      ? getBlockingQuizLessonForIndex(activeIdx + 1)
+      : null;
+
+  // Enforce sequential quiz progression so students cannot sit on a future locked lesson
+  useEffect(() => {
+    if (!selectedCourse || !enforceStudentProgression || activeIdx <= 0) return;
+    const blocking = getBlockingQuizLessonForIndex(activeIdx);
+    if (blocking && blocking.lessonId !== selectedLessonId) {
+      setSelectedLessonId(blocking.lessonId);
+    }
+  }, [
+    selectedCourse?.courseId,
+    enforceStudentProgression,
+    activeIdx,
+    selectedLessonId,
+    selectedProgress,
+    lessonsMap,
+  ]);
+
+  // Scroll to quiz section when redirected from a locked lesson or Next Lesson button
+  useEffect(() => {
+    if (!pendingScrollToQuizRef.current || !activeLesson) return;
+    pendingScrollToQuizRef.current = false;
+    window.setTimeout(() => {
+      quizSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+  }, [activeLesson?.lessonId]);
+
+  const showingQuizResult = Boolean(
+    activeLesson &&
+      currentQuizScore &&
+      !quizRetaking &&
+      (quizFeedbackVisible || Boolean(currentQuizScore)),
+  );
+  const displayedQuizAnswers = useMemo(() => {
+    if (showingQuizResult && currentQuizScore?.selectedAnswers) {
+      return currentQuizScore.selectedAnswers;
+    }
+    return quizAnswers;
+  }, [showingQuizResult, currentQuizScore, quizAnswers]);
+  const lessonStudentQuizResults = useMemo(() => {
+    if (!isAdmin || !activeLesson) return [];
+    return courseStudentProgress
+      .map((prog) => {
+        const score = prog.quizScores[activeLesson.lessonId];
+        if (!score) return null;
+        return {
+          progressId: prog.progressId,
+          userId: prog.userId,
+          studentName: prog.studentName,
+          score,
+        };
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+      .sort((a, b) => b.score.updatedAtMs - a.score.updatedAtMs);
+  }, [isAdmin, activeLesson?.lessonId, courseStudentProgress]);
 
   return (
     <div className="space-y-4">
@@ -1126,6 +1387,31 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                   <>
                     <button
                       type="button"
+                      onClick={() => setStudentPreviewMode((v) => !v)}
+                      title={
+                        isHa
+                          ? 'Gwada yadda ɗalibai ke ganin kullewar jarabawa'
+                          : 'Preview and test the student quiz-lock view'
+                      }
+                      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
+                        studentPreviewMode
+                          ? 'border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                          : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>
+                        {studentPreviewMode
+                          ? isHa
+                            ? 'Yanayin Ɗalibi: A Kunne'
+                            : 'Student View: ON'
+                          : isHa
+                            ? 'Gwada a Ɗalibi'
+                            : 'Student View'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() =>
                         setAdminModal({
                           mode: 'lesson',
@@ -1359,6 +1645,14 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                             );
                           const unlocked =
                             hasSelectedCourseAccess || item.isFreePreview;
+                          const outlineIdx =
+                            selectedCourse.lessonOutline.findIndex(
+                              (l) => l.lessonId === item.lessonId,
+                            );
+                          const blockingQuizLesson = enforceStudentProgression
+                            ? getBlockingQuizLessonForIndex(outlineIdx)
+                            : null;
+                          const isQuizLocked = Boolean(blockingQuizLesson);
 
                           return (
                             <div
@@ -1366,12 +1660,34 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                               className={`rounded-xl transition-colors flex items-center gap-1 ${
                                 active
                                   ? 'bg-emerald-50 dark:bg-emerald-950/50 ring-1 ring-emerald-500/30'
-                                  : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                                  : isQuizLocked
+                                    ? 'opacity-70 hover:bg-amber-50/40 dark:hover:bg-amber-950/20'
+                                    : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
                               }`}
                             >
                               <button
                                 type="button"
                                 onClick={() => {
+                                  if (blockingQuizLesson) {
+                                    setMobileSyllabusOpen(false);
+                                    if (
+                                      selectedLessonId ===
+                                      blockingQuizLesson.lessonId
+                                    ) {
+                                      scrollToQuizSection();
+                                    } else {
+                                      pendingScrollToQuizRef.current = true;
+                                      setSelectedLessonId(
+                                        blockingQuizLesson.lessonId,
+                                      );
+                                    }
+                                    onNotify(
+                                      isHa
+                                        ? `A kulle! Dole ne ka yi kuma ka ci jarabawar "${blockingQuizLesson.title}" kafin ka wuce zuwa "${item.title}".`
+                                        : `Locked! You must pass the quiz for "${blockingQuizLesson.title}" before moving to "${item.title}".`,
+                                    );
+                                    return;
+                                  }
                                   setSelectedLessonId(item.lessonId);
                                   setMobileSyllabusOpen(false);
                                 }}
@@ -1380,6 +1696,8 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                                 <span className="mt-0.5 shrink-0">
                                   {!unlocked ? (
                                     <Lock className="w-4 h-4 text-slate-400" />
+                                  ) : isQuizLocked ? (
+                                    <Lock className="w-4 h-4 text-amber-500" />
                                   ) : completed ? (
                                     <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                                   ) : (
@@ -1398,7 +1716,23 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                                   </span>
                                   <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                                     {item.durationLabel}
-                                    {item.hasQuiz ? ' · Quiz' : ''}
+                                    {isQuizLocked && blockingQuizLesson
+                                      ? isHa
+                                        ? ` · A kulle (Ci jarabawar Darasi ${blockingQuizLesson.orderIndex})`
+                                        : ` · Locked (Pass Lesson ${blockingQuizLesson.orderIndex} quiz)`
+                                      : item.hasQuiz
+                                        ? selectedProgress?.quizScores[item.lessonId]
+                                          ? ` · Quiz ${selectedProgress.quizScores[item.lessonId].scorePct}% ${
+                                              selectedProgress.quizScores[item.lessonId].passed
+                                                ? '✓'
+                                                : '✗'
+                                            }`
+                                          : isAdmin && !studentPreviewMode
+                                            ? ' · Quiz'
+                                            : isHa
+                                              ? ' · Jarabawa (Dole)'
+                                              : ' · Mandatory Quiz'
+                                        : ''}
                                     {item.hasAssignment ? ' · Task' : ''}
                                     {!hasSelectedCourseAccess && item.isFreePreview
                                       ? ' · Free Preview'
@@ -1407,7 +1741,7 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                                 </span>
                               </button>
 
-                              {isAdmin && (
+                              {isAdmin && !studentPreviewMode && (
                                 <div className="flex items-center pr-1.5 shrink-0">
                                   <button
                                     type="button"
@@ -1474,7 +1808,27 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                 <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-10 text-center text-sm text-slate-500">
                   {isHa ? 'Ana buɗe darasi...' : 'Loading lesson content...'}
                 </div>
-              ) : activeLesson ? (
+              ) : !activeLesson ? (
+                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-8 text-center space-y-3">
+                  <p className="text-sm text-slate-600 dark:text-slate-300">
+                    {lessonsLoadError
+                      ? isHa
+                        ? 'Babu hanyar sadarwa a yanzu don buɗe wannan darasi.'
+                        : 'Could not reach the server to load this lesson right now.'
+                      : isHa
+                        ? 'Ba a iya buɗe wannan darasin ba tukuna.'
+                        : 'Lesson content is currently unavailable.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setLessonsRefreshTick((n) => n + 1)}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold cursor-pointer"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span>{isHa ? 'Sake Gwadawa' : 'Retry Loading'}</span>
+                  </button>
+                </div>
+              ) : (
                 <>
                   {/* 1. Lesson Header & Completion Toggle */}
                   <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-6 space-y-4">
@@ -1497,28 +1851,75 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                           className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer shrink-0 disabled:opacity-60 ${
                             isCurrentLessonCompleted
                               ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                              : 'border border-emerald-600 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                              : requiresQuizPass
+                                ? 'border border-amber-500/70 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/50'
+                                : 'border border-emerald-600 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
                           }`}
                         >
-                          <CheckCircle2 className="w-4 h-4" />
+                          {requiresQuizPass && !isCurrentLessonCompleted ? (
+                            <Lock className="w-4 h-4" />
+                          ) : (
+                            <CheckCircle2 className="w-4 h-4" />
+                          )}
                           <span>
                             {isCurrentLessonCompleted
                               ? isHa
                                 ? 'An Kammala'
                                 : 'Completed'
-                              : isHa
-                                ? 'Alama An Kammala'
-                                : 'Mark as Completed'}
+                              : requiresQuizPass
+                                ? isHa
+                                  ? 'Amsa Jarabawa Kafin Kammala'
+                                  : 'Pass Quiz to Complete'
+                                : isHa
+                                  ? 'Alama An Kammala'
+                                  : 'Mark as Completed'}
                           </span>
                         </button>
                       )}
                     </div>
 
-                    {/* 2. YouTube Embed / Video Player */}
+                    {/* 2. YouTube / Google Drive / Direct Video Player */}
                     {activeLesson.videoUrl && (() => {
                       const ytId = extractYouTubeVideoIdFromUrl(activeLesson.videoUrl);
                       if (ytId) {
                         return <YouTubeEmbed videoId={ytId} title={activeLesson.title} />;
+                      }
+                      const driveId = extractGoogleDriveVideoId(activeLesson.videoUrl);
+                      if (driveId) {
+                        return (
+                          <div className="space-y-2">
+                            <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-black">
+                              <div className="relative w-full aspect-video">
+                                <iframe
+                                  src={`https://drive.google.com/file/d/${driveId}/preview`}
+                                  title={activeLesson.title}
+                                  loading="lazy"
+                                  allow="autoplay; fullscreen"
+                                  allowFullScreen
+                                  className="absolute inset-0 w-full h-full border-0"
+                                />
+                              </div>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 px-1">
+                              <span>
+                                {isHa
+                                  ? 'Bidiyon Google Drive'
+                                  : 'Google Drive Lesson Video'}
+                              </span>
+                              <a
+                                href={activeLesson.videoUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 font-semibold text-sky-600 dark:text-sky-400 hover:underline"
+                              >
+                                <span>
+                                  {isHa ? 'Bude a Google Drive' : 'Open in Google Drive'}
+                                </span>
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            </div>
+                          </div>
+                        );
                       }
                       if (isDirectVideoFileUrl(activeLesson.videoUrl)) {
                         return (
@@ -1538,7 +1939,9 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-semibold hover:bg-slate-800"
                         >
                           <ExternalLink className="w-4 h-4" />
-                          <span>Open Lesson Video</span>
+                          <span>
+                            {isHa ? 'Bude Bidiyon Darasi' : 'Open Lesson Video'}
+                          </span>
                         </a>
                       );
                     })()}
@@ -1631,63 +2034,230 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                     )}
                   </div>
 
-                  {/* 5. Interactive Multiple-Choice Quiz */}
+                  {/* 5. Mandatory Interactive Quiz + Auto-Grade + Instructor Delivery */}
                   {activeLesson.quizQuestions.length > 0 && (
-                    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-6 space-y-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <HelpCircle className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                          <div>
-                            <h4 className="font-display font-bold text-base text-slate-900 dark:text-white">
-                              {isHa ? 'Jarabawar Darasi' : 'Lesson Knowledge Quiz'}
-                            </h4>
+                    <div
+                      ref={quizSectionRef}
+                      className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-6 space-y-4"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="flex items-start gap-2.5">
+                          <HelpCircle className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h4 className="font-display font-bold text-base text-slate-900 dark:text-white">
+                                {isHa ? 'Jarabawar Darasi' : 'Lesson Knowledge Quiz'}
+                              </h4>
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold ${
+                                  currentQuizScore?.passed
+                                    ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-300'
+                                    : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                }`}
+                              >
+                                {currentQuizScore?.passed ? (
+                                  <>
+                                    <CheckCircle2 className="w-3 h-3" />
+                                    {isHa ? 'An Wuce' : 'Passed'}
+                                  </>
+                                ) : (
+                                  <>
+                                    <AlertCircle className="w-3 h-3" />
+                                    {isHa ? 'Dole Ne A Amsa' : 'Mandatory'}
+                                  </>
+                                )}
+                              </span>
+                            </div>
                             <p className="text-xs text-slate-500 dark:text-slate-400">
-                              Pass score: {activeLesson.passingScorePct}% ·{' '}
-                              {activeLesson.quizQuestions.length} questions
+                              {isHa
+                                ? `Makin wucewa: ${activeLesson.passingScorePct}% · Tambayoyi ${activeLesson.quizQuestions.length} · Ana turawa malami kai-tsaye`
+                                : `Pass score: ${activeLesson.passingScorePct}% · ${activeLesson.quizQuestions.length} questions · Auto-graded & sent to instructor`}
                             </p>
                           </div>
                         </div>
 
-                        {currentQuizScore && (
-                          <div
-                            className={`px-3 py-1.5 rounded-xl text-xs font-bold tabular-nums ${
-                              currentQuizScore.passed
-                                ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-300'
-                                : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                            }`}
-                          >
-                            Best Score: {currentQuizScore.scorePct}% (
-                            {currentQuizScore.correctCount}/
-                            {currentQuizScore.totalQuestions}) ·{' '}
-                            {currentQuizScore.passed ? 'Passed' : 'Try Again'}
-                          </div>
+                        {!showingQuizResult && (
+                          <span className="px-3 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
+                            {Object.keys(quizAnswers).length}/{activeLesson.quizQuestions.length}{' '}
+                            {isHa ? 'an amsa' : 'answered'}
+                          </span>
                         )}
                       </div>
 
+                      {/* Student Saved/Submitted Result Card with Instructor Confirmation & Q-by-Q Strip */}
+                      {showingQuizResult && currentQuizScore && (
+                        <div
+                          className={`rounded-2xl border p-4 space-y-3 ${
+                            currentQuizScore.passed
+                              ? 'border-emerald-500/40 bg-emerald-50/70 dark:bg-emerald-950/30'
+                              : 'border-rose-500/40 bg-rose-50/70 dark:bg-rose-950/30'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                              <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                {isHa ? 'Sakamon Jarabawarka' : 'Your Quiz Score'}
+                              </p>
+                              <div className="flex items-baseline gap-2.5 mt-0.5">
+                                <span
+                                  className={`font-display font-extrabold text-2xl sm:text-3xl tabular-nums ${
+                                    currentQuizScore.passed
+                                      ? 'text-emerald-700 dark:text-emerald-300'
+                                      : 'text-rose-700 dark:text-rose-300'
+                                  }`}
+                                >
+                                  {currentQuizScore.scorePct}%
+                                </span>
+                                <span className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
+                                  ({currentQuizScore.correctCount}/{currentQuizScore.totalQuestions}{' '}
+                                  {isHa ? 'daidai' : 'correct'})
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
+                                    currentQuizScore.passed
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-rose-600 text-white'
+                                  }`}
+                                >
+                                  {currentQuizScore.passed
+                                    ? isHa
+                                      ? 'Ka Ci'
+                                      : 'Passed'
+                                    : isHa
+                                      ? 'Ka Faɗi · Sake'
+                                      : 'Needs Retake'}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-col items-start sm:items-end gap-1 text-xs">
+                              <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                                <Send className="w-3.5 h-3.5" />
+                                {isHa
+                                  ? 'An tura makinka zuwa ga malami ✓'
+                                  : 'Score sent to instructor ✓'}
+                              </span>
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                                {new Date(
+                                  currentQuizScore.sentToInstructorAtMs ||
+                                    currentQuizScore.updatedAtMs,
+                                ).toLocaleString()}
+                                {currentQuizScore.attemptsCount
+                                  ? ` · ${isHa ? 'Gwaji na' : 'Attempt #'}${currentQuizScore.attemptsCount}`
+                                  : ''}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Question-by-Question Summary Strip */}
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-200/70 dark:border-slate-800/80">
+                            <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mr-1">
+                              {isHa ? 'Tambayoyi:' : 'Questions:'}
+                            </span>
+                            {activeLesson.quizQuestions.map((q, idx) => {
+                              const storedRes = currentQuizScore.questionResults?.find(
+                                (r) => r.questionId === q.id,
+                              );
+                              const qCorrect = storedRes
+                                ? storedRes.isCorrect
+                                : displayedQuizAnswers[q.id] === q.correctIndex;
+                              return (
+                                <span
+                                  key={q.id}
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold tabular-nums ${
+                                    qCorrect
+                                      ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-300'
+                                      : 'bg-rose-600/15 text-rose-700 dark:text-rose-300'
+                                  }`}
+                                >
+                                  Q{idx + 1} {qCorrect ? '✓' : '✗'}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
                       <form onSubmit={handleSubmitQuiz} className="space-y-4">
                         {activeLesson.quizQuestions.map((q, qIdx) => {
-                          const picked = quizAnswers[q.id];
+                          const picked = displayedQuizAnswers[q.id];
+                          const storedResult = showingQuizResult
+                            ? currentQuizScore?.questionResults?.find(
+                                (r) => r.questionId === q.id,
+                              )
+                            : undefined;
+                          const isCorrectQuestion = showingQuizResult
+                            ? storedResult
+                              ? storedResult.isCorrect
+                              : picked === q.correctIndex
+                            : false;
+                          const isMissing =
+                            !showingQuizResult &&
+                            quizValidationAttempted &&
+                            picked === undefined;
+
                           return (
                             <div
                               key={q.id}
-                              className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 space-y-2.5"
+                              className={`p-4 rounded-xl border space-y-2.5 transition-colors ${
+                                showingQuizResult
+                                  ? isCorrectQuestion
+                                    ? 'bg-emerald-50/40 dark:bg-emerald-950/15 border-emerald-500/40'
+                                    : 'bg-rose-50/40 dark:bg-rose-950/15 border-rose-500/40'
+                                  : isMissing
+                                    ? 'bg-rose-50/40 dark:bg-rose-950/15 border-rose-500'
+                                    : 'bg-slate-50 dark:bg-slate-950 border-slate-200/70 dark:border-slate-800'
+                              }`}
                             >
-                              <p className="font-semibold text-sm text-slate-900 dark:text-white">
-                                {qIdx + 1}. {q.question}
-                              </p>
+                              <div className="flex items-start justify-between gap-2">
+                                <p className="font-semibold text-sm text-slate-900 dark:text-white">
+                                  {qIdx + 1}. {q.question}
+                                </p>
+
+                                {showingQuizResult ? (
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold shrink-0 ${
+                                      isCorrectQuestion
+                                        ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-300'
+                                        : 'bg-rose-600/15 text-rose-700 dark:text-rose-300'
+                                    }`}
+                                  >
+                                    {isCorrectQuestion ? (
+                                      <>
+                                        <CheckCircle2 className="w-3.5 h-3.5" />
+                                        {isHa ? 'Ka Ci' : 'Correct'}
+                                      </>
+                                    ) : (
+                                      <>
+                                        <XCircle className="w-3.5 h-3.5" />
+                                        {isHa ? 'Ka Faɗi' : 'Wrong'}
+                                      </>
+                                    )}
+                                  </span>
+                                ) : isMissing ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-600/15 text-rose-600 dark:text-rose-300 text-[11px] font-bold shrink-0">
+                                    {isHa ? 'Dole a amsa' : 'Required'}
+                                  </span>
+                                ) : null}
+                              </div>
+
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 {q.options.map((opt, oIdx) => {
                                   const selected = picked === oIdx;
                                   const showCorrect =
-                                    quizFeedbackVisible && q.correctIndex === oIdx;
+                                    showingQuizResult && q.correctIndex === oIdx;
                                   const showWrong =
-                                    quizFeedbackVisible &&
+                                    showingQuizResult &&
                                     selected &&
                                     q.correctIndex !== oIdx;
                                   return (
                                     <label
                                       key={oIdx}
-                                      className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-xs sm:text-sm cursor-pointer transition-colors ${
+                                      className={`flex items-center justify-between gap-2.5 p-2.5 rounded-xl border text-xs sm:text-sm transition-colors ${
+                                        showingQuizResult || !hasSelectedCourseAccess
+                                          ? 'cursor-default'
+                                          : 'cursor-pointer'
+                                      } ${
                                         showCorrect
                                           ? 'border-emerald-500 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 font-semibold'
                                           : showWrong
@@ -1697,26 +2267,48 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                                               : 'border-slate-200 dark:border-slate-800 hover:bg-white dark:hover:bg-slate-900 text-slate-700 dark:text-slate-300'
                                       }`}
                                     >
-                                      <input
-                                        type="radio"
-                                        name={`quiz_${q.id}`}
-                                        checked={selected}
-                                        disabled={!hasSelectedCourseAccess}
-                                        onChange={() =>
-                                          setQuizAnswers((prev) => ({
-                                            ...prev,
-                                            [q.id]: oIdx,
-                                          }))
-                                        }
-                                        className="text-emerald-600 focus:ring-emerald-500"
-                                      />
-                                      <span>{opt}</span>
+                                      <span className="flex items-center gap-2.5 min-w-0">
+                                        <input
+                                          type="radio"
+                                          name={`quiz_${q.id}`}
+                                          checked={selected}
+                                          disabled={!hasSelectedCourseAccess || showingQuizResult}
+                                          onChange={() =>
+                                            setQuizAnswers((prev) => ({
+                                              ...prev,
+                                              [q.id]: oIdx,
+                                            }))
+                                          }
+                                          className="text-emerald-600 focus:ring-emerald-500"
+                                        />
+                                        <span>{opt}</span>
+                                      </span>
+                                      {showCorrect && (
+                                        <span className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-300 shrink-0">
+                                          {isHa ? 'Daidai ✓' : 'Correct ✓'}
+                                        </span>
+                                      )}
+                                      {showWrong && (
+                                        <span className="text-[10px] font-bold uppercase text-rose-600 dark:text-rose-300 shrink-0">
+                                          {isHa ? 'Zaɓinka ✗' : 'Your pick ✗'}
+                                        </span>
+                                      )}
                                     </label>
                                   );
                                 })}
                               </div>
-                              {quizFeedbackVisible && q.explanation && (
-                                <p className="text-xs text-slate-600 dark:text-slate-400 pt-1">
+
+                              {showingQuizResult && !isCorrectQuestion && (
+                                <p className="text-xs font-medium text-rose-700 dark:text-rose-300 pt-0.5">
+                                  {isHa ? 'Amsa ta gaskiya:' : 'Correct answer:'}{' '}
+                                  <strong className="text-emerald-700 dark:text-emerald-300">
+                                    {q.options[q.correctIndex]}
+                                  </strong>
+                                </p>
+                              )}
+
+                              {showingQuizResult && q.explanation && (
+                                <p className="text-xs text-slate-600 dark:text-slate-400 pt-0.5">
                                   {q.explanation}
                                 </p>
                               )}
@@ -1726,47 +2318,221 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
 
                         {hasSelectedCourseAccess && (
                           <div className="flex flex-wrap items-center gap-2.5">
-                            <button
-                              type="submit"
-                              disabled={submittingQuiz}
-                              className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer disabled:opacity-60"
-                            >
-                              {submittingQuiz
-                                ? 'Grading...'
-                                : isHa
-                                  ? 'Tura Jarabawa'
-                                  : 'Submit Quiz'}
-                            </button>
-                            {quizFeedbackVisible && (
+                            {!showingQuizResult ? (
                               <button
-                                type="button"
-                                onClick={() => {
-                                  setQuizAnswers({});
-                                  setQuizFeedbackVisible(false);
-                                }}
-                                className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                                type="submit"
+                                disabled={submittingQuiz}
+                                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer disabled:opacity-60"
                               >
-                                Retake Quiz
+                                <Send className="w-4 h-4" />
+                                <span>
+                                  {submittingQuiz
+                                    ? isHa
+                                      ? 'Ana duba maki...'
+                                      : 'Grading & Sending...'
+                                    : isHa
+                                      ? 'Tura Jarabawa Zuwa Malami'
+                                      : 'Submit Quiz & Send Score'}
+                                </span>
                               </button>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setQuizAnswers({});
+                                    setQuizFeedbackVisible(false);
+                                    setQuizValidationAttempted(false);
+                                    setQuizRetaking(true);
+                                  }}
+                                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                                >
+                                  <RotateCcw className="w-4 h-4" />
+                                  <span>{isHa ? 'Sake Jarabawa' : 'Retake Quiz'}</span>
+                                </button>
+                                {currentQuizScore?.passed && nextOutline && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setSelectedLessonId(nextOutline.lessonId)
+                                    }
+                                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold cursor-pointer"
+                                  >
+                                    <span>
+                                      {isHa
+                                        ? 'Wuce Darasi Na Gaba'
+                                        : 'Continue to Next Lesson'}
+                                    </span>
+                                    <ChevronRight className="w-4 h-4" />
+                                  </button>
+                                )}
+                              </>
                             )}
                           </div>
                         )}
                       </form>
+
+                      {/* Instructor View: Student Quiz Scores & Per-Question Breakdown */}
+                      {isAdmin && !studentPreviewMode && (
+                        <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                              {isHa
+                                ? `Sakamakon Jarabawar Ɗalibai (${lessonStudentQuizResults.length})`
+                                : `Student Quiz Results (${lessonStudentQuizResults.length})`}
+                            </p>
+                          </div>
+
+                          {lessonStudentQuizResults.length === 0 ? (
+                            <p className="text-xs text-slate-500">
+                              {isHa
+                                ? 'Babu ɗalibin da ya tura wannan jarabawar tukuna.'
+                                : 'No students have submitted this quiz yet.'}
+                            </p>
+                          ) : (
+                            <div className="space-y-2.5">
+                              {lessonStudentQuizResults.map((entry) => {
+                                const isExpanded =
+                                  expandedStudentQuizId === entry.progressId;
+                                const breakdown = entry.score.questionResults || [];
+                                return (
+                                  <div
+                                    key={entry.progressId}
+                                    className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2.5"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <div className="min-w-0">
+                                        <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
+                                          {entry.studentName}
+                                        </p>
+                                        <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                                          {new Date(entry.score.updatedAtMs).toLocaleString()}
+                                          {entry.score.attemptsCount
+                                            ? ` · ${isHa ? 'Gwaji na' : 'Attempt #'}${entry.score.attemptsCount}`
+                                            : ''}
+                                        </p>
+                                      </div>
+
+                                      <div className="flex items-center gap-2">
+                                        <span
+                                          className={`px-2.5 py-1 rounded-lg text-xs font-bold tabular-nums ${
+                                            entry.score.passed
+                                              ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-300'
+                                              : 'bg-rose-600/15 text-rose-700 dark:text-rose-300'
+                                          }`}
+                                        >
+                                          {entry.score.scorePct}% ({entry.score.correctCount}/
+                                          {entry.score.totalQuestions}) ·{' '}
+                                          {entry.score.passed
+                                            ? isHa
+                                              ? 'Ya Ci'
+                                              : 'Passed'
+                                            : isHa
+                                              ? 'Ya Faɗi'
+                                              : 'Failed'}
+                                        </span>
+
+                                        {breakdown.length > 0 && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setExpandedStudentQuizId(
+                                                isExpanded ? null : entry.progressId,
+                                              )
+                                            }
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500 cursor-pointer"
+                                          >
+                                            <Eye className="w-3.5 h-3.5" />
+                                            <span>
+                                              {isExpanded
+                                                ? isHa
+                                                  ? 'Ɓoye'
+                                                  : 'Hide'
+                                                : isHa
+                                                  ? 'Duba Amsoshi'
+                                                  : 'View Answers'}
+                                            </span>
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    {isExpanded && breakdown.length > 0 && (
+                                      <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
+                                        {breakdown.map((qRes, idx) => (
+                                          <div
+                                            key={qRes.questionId}
+                                            className={`p-2.5 rounded-lg text-xs border ${
+                                              qRes.isCorrect
+                                                ? 'bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-500/30'
+                                                : 'bg-rose-50/60 dark:bg-rose-950/20 border-rose-500/30'
+                                            }`}
+                                          >
+                                            <div className="flex items-start justify-between gap-2">
+                                              <p className="font-semibold text-slate-800 dark:text-slate-200">
+                                                {idx + 1}. {qRes.questionText}
+                                              </p>
+                                              <span
+                                                className={`font-bold shrink-0 ${
+                                                  qRes.isCorrect
+                                                    ? 'text-emerald-700 dark:text-emerald-300'
+                                                    : 'text-rose-700 dark:text-rose-300'
+                                                }`}
+                                              >
+                                                {qRes.isCorrect
+                                                  ? isHa
+                                                    ? 'Ya Ci ✓'
+                                                    : 'Correct ✓'
+                                                  : isHa
+                                                    ? 'Ya Faɗi ✗'
+                                                    : 'Wrong ✗'}
+                                              </span>
+                                            </div>
+                                            <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1">
+                                              {isHa ? 'Amsar ɗalibi:' : 'Picked:'}{' '}
+                                              <span className="font-semibold">
+                                                {qRes.selectedOption}
+                                              </span>
+                                              {!qRes.isCorrect && qRes.correctOption && (
+                                                <>
+                                                  {' · '}
+                                                  {isHa ? 'Amsa ta gaskiya:' : 'Correct:'}{' '}
+                                                  <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                                                    {qRes.correctOption}
+                                                  </span>
+                                                </>
+                                              )}
+                                            </p>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
 
                   {/* 6. Written Assignment & Instructor Grading Queue */}
                   {activeLesson.assignmentPrompt && (
                     <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-6 space-y-4">
-                      <div className="flex items-start justify-between gap-3">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="flex items-center gap-2">
                           <ClipboardCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                           <div>
                             <h4 className="font-display font-bold text-base text-slate-900 dark:text-white">
-                              {isHa ? 'Aikin Gida (Assignment)' : 'Practical Assignment'}
+                              {isHa
+                                ? 'Jarabawa Ta Rubutu (Written Exam / Assignment)'
+                                : 'Written Assignment'}
                             </h4>
                             <p className="text-xs text-slate-500 dark:text-slate-400">
-                              Submit your chart analysis or written answer for instructor grading
+                              {isHa
+                                ? 'Rubuta amsarka ko ka ɗora hoton chart / PDF domin malami ya duba ya ba ka maki'
+                                : 'Submit your written response or chart analysis for instructor grading'}
                             </p>
                           </div>
                         </div>
@@ -1780,19 +2546,41 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                             }`}
                           >
                             {mySubmission.status === 'graded'
-                              ? `Graded: ${mySubmission.gradeScore ?? 0}/100`
-                              : 'Submitted · Pending Grade'}
+                              ? isHa
+                                ? `Maki: ${mySubmission.gradeScore ?? 0}/100`
+                                : `Graded: ${mySubmission.gradeScore ?? 0}/100`
+                              : isHa
+                                ? 'An Tura · Ana Jiran Maki'
+                                : 'Submitted · Pending Grade'}
                           </span>
                         )}
                       </div>
 
-                      <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 text-sm text-slate-800 dark:text-slate-200">
+                      <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 text-sm text-slate-800 dark:text-slate-200 whitespace-pre-line">
                         {activeLesson.assignmentPrompt}
                       </div>
 
+                      {submissionsLoadError && (
+                        <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-500/40 text-xs text-amber-800 dark:text-amber-200">
+                          {isHa
+                            ? 'Ba a iya loda bayanan tsohon rubutun a yanzu ba, amma za ka iya rubuta amsarka ka tura.'
+                            : 'Could not sync previous submissions right now, but you can still write and submit your response below.'}
+                        </div>
+                      )}
+
+                      {!hasSelectedCourseAccess && (
+                        <div className="p-3.5 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300">
+                          {isHa
+                            ? 'Shiga wannan kwas (Enroll) a sama domin rubuta da tura amsar jarabawar rubutu ga malami.'
+                            : 'Enroll in this course above to write and submit your assignment for instructor grading.'}
+                        </div>
+                      )}
+
                       {mySubmission?.status === 'graded' && mySubmission.feedback && (
                         <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-500/30 text-xs sm:text-sm text-emerald-900 dark:text-emerald-200 space-y-1">
-                          <p className="font-bold">Instructor Feedback:</p>
+                          <p className="font-bold">
+                            {isHa ? 'Sharhin Malami:' : 'Instructor Feedback:'}
+                          </p>
                           <p>{mySubmission.feedback}</p>
                         </div>
                       )}
@@ -1800,16 +2588,16 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                       {hasSelectedCourseAccess && (
                         <form onSubmit={handleSubmitAssignment} className="space-y-3">
                           <textarea
-                            rows={3}
+                            rows={4}
                             value={assignmentText}
                             disabled={mySubmission?.status === 'graded'}
                             onChange={(e) => setAssignmentText(e.target.value)}
                             placeholder={
                               isHa
-                                ? 'Rubuta nazarinka ko bayanin ciniki...'
-                                : 'Write your trading plan, analysis, or calculation steps...'
+                                ? 'Rubuta cikakken bayanin amsarka a nan...'
+                                : 'Write your trading plan, analysis, or full written answer here...'
                             }
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm disabled:opacity-70"
+                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-white disabled:opacity-70"
                           />
 
                           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1817,7 +2605,7 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                               <input
                                 ref={assignFileRef}
                                 type="file"
-                                accept="image/*,application/pdf"
+                                accept="image/*,application/pdf,.pdf"
                                 onChange={handleUploadAssignmentFile}
                                 className="hidden"
                               />
@@ -1832,8 +2620,11 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                               >
                                 <Upload className="w-3.5 h-3.5" />
                                 {uploadingAssignPct !== null
-                                  ? `Uploading ${uploadingAssignPct}%`
-                                  : assignmentAttName || 'Attach Chart / PDF'}
+                                  ? `${isHa ? 'Ana ɗorawa' : 'Uploading'} ${uploadingAssignPct}%`
+                                  : assignmentAttName ||
+                                    (isHa
+                                      ? 'Haɗa Hoto / PDF (Idan akwai)'
+                                      : 'Attach Chart / PDF')}
                               </button>
                               {assignmentAttUrl && mySubmission?.status !== 'graded' && (
                                 <button
@@ -1844,7 +2635,7 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                                   }}
                                   className="text-xs text-rose-500 hover:underline cursor-pointer"
                                 >
-                                  Remove
+                                  {isHa ? 'Cire' : 'Remove'}
                                 </button>
                               )}
                             </div>
@@ -1852,14 +2643,23 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                             {mySubmission?.status !== 'graded' && (
                               <button
                                 type="submit"
-                                disabled={submittingAssign}
-                                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold cursor-pointer disabled:opacity-60"
+                                disabled={submittingAssign || uploadingAssignPct !== null}
+                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold cursor-pointer disabled:opacity-60"
                               >
-                                {submittingAssign
-                                  ? 'Submitting...'
-                                  : mySubmission
-                                    ? 'Update Submission'
-                                    : 'Submit Assignment'}
+                                <Send className="w-3.5 h-3.5" />
+                                <span>
+                                  {submittingAssign
+                                    ? isHa
+                                      ? 'Ana turawa...'
+                                      : 'Submitting...'
+                                    : mySubmission
+                                      ? isHa
+                                        ? 'Sabunta Amsa'
+                                        : 'Update Submission'
+                                      : isHa
+                                        ? 'Tura Jarabawar Rubutu'
+                                        : 'Submit Written Assignment'}
+                                </span>
                               </button>
                             )}
                           </div>
@@ -1867,97 +2667,120 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                       )}
 
                       {/* Admin Grading Queue */}
-                      {isAdmin && submissions.length > 0 && (
+                      {isAdmin && !studentPreviewMode && (
                         <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
                           <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                            Instructor Grading Queue ({submissions.length})
+                            {isHa
+                              ? `Amsoshin Ɗalibai don Ba da Maki (${submissions.length})`
+                              : `Instructor Grading Queue (${submissions.length})`}
                           </p>
-                          <div className="space-y-3">
-                            {submissions.map((sub) => {
-                              const draft = gradeDrafts[sub.submissionId] || {
-                                score: String(sub.gradeScore ?? 90),
-                                feedback: sub.feedback ?? '',
-                              };
-                              return (
-                                <div
-                                  key={sub.submissionId}
-                                  className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2.5"
-                                >
-                                  <div className="flex items-center justify-between gap-2 text-xs">
-                                    <span className="font-bold text-slate-900 dark:text-white">
-                                      {sub.userName}{' '}
-                                      <span className="font-normal text-slate-500">
-                                        {sub.userHandle}
+                          {submissions.length === 0 ? (
+                            <p className="text-xs text-slate-500">
+                              {isHa
+                                ? 'Babu ɗalibin da ya tura jarabawar rubutu a wannan darasi tukuna.'
+                                : 'No students have submitted this written assignment yet.'}
+                            </p>
+                          ) : (
+                            <div className="space-y-3">
+                              {submissions.map((sub) => {
+                                const draft = gradeDrafts[sub.submissionId] || {
+                                  score: String(sub.gradeScore ?? 90),
+                                  feedback: sub.feedback ?? '',
+                                };
+                                return (
+                                  <div
+                                    key={sub.submissionId}
+                                    className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2.5"
+                                  >
+                                    <div className="flex items-center justify-between gap-2 text-xs">
+                                      <span className="font-bold text-slate-900 dark:text-white">
+                                        {sub.userName}{' '}
+                                        <span className="font-normal text-slate-500">
+                                          {sub.userHandle}
+                                        </span>
                                       </span>
-                                    </span>
-                                    <span className="text-slate-500">
-                                      {sub.status === 'graded'
-                                        ? `Graded: ${sub.gradeScore}/100`
-                                        : 'Needs Grading'}
-                                    </span>
+                                      <span className="text-slate-500">
+                                        {sub.status === 'graded'
+                                          ? isHa
+                                            ? `Maki: ${sub.gradeScore}/100`
+                                            : `Graded: ${sub.gradeScore}/100`
+                                          : isHa
+                                            ? 'Yana Jiran Maki'
+                                            : 'Needs Grading'}
+                                      </span>
+                                    </div>
+                                    <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 whitespace-pre-line">
+                                      {sub.answerText}
+                                    </p>
+                                    {sub.attachmentUrl && (
+                                      <a
+                                        href={sub.attachmentUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 hover:underline"
+                                      >
+                                        <ExternalLink className="w-3.5 h-3.5" />
+                                        {isHa ? 'Duba Fayil:' : 'View Attachment:'}{' '}
+                                        {sub.attachmentName || 'Chart'}
+                                      </a>
+                                    )}
+                                    <div className="grid grid-cols-1 sm:grid-cols-[100px_1fr_auto] gap-2 pt-1">
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        max={100}
+                                        value={draft.score}
+                                        onChange={(e) =>
+                                          setGradeDrafts((prev) => ({
+                                            ...prev,
+                                            [sub.submissionId]: {
+                                              ...draft,
+                                              score: e.target.value,
+                                            },
+                                          }))
+                                        }
+                                        placeholder="0-100"
+                                        className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs tabular-nums"
+                                      />
+                                      <input
+                                        type="text"
+                                        value={draft.feedback}
+                                        onChange={(e) =>
+                                          setGradeDrafts((prev) => ({
+                                            ...prev,
+                                            [sub.submissionId]: {
+                                              ...draft,
+                                              feedback: e.target.value,
+                                            },
+                                          }))
+                                        }
+                                        placeholder={
+                                          isHa
+                                            ? 'Sharhin malami...'
+                                            : 'Instructor feedback...'
+                                        }
+                                        className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={gradingId === sub.submissionId}
+                                        onClick={() => void handleAdminGrade(sub)}
+                                        className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                                      >
+                                        {gradingId === sub.submissionId
+                                          ? isHa
+                                            ? 'Ana ajiyewa...'
+                                            : 'Saving...'
+                                          : isHa
+                                            ? 'Ajiye Maki'
+                                            : 'Save Grade'}
+                                      </button>
+                                    </div>
                                   </div>
-                                  <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 whitespace-pre-line">
-                                    {sub.answerText}
-                                  </p>
-                                  {sub.attachmentUrl && (
-                                    <a
-                                      href={sub.attachmentUrl}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 hover:underline"
-                                    >
-                                      <ExternalLink className="w-3.5 h-3.5" />
-                                      View Attachment: {sub.attachmentName || 'Chart'}
-                                    </a>
-                                  )}
-                                  <div className="grid grid-cols-1 sm:grid-cols-[100px_1fr_auto] gap-2 pt-1">
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      max={100}
-                                      value={draft.score}
-                                      onChange={(e) =>
-                                        setGradeDrafts((prev) => ({
-                                          ...prev,
-                                          [sub.submissionId]: {
-                                            ...draft,
-                                            score: e.target.value,
-                                          },
-                                        }))
-                                      }
-                                      placeholder="0-100"
-                                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs tabular-nums"
-                                    />
-                                    <input
-                                      type="text"
-                                      value={draft.feedback}
-                                      onChange={(e) =>
-                                        setGradeDrafts((prev) => ({
-                                          ...prev,
-                                          [sub.submissionId]: {
-                                            ...draft,
-                                            feedback: e.target.value,
-                                          },
-                                        }))
-                                      }
-                                      placeholder="Instructor feedback..."
-                                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
-                                    />
-                                    <button
-                                      type="button"
-                                      disabled={gradingId === sub.submissionId}
-                                      onClick={() => void handleAdminGrade(sub)}
-                                      className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
-                                    >
-                                      {gradingId === sub.submissionId
-                                        ? 'Saving...'
-                                        : 'Save Grade'}
-                                    </button>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -2077,7 +2900,7 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                                       <button
                                         type="button"
                                         onClick={() =>
-                                          void deleteLessonComment(
+                                          void handleDeleteComment(
                                             selectedCourse.courseId,
                                             c.commentId,
                                           )
@@ -2127,7 +2950,7 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                                           <button
                                             type="button"
                                             onClick={() =>
-                                              void deleteLessonComment(
+                                              void handleDeleteComment(
                                                 selectedCourse.courseId,
                                                 r.commentId,
                                               )
@@ -2149,6 +2972,34 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                     </div>
                   )}
 
+                  {/* Mandatory Quiz Lock Notice */}
+                  {nextBlockingQuiz && nextOutline && (
+                    <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-500/40 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
+                      <span className="inline-flex items-center gap-2 font-semibold">
+                        <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                        <span>
+                          {isHa
+                            ? `Tilas: Dole ka yi kuma ka ci jarabawar "${nextBlockingQuiz.title}" (${activeLesson.passingScorePct}%+) kafin ka wuce zuwa "${nextOutline.title}".`
+                            : `Mandatory Quiz: Pass "${nextBlockingQuiz.title}" (${activeLesson.passingScorePct}%+) to unlock "${nextOutline.title}".`}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (selectedLessonId === nextBlockingQuiz.lessonId) {
+                            scrollToQuizSection();
+                          } else {
+                            pendingScrollToQuizRef.current = true;
+                            setSelectedLessonId(nextBlockingQuiz.lessonId);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer shrink-0"
+                      >
+                        {isHa ? 'Je Zuwa Jarabawa' : 'Go to Quiz'}
+                      </button>
+                    </div>
+                  )}
+
                   {/* Previous / Next Lesson Controls */}
                   <div className="flex items-center justify-between gap-3">
                     <button
@@ -2164,15 +3015,45 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                     <button
                       type="button"
                       disabled={!nextOutline}
-                      onClick={() => nextOutline && setSelectedLessonId(nextOutline.lessonId)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold disabled:opacity-40 cursor-pointer"
+                      onClick={() => {
+                        if (!nextOutline) return;
+                        if (nextBlockingQuiz) {
+                          if (selectedLessonId === nextBlockingQuiz.lessonId) {
+                            scrollToQuizSection();
+                          } else {
+                            pendingScrollToQuizRef.current = true;
+                            setSelectedLessonId(nextBlockingQuiz.lessonId);
+                          }
+                          onNotify(
+                            isHa
+                              ? `Dole ne ka yi kuma ka ci jarabawar "${nextBlockingQuiz.title}" (${activeLesson.passingScorePct}%+) kafin ka wuce darasi na gaba!`
+                              : `You must take and pass the quiz for "${nextBlockingQuiz.title}" (${activeLesson.passingScorePct}%+) before moving forward!`,
+                          );
+                          return;
+                        }
+                        setSelectedLessonId(nextOutline.lessonId);
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold disabled:opacity-40 cursor-pointer transition-colors ${
+                        nextBlockingQuiz
+                          ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                          : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                      }`}
                     >
-                      <span>{isHa ? 'Darasi Na Gaba' : 'Next Lesson'}</span>
-                      <ChevronRight className="w-4 h-4" />
+                      {nextBlockingQuiz && <Lock className="w-4 h-4" />}
+                      <span>
+                        {nextBlockingQuiz
+                          ? isHa
+                            ? 'Ci Jarabawa Kafin Gaba'
+                            : 'Pass Quiz to Continue'
+                          : isHa
+                            ? 'Darasi Na Gaba'
+                            : 'Next Lesson'}
+                      </span>
+                      {!nextBlockingQuiz && <ChevronRight className="w-4 h-4" />}
                     </button>
                   </div>
                 </>
-              ) : null}
+              )}
             </section>
           </div>
         </div>

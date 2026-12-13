@@ -114,10 +114,23 @@ export async function uploadToCloudinary(params: {
   scope: CloudinaryFolderScope;
   optimizePreset: CloudinaryOptimizePreset;
   onProgress?: (pct: number) => void;
+  onProgressDetail?: (info: {
+    pct: number;
+    loadedBytes: number;
+    totalBytes: number;
+    speedBps?: number;
+  }) => void;
   signal?: AbortSignal;
 }): Promise<CloudinaryUploadResult> {
-  const { file, resourceType, scope, optimizePreset, onProgress, signal } =
-    params;
+  const {
+    file,
+    resourceType,
+    scope,
+    optimizePreset,
+    onProgress,
+    onProgressDetail,
+    signal,
+  } = params;
 
   if (signal?.aborted) {
     throw new Error('ABORTED');
@@ -153,12 +166,39 @@ export async function uploadToCloudinary(params: {
   const responseJson = await new Promise<Record<string, unknown>>(
     (resolve, reject) => {
       const xhr = new XMLHttpRequest();
+      const startedAt = Date.now();
       let settled = false;
+      let lastLoaded = -1;
+      let stallTimer: number | null = null;
+      const STALL_TIMEOUT_MS = 150_000;
+
+      const clearStallTimer = () => {
+        if (stallTimer !== null) {
+          window.clearTimeout(stallTimer);
+          stallTimer = null;
+        }
+      };
 
       const cleanup = () => {
+        clearStallTimer();
         if (signal) {
           signal.removeEventListener('abort', handleAbort);
         }
+      };
+
+      const bumpStallTimer = () => {
+        clearStallTimer();
+        stallTimer = window.setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          try {
+            xhr.abort();
+          } catch {
+            // ignore
+          }
+          reject(new Error('CLOUDINARY_NETWORK_ERROR'));
+        }, STALL_TIMEOUT_MS);
       };
 
       const handleAbort = () => {
@@ -185,11 +225,25 @@ export async function uploadToCloudinary(params: {
             : 240_000
           : 60_000;
 
+      bumpStallTimer();
+
       xhr.upload.onprogress = (evt) => {
         if (settled) return;
         if (evt.lengthComputable && evt.total > 0) {
+          if (evt.loaded > lastLoaded) {
+            lastLoaded = evt.loaded;
+            bumpStallTimer();
+          }
           const pct = Math.min(98, Math.max(2, Math.round((evt.loaded / evt.total) * 98)));
+          const elapsedSec = Math.max(0.3, (Date.now() - startedAt) / 1000);
+          const speedBps = Math.round(evt.loaded / elapsedSec);
           onProgress?.(pct);
+          onProgressDetail?.({
+            pct,
+            loadedBytes: evt.loaded,
+            totalBytes: evt.total,
+            speedBps,
+          });
         }
       };
 
