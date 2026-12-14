@@ -70,6 +70,7 @@ import { Avatar } from './Avatar';
 import { ChatMediaBubble } from './ChatMediaBubble';
 import { VoiceNotePlayer } from './VoiceNotePlayer';
 import { LiveChatLocationModal } from './LiveChatLocationModal';
+import { EducationalDisclaimer } from './EducationalDisclaimer';
 import { ActiveLiveShareSession } from '../lib/useChatLiveLocation';
 import {
   buildRoomInviteLink,
@@ -88,6 +89,7 @@ import {
   TranslationTarget,
 } from '../lib/thinkApi';
 import { extractYouTubeVideoIds } from '../lib/youtube';
+import { GoogleDriveVideoPlayer } from './GoogleDriveVideoPlayer';
 import { YouTubeEmbed } from './YouTubeEmbed';
 import {
   ADMIN_DRIVE_EMAIL,
@@ -4795,6 +4797,8 @@ export function ChatView({
                           manualSection
                         )}
 
+                        <EducationalDisclaimer variant="checkout" />
+
                         <div className="pt-1 space-y-2 border-t border-slate-100 dark:border-slate-800">
                           <p className="text-xs text-slate-500 dark:text-slate-400">
                             {t.vipWaitingActivation}
@@ -4823,24 +4827,27 @@ export function ChatView({
               ) : (
                 <>
                   {activeChannel.isVip && (
-                    <div className="rounded-xl px-3.5 py-2 bg-amber-50 dark:bg-amber-950/35 border border-amber-200/70 dark:border-amber-800/50 text-xs font-medium text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2 flex-wrap">
-                      <span className="inline-flex items-center gap-2">
-                        <Crown className="w-3.5 h-3.5 shrink-0" />
-                        <span>
-                          {vipDocState.exists && vipDocState.accessMode === 'lifetime'
-                            ? t.vipLifetimeBanner
-                            : vipDaysLeft !== null
-                              ? `${
-                                  vipDocState.accessMode === 'weekly' ||
-                                  activeChannel.vipBillingCycle === 'weekly'
-                                    ? t.vipAutoLockWeeklyBanner
-                                    : t.vipAutoLockBanner
-                                } ${vipDaysLeft} ${t.vipDaysWord}`
-                              : isOneTimeChannel
-                                ? t.vipLifetimeBanner
-                                : t.vipBroadcastHint}
+                    <div className="space-y-2">
+                      <div className="rounded-xl px-3.5 py-2 bg-amber-50 dark:bg-amber-950/35 border border-amber-200/70 dark:border-amber-800/50 text-xs font-medium text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2 flex-wrap">
+                        <span className="inline-flex items-center gap-2">
+                          <Crown className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {vipDocState.exists && vipDocState.accessMode === 'lifetime'
+                              ? t.vipLifetimeBanner
+                              : vipDaysLeft !== null
+                                ? `${
+                                    vipDocState.accessMode === 'weekly' ||
+                                    activeChannel.vipBillingCycle === 'weekly'
+                                      ? t.vipAutoLockWeeklyBanner
+                                      : t.vipAutoLockBanner
+                                  } ${vipDaysLeft} ${t.vipDaysWord}`
+                                : isOneTimeChannel
+                                  ? t.vipLifetimeBanner
+                                  : t.vipBroadcastHint}
+                          </span>
                         </span>
-                      </span>
+                      </div>
+                      <EducationalDisclaimer variant="banner" />
                     </div>
                   )}
 
@@ -4898,18 +4905,12 @@ export function ChatView({
                               {item.text &&
                                 extractGoogleDriveVideoIds(item.text).map(
                                   (driveId) => (
-                                    <div
+                                    <GoogleDriveVideoPlayer
                                       key={driveId}
-                                      className="mt-1 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-black aspect-video"
-                                    >
-                                      <iframe
-                                        src={`https://drive.google.com/file/d/${driveId}/preview`}
-                                        title="Google Drive video player"
-                                        allow="autoplay; fullscreen; picture-in-picture"
-                                        allowFullScreen
-                                        className="w-full h-full border-0"
-                                      />
-                                    </div>
+                                      driveId={driveId}
+                                      lang={language}
+                                      compact
+                                    />
                                   ),
                                 )}
                             </>

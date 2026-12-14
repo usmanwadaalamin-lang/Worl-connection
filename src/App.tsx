@@ -15,6 +15,7 @@ import {
   CircleDot,
   GraduationCap,
   HardDrive,
+  KeyRound,
   Loader2,
   LogOut,
   MessageSquare,
@@ -114,7 +115,9 @@ import { NotificationPromptBanner } from './components/NotificationPromptBanner'
 import { ServicesHubModal } from './components/ServicesHubModal';
 import { AdminChannelDriveModal } from './components/AdminChannelDriveModal';
 import { AdminBusinessLedger } from './components/admin/AdminBusinessLedger';
+import { DeveloperApiModal } from './components/admin/DeveloperApiModal';
 import { UsyFxAcademyClassroom } from './components/academy/UsyFxAcademyClassroom';
+import { EducationalDisclaimer } from './components/EducationalDisclaimer';
 
 const SETTINGS_STORAGE_KEY = 'al_amana_settings_v2';
 
@@ -236,6 +239,7 @@ export default function App() {
   >(null);
   const [sponsoredModalOpen, setSponsoredModalOpen] = useState(false);
   const [adminDriveStudioOpen, setAdminDriveStudioOpen] = useState(false);
+  const [developerApiModalOpen, setDeveloperApiModalOpen] = useState(false);
   const [vipManagingChannelId, setVipManagingChannelId] = useState<
     string | null
   >(null);
@@ -2258,6 +2262,23 @@ export default function App() {
               </button>
             )}
 
+            {isAdminUser && (
+              <button
+                type="button"
+                onClick={() => setDeveloperApiModalOpen(true)}
+                aria-label="Developer API & Keys"
+                title="Developer API & Keys"
+                className={`min-h-[38px] min-w-[38px] sm:min-h-[40px] sm:min-w-[40px] sm:px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
+                  developerApiModalOpen
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'bg-slate-100/90 dark:bg-slate-800/90 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/50'
+                }`}
+              >
+                <KeyRound className="w-4 h-4 shrink-0" />
+                <span className="hidden md:inline">API</span>
+              </button>
+            )}
+
             {isOwnerAdmin && (
               <button
                 type="button"
@@ -2555,6 +2576,31 @@ export default function App() {
                     <span className="truncate">{t.adminDriveStudioBtn}</span>
                   </button>
                 )}
+
+                {isAdminUser && (
+                  <button
+                    type="button"
+                    onClick={() => setDeveloperApiModalOpen(true)}
+                    className={`w-full min-h-[38px] px-3 rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-2.5 whitespace-nowrap ${
+                      developerApiModalOpen
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-emerald-700 dark:text-emerald-300 hover:bg-white dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <KeyRound
+                      className={`w-4 h-4 shrink-0 ${
+                        developerApiModalOpen
+                          ? 'text-white'
+                          : 'text-emerald-600 dark:text-emerald-400'
+                      }`}
+                    />
+                    <span className="truncate">
+                      {settings.language === 'ha'
+                        ? 'Developer API Keys'
+                        : 'Developer API Keys'}
+                    </span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -2616,6 +2662,7 @@ export default function App() {
             <p className="text-[10px] leading-tight text-slate-400 dark:text-slate-500">
               USY FX Community &amp; Education Platform — operated under World Connection
             </p>
+            <EducationalDisclaimer variant="footer" className="pt-1" />
           </div>
         </aside>
 
@@ -2829,6 +2876,9 @@ export default function App() {
               adminPayoutRequests={adminPayoutRequests}
               paidChannelsCount={paidChannelsCount}
               onOpenSponsoredModal={() => setSponsoredModalOpen(true)}
+              onOpenDeveloperApi={
+                isAdminUser ? () => setDeveloperApiModalOpen(true) : undefined
+              }
               settings={settings}
               t={t}
               onUpdateProfile={handleUpdateProfile}
@@ -2851,6 +2901,28 @@ export default function App() {
               }}
               onShowToast={(msg) => setToast(msg)}
             />
+          )}
+          {tab !== 'chat' && (
+            <footer className="mt-6 pt-4 pb-2 border-t border-slate-200/70 dark:border-slate-800/80 text-center space-y-1.5 px-2">
+              <div className="flex items-center justify-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+                <button
+                  type="button"
+                  onClick={() => openLegalPage('privacy')}
+                  className="hover:text-slate-700 dark:hover:text-slate-200 underline underline-offset-2"
+                >
+                  {settings.language === 'ha' ? 'Dokar Sirri' : 'Privacy Policy'}
+                </button>
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={() => openLegalPage('terms')}
+                  className="hover:text-slate-700 dark:hover:text-slate-200 underline underline-offset-2"
+                >
+                  {settings.language === 'ha' ? 'Ka’idoji' : 'Terms of Service'}
+                </button>
+              </div>
+              <EducationalDisclaimer variant="footer" className="max-w-2xl mx-auto" />
+            </footer>
           )}
         </main>
 
@@ -3184,6 +3256,16 @@ export default function App() {
           setTab('academy');
         }}
         onToast={(msg) => setToast(msg)}
+      />
+
+      {/* Admin Developer API & Key Management Portal */}
+      <DeveloperApiModal
+        isOpen={developerApiModalOpen}
+        isAdmin={isAdminUser}
+        adminName={currentUser.name}
+        lang={settings.language}
+        onClose={() => setDeveloperApiModalOpen(false)}
+        onNotify={(msg) => setToast(msg)}
       />
 
       {/* Real-Time Audio / Video Call Overlay */}

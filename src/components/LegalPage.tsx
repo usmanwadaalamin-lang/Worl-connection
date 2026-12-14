@@ -1,6 +1,7 @@
 import { ArrowLeft, ShieldCheck, FileText } from 'lucide-react';
 import { Language } from '../lib/i18n';
 import { LanguageSwitcher } from './LanguageSwitcher';
+import { EducationalDisclaimer } from './EducationalDisclaimer';
 
 export type LegalDocKind = 'privacy' | 'terms';
 
@@ -166,9 +167,12 @@ export function LegalPage({
             </div>
           )}
 
-          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 text-center">
-            USY FX Community &amp; Education Platform — operated under World Connection
-          </div>
+          <footer className="pt-4 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 text-center space-y-2">
+            <p>
+              USY FX Community &amp; Education Platform — operated under World Connection
+            </p>
+            <EducationalDisclaimer variant="footer" />
+          </footer>
         </div>
       </div>
     </div>

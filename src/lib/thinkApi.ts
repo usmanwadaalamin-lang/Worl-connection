@@ -269,3 +269,34 @@ export async function summarizeChatRoom(params: {
     messageCount: data.messageCount ?? params.messages.length,
   };
 }
+
+export interface ChartAnalysisResponse {
+  analysis: string;
+  model: string;
+  disclaimer: string;
+}
+
+export async function analyzeForexChart(params: {
+  imageData: string;
+  question: string;
+  language: 'ha' | 'en';
+  pairHint?: string;
+}): Promise<ChartAnalysisResponse> {
+  const data = await postChatAiJson<{
+    analysis?: string;
+    model?: string;
+    disclaimer?: string;
+  }>('/api/think?op=analyze-chart', params, 55000);
+  if (!data.analysis) {
+    throw new Error(
+      params.language === 'ha'
+        ? 'Ba a samu amsar nazarin chart ba. Da fatan a sake gwadawa.'
+        : 'No chart analysis returned. Please try again.',
+    );
+  }
+  return {
+    analysis: data.analysis,
+    model: data.model ?? 'gemini-4-hydrogen',
+    disclaimer: data.disclaimer ?? 'Educational purposes only, not financial advice.',
+  };
+}

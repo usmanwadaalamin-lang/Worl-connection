@@ -58,8 +58,10 @@ import {
   extractYouTubeVideoIdFromUrl,
   extractYouTubeVideoIds,
 } from '../../lib/youtube';
+import { GoogleDriveVideoPlayer } from '../GoogleDriveVideoPlayer';
 import { YouTubeEmbed } from '../YouTubeEmbed';
 import { VerifiedBadge } from '../VerifiedBadge';
+import { EducationalDisclaimer } from '../EducationalDisclaimer';
 import { copyTextToClipboard } from '../../lib/inviteLinks';
 import { Copy, FolderOpen, HardDrive, Mail, RefreshCw, Search } from 'lucide-react';
 
@@ -1149,6 +1151,8 @@ export function PaidCoursesPanel({
         </div>
       </div>
 
+      <EducationalDisclaimer variant="banner" />
+
       {errorMsg && (
         <div className="rounded-xl border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/30 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -1346,6 +1350,7 @@ export function PaidCoursesPanel({
                           </span>
                         </button>
                       </div>
+                      <EducationalDisclaimer variant="checkout" />
                     </div>
                   )}
 
@@ -1470,18 +1475,11 @@ export function PaidCoursesPanel({
                               )}
 
                               {!ytId && driveId && (
-                                <div className="overflow-hidden rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-black">
-                                  <div className="relative w-full aspect-video">
-                                    <iframe
-                                      src={`https://drive.google.com/file/d/${driveId}/preview`}
-                                      title={lesson.title}
-                                      loading="lazy"
-                                      allow="autoplay; fullscreen"
-                                      allowFullScreen
-                                      className="absolute inset-0 w-full h-full border-0"
-                                    />
-                                  </div>
-                                </div>
+                                <GoogleDriveVideoPlayer
+                                  driveId={driveId}
+                                  title={lesson.title}
+                                  rawUrl={lessonUrl}
+                                />
                               )}
 
                               {!ytId && !driveId && vimeoMeta && (

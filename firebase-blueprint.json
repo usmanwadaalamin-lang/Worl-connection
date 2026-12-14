@@ -2112,6 +2112,38 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "DeveloperApiKeyDoc": {
+      "title": "DeveloperApiKeyDoc",
+      "description": "SHA-256 hashed Developer API key metadata issued by admins for external integrations. Plaintext keys are never persisted.",
+      "type": "object",
+      "properties": {
+        "keyHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "keyPrefix": { "type": "string", "minLength": 10, "maxLength": 28, "pattern": "^usyfx_live_[a-zA-Z0-9]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "label": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "scopes": {
+          "type": "array",
+          "description": "1 to 3 permitted API scopes from ['data:read', 'fx:tools', 'ai:read']."
+        },
+        "status": { "type": "string", "enum": ["active", "revoked"] },
+        "rateLimitPerMin": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "keyHash",
+        "keyPrefix",
+        "ownerId",
+        "ownerName",
+        "label",
+        "scopes",
+        "status",
+        "rateLimitPerMin",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -2302,6 +2334,10 @@
     "/transactions/{transactionId}": {
       "schema": { "$ref": "#/entities/LedgerTransactionDoc" },
       "description": "Admin Business Ledger transactions auto-logged from Paystack & VTU endpoints or recorded manually by admins."
+    },
+    "/developerApiKeys/{keyHash}": {
+      "schema": { "$ref": "#/entities/DeveloperApiKeyDoc" },
+      "description": "Hash-indexed Developer API keys issued by admins for authenticating external USY FX API v1 requests."
     }
   }
 }

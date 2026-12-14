@@ -22,6 +22,7 @@ import { ProAiAssistantPanel } from './services/ProAiAssistantPanel';
 import { MarketplaceEscrowPanel } from './services/MarketplaceEscrowPanel';
 import { VerifiedBadgePanel } from './services/VerifiedBadgePanel';
 import { PaidCoursesPanel } from './services/PaidCoursesPanel';
+import { EducationalDisclaimer } from './EducationalDisclaimer';
 
 interface ServicesHubModalProps {
   isOpen: boolean;
@@ -264,6 +265,9 @@ export function ServicesHubModal({
               />
             </div>
           )}
+          <div className="pt-4 mt-4 border-t border-slate-200/70 dark:border-slate-800">
+            <EducationalDisclaimer variant="footer" />
+          </div>
         </div>
       </div>
     </div>

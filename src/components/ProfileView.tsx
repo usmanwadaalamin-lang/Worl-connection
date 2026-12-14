@@ -7,6 +7,7 @@ import {
   Edit3,
   GraduationCap,
   Info,
+  KeyRound,
   Languages,
   Loader2,
   LogOut,
@@ -41,6 +42,7 @@ import { CreatorEarningsCard } from './CreatorEarningsCard';
 import { PostCard } from './PostCard';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { VerifiedBadge } from './VerifiedBadge';
+import { EducationalDisclaimer } from './EducationalDisclaimer';
 
 interface ProfileViewProps {
   currentUser: UserProfile;
@@ -48,6 +50,7 @@ interface ProfileViewProps {
   userPosts: Post[];
   isAdmin?: boolean;
   onOpenSponsoredModal?: () => void;
+  onOpenDeveloperApi?: () => void;
   creatorEarnings?: CreatorEarningsSummary | null;
   payoutRequests?: PayoutRequestItem[];
   adminPayoutRequests?: PayoutRequestItem[];
@@ -80,6 +83,7 @@ export function ProfileView({
   userPosts,
   isAdmin,
   onOpenSponsoredModal,
+  onOpenDeveloperApi,
   creatorEarnings,
   payoutRequests = [],
   adminPayoutRequests = [],
@@ -375,6 +379,24 @@ export function ProfileView({
                 <span>{t.manageSponsoredBtn}</span>
               </span>
               <span className="text-xs text-slate-400">{t.sponsoredLabel}</span>
+            </button>
+          )}
+
+          {onOpenDeveloperApi && (
+            <button
+              type="button"
+              onClick={onOpenDeveloperApi}
+              className="w-full min-h-[48px] px-2 flex items-center justify-between text-sm font-semibold text-emerald-700 dark:text-emerald-400 hover:opacity-85 transition-opacity"
+            >
+              <span className="inline-flex items-center gap-3">
+                <KeyRound className="w-4 h-4" />
+                <span>
+                  {settings.language === 'ha'
+                    ? 'Developer API & Maɓallan API'
+                    : 'Developer API & Keys'}
+                </span>
+              </span>
+              <span className="text-xs text-slate-400">API v1</span>
             </button>
           )}
 
@@ -727,9 +749,12 @@ export function ProfileView({
             {activeDialog === 'about' && (
               <div className="mt-4 space-y-3 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                 <p>{t.aboutBody}</p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800">
-                  USY FX Community &amp; Education Platform — operated under World Connection
-                </p>
+                <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    USY FX Community &amp; Education Platform — operated under World Connection
+                  </p>
+                  <EducationalDisclaimer variant="footer" />
+                </div>
               </div>
             )}
           </div>

@@ -1107,6 +1107,34 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSha256Id(id) {
+      return id is string && id.size() == 64 && id.matches('^[a-f0-9]{64}$');
+    }
+
+    function isValidDeveloperApiKey(data) {
+      return data.keys().hasAll([
+          'keyHash', 'keyPrefix', 'ownerId', 'ownerName',
+          'label', 'scopes', 'status', 'rateLimitPerMin',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'keyHash', 'keyPrefix', 'ownerId', 'ownerName',
+          'label', 'scopes', 'status', 'rateLimitPerMin',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidSha256Id(data.keyHash)
+        && data.keyPrefix is string && data.keyPrefix.size() >= 10 && data.keyPrefix.size() <= 28 && data.keyPrefix.matches('^usyfx_live_[a-zA-Z0-9]+$')
+        && isValidId(data.ownerId)
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80
+        && data.label is string && data.label.size() >= 2 && data.label.size() <= 80
+        && data.scopes is list && data.scopes.size() >= 1 && data.scopes.size() <= 3
+        && data.scopes.hasOnly(['data:read', 'fx:tools', 'ai:read'])
+        && data.status in ['active', 'revoked']
+        && data.rateLimitPerMin is int && data.rateLimitPerMin >= 1 && data.rateLimitPerMin <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId);
       allow list: if isSignedIn() && (existing().isPublic == true || isAdmin());
@@ -3195,6 +3223,34 @@ service cloud.firestore {
           'amountNgn', 'profitNgn', 'status', 'reference', 'paymentMethod', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(transactionId);
+    }
+
+    match /developerApiKeys/{keyHash} {
+      allow get: if isValidSha256Id(keyHash)
+        && resource != null
+        && (existing().status == 'active' || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidSha256Id(keyHash)
+        && isValidDeveloperApiKey(incoming())
+        && incoming().keyHash == keyHash
+        && incoming().ownerId == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidSha256Id(keyHash)
+        && isValidDeveloperApiKey(incoming())
+        && incoming().keyHash == existing().keyHash
+        && incoming().keyPrefix == existing().keyPrefix
+        && incoming().ownerId == existing().ownerId
+        && incoming().ownerName == existing().ownerName
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'label', 'scopes', 'status', 'rateLimitPerMin', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidSha256Id(keyHash);
     }
   }
 }

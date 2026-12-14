@@ -14,6 +14,7 @@
 11. **Direct Chat Unread Counters & Read Receipts**: `/chats/{threadId}` tracks `unreadCountA` / `unreadCountB` and `lastSenderId`; recipients may only reset their own unread counter to `0` and mark received messages `read: true` on `/chats/{threadId}/messages/{messageId}` without altering sender/text/timestamps.
 12. **Group & Channel Read Cursors**: `/users/{userId}/readStates/{roomId}` is strictly owner-scoped (`userId == request.auth.uid`), and `/groups/{groupId}/readReceipts/{userId}` verifies group membership on create/update and uses `visibleTo` on list queries.
 13. **Chunked Photo & Short-Video Media Integrity**: `/media/{mediaId}` descriptors enforce `authorId == request.auth.uid`, `mediaType in ['image', 'video']`, strict MIME allowlist, `chunkCount` (`1..30`), `totalBytes` (`1..13500000`), `durationSec` (`0..60`), and immutable ownership; `/media/{mediaId}/chunks/{chunkId}` enforces parent `/media/{mediaId}` ownership (`authorId == request.auth.uid`), bounded `index < chunkCount`, and chunk payload `data.size() <= 660000`; `/posts/{postId}` with `mediaId` must reference an existing `/media/{mediaId}` owned by the post author and keep all `media*` fields immutable on update.
+14. **Developer API Keys (Hash-Only & Admin-Issued)**: `/developerApiKeys/{keyHash}` keys docs strictly by a 64-char SHA-256 hex `keyHash` (`^[a-f0-9]{64}$`), stores zero plaintext secrets or PII, restricts `list`/`create`/`update`/`delete` exclusively to `isAdmin()`, and exposes single-doc `get` solely by exact 256-bit `keyHash` so the server API gateway can verify active keys and enforce scopes/rate-limits.
 
 ## 2. Dirty Dozen Adversarial Payloads (Must Return PERMISSION_DENIED)
 1. **Unauthenticated Post Create**: `POST /posts/p1` with `request.auth == null`.
@@ -41,4 +42,8 @@
 23. **Non-Admin Academy Course Tampering**: Student attempts to create, update, or delete `/academyCourses/{courseId}` or `/academyCourses/{courseId}/lessons/{lessonId}`.
 24. **Unenrolled / Non-VIP Lesson Scraping**: Unenrolled non-VIP student reads a locked VIP/paid `/academyCourses/{courseId}/lessons/{lessonId}` document.
 25. **Student Self-Grading or Cross-User Progress Spoof**: Student grades their own `/academyCourses/{courseId}/submissions/{submissionId}` (`status: "graded"`) or writes `/academyProgress/{courseId}_{otherUid}`.
+26. **Non-Admin API Key Issuance**: Regular user attempts to create, list, revoke, or delete `/developerApiKeys/{keyHash}`.
+27. **API Key Enumeration Attempt**: Unauthenticated or non-admin user runs a `list` query against `/developerApiKeys`.
+28. **API Key Hash/Prefix Mutation**: User attempts to modify `keyHash`, `keyPrefix`, or `ownerId` or inject a secret field into `/developerApiKeys/{keyHash}`.
+
 

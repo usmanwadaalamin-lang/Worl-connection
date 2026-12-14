@@ -25,13 +25,37 @@ export function extractGoogleDriveVideoId(rawUrl: string): string | null {
     return null;
   }
   const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
-  if (host !== 'drive.google.com') return null;
+  if (
+    host !== 'drive.google.com' &&
+    host !== 'drive.usercontent.google.com' &&
+    host !== 'docs.google.com'
+  ) {
+    return null;
+  }
 
   const fileMatch = parsed.pathname.match(/\/file\/d\/([A-Za-z0-9_-]{10,80})/);
   if (fileMatch?.[1]) return fileMatch[1];
 
   const paramId = parsed.searchParams.get('id') || '';
   return /^[A-Za-z0-9_-]{10,80}$/.test(paramId) ? paramId : null;
+}
+
+export function getGoogleDrivePreviewUrl(driveId: string): string {
+  const cleanId = driveId.trim();
+  return `https://drive.google.com/file/d/${encodeURIComponent(cleanId)}/preview`;
+}
+
+export function getGoogleDriveViewUrl(driveId: string): string {
+  const cleanId = driveId.trim();
+  return `https://drive.google.com/file/d/${encodeURIComponent(cleanId)}/view`;
+}
+
+export function getGoogleDriveDirectStreamUrls(driveId: string): string[] {
+  const encodedId = encodeURIComponent(driveId.trim());
+  return [
+    `https://drive.usercontent.google.com/download?id=${encodedId}&export=download&confirm=t`,
+    `https://drive.google.com/uc?export=download&id=${encodedId}&confirm=t`,
+  ];
 }
 
 export function extractGoogleDriveVideoIds(text: string, limit = 2): string[] {
@@ -854,4 +878,36 @@ export async function uploadVideoToGoogleDriveResumable(params: {
     durationSec,
     sharedByLink,
   };
+}
+
+export async function shareGoogleDriveFileWithAnyone(
+  fileId: string,
+): Promise<boolean> {
+  const token = getDriveAccessToken();
+  if (!token) {
+    throw new Error('DRIVE_NOT_CONNECTED');
+  }
+  const cleanId = fileId.trim();
+  if (!/^[A-Za-z0-9_-]{10,80}$/.test(cleanId)) {
+    return false;
+  }
+  const permRes = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(cleanId)}/permissions`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        role: 'reader',
+        type: 'anyone',
+      }),
+    },
+  );
+  if (permRes.status === 401) {
+    clearDriveAccessToken();
+    throw new Error('DRIVE_TOKEN_EXPIRED');
+  }
+  return permRes.ok;
 }

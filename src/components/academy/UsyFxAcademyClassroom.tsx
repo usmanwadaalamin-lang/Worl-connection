@@ -4,6 +4,7 @@ import {
   AlertCircle,
   Award,
   BookOpen,
+  Calculator,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -85,9 +86,13 @@ import {
   UserProfile,
 } from '../../types/social';
 import { Avatar } from '../Avatar';
+import { GoogleDriveVideoPlayer } from '../GoogleDriveVideoPlayer';
 import { YouTubeEmbed } from '../YouTubeEmbed';
 import { AcademyAdminModal } from './AcademyAdminModal';
+import { AcademyChartAnalyzer } from './AcademyChartAnalyzer';
+import { AcademyLotSizeCalculator } from './AcademyLotSizeCalculator';
 import { CertificateModal } from './CertificateModal';
+import { EducationalDisclaimer } from '../EducationalDisclaimer';
 
 interface UsyFxAcademyClassroomProps {
   currentUser: UserProfile;
@@ -191,7 +196,8 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
     return () => unsub();
   }, [isAdmin]);
 
-  // Catalog filters
+  // Catalog filters & Academy Tools tab
+  const [academyTab, setAcademyTab] = useState<'courses' | 'analyzer' | 'calculator'>('courses');
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'all' | AcademyCategory>('all');
   const [creatingStarter, setCreatingStarter] = useState(false);
@@ -1026,9 +1032,9 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
   return (
     <div className="space-y-4">
       {/* ================================================================ */}
-      {/* COURSE CATALOG VIEW */}
+      {/* COURSE CATALOG & ACADEMY TOOLS VIEW */}
       {/* ================================================================ */}
-      {!selectedCourse && (
+      {(!selectedCourse || academyTab !== 'courses') && (
         <>
           {/* Academy Hero Banner */}
           <section className="relative overflow-hidden rounded-3xl bg-slate-950 text-white p-5 sm:p-7 border border-slate-800 shadow-sm">
@@ -1097,6 +1103,75 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
             </div>
           </section>
 
+          {/* Academy Workspace Switcher: Courses | AI Chart Analyzer | Lot Size Calculator */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-1.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+              <button
+                type="button"
+                onClick={() => setAcademyTab('courses')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  academyTab === 'courses'
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <BookOpen className="w-4 h-4" />
+                <span>{isHa ? 'Darussa' : 'Courses'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setAcademyTab('analyzer')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  academyTab === 'analyzer'
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>{isHa ? 'Nazarin Chart (AI)' : 'AI Chart Analyzer'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setAcademyTab('calculator')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  academyTab === 'calculator'
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Calculator className="w-4 h-4" />
+                <span>{isHa ? 'Lissafin Lot Size' : 'Lot Size Calculator'}</span>
+              </button>
+            </div>
+
+            {selectedCourse && academyTab !== 'courses' && (
+              <button
+                type="button"
+                onClick={() => setAcademyTab('courses')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>{isHa ? 'Koma Darasi' : 'Back to Lesson'}</span>
+              </button>
+            )}
+          </div>
+
+          <EducationalDisclaimer variant="banner" />
+
+          {academyTab === 'analyzer' && (
+            <AcademyChartAnalyzer
+              userId={currentUser.id}
+              lang={lang}
+              isVip={isVip}
+              isAdmin={isAdmin}
+              onNotify={onNotify}
+            />
+          )}
+
+          {academyTab === 'calculator' && <AcademyLotSizeCalculator lang={lang} />}
+
+          {academyTab === 'courses' && (
+          <>
           {/* Search & Category Filter */}
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-3">
             <div className="relative">
@@ -1328,13 +1403,15 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
               })}
             </div>
           )}
+          </>
+          )}
         </>
       )}
 
       {/* ================================================================ */}
       {/* COURSE CLASSROOM WORKSPACE */}
       {/* ================================================================ */}
-      {selectedCourse && (
+      {selectedCourse && academyTab === 'courses' && (
         <div className="space-y-4">
           {/* Course Classroom Top Bar */}
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 space-y-4">
@@ -1359,6 +1436,22 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setAcademyTab('analyzer')}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>{isHa ? 'Chart AI' : 'Chart AI'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAcademyTab('calculator')}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap cursor-pointer"
+                >
+                  <Calculator className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>{isHa ? 'Lot Size' : 'Lot Size'}</span>
+                </button>
                 {/* Certificate Button */}
                 {selectedProgress && selectedProgress.completionPercent === 100 ? (
                   <button
@@ -1498,6 +1591,7 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                 {enrollError && (
                   <p className="text-xs text-rose-400 font-medium pt-1">{enrollError}</p>
                 )}
+                <EducationalDisclaimer variant="dark-checkout" className="mt-2" />
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1887,38 +1981,12 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                       const driveId = extractGoogleDriveVideoId(activeLesson.videoUrl);
                       if (driveId) {
                         return (
-                          <div className="space-y-2">
-                            <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-black">
-                              <div className="relative w-full aspect-video">
-                                <iframe
-                                  src={`https://drive.google.com/file/d/${driveId}/preview`}
-                                  title={activeLesson.title}
-                                  loading="lazy"
-                                  allow="autoplay; fullscreen"
-                                  allowFullScreen
-                                  className="absolute inset-0 w-full h-full border-0"
-                                />
-                              </div>
-                            </div>
-                            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 px-1">
-                              <span>
-                                {isHa
-                                  ? 'Bidiyon Google Drive'
-                                  : 'Google Drive Lesson Video'}
-                              </span>
-                              <a
-                                href={activeLesson.videoUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 font-semibold text-sky-600 dark:text-sky-400 hover:underline"
-                              >
-                                <span>
-                                  {isHa ? 'Bude a Google Drive' : 'Open in Google Drive'}
-                                </span>
-                                <ExternalLink className="w-3 h-3" />
-                              </a>
-                            </div>
-                          </div>
+                          <GoogleDriveVideoPlayer
+                            driveId={driveId}
+                            title={activeLesson.title}
+                            rawUrl={activeLesson.videoUrl}
+                            lang={lang}
+                          />
                         );
                       }
                       if (isDirectVideoFileUrl(activeLesson.videoUrl)) {

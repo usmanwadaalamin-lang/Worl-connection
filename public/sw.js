@@ -1,5 +1,5 @@
-const CACHE_NAME = 'usy-fx-shell-v55';
-const RUNTIME_CACHE_NAME = 'usy-fx-runtime-v55';
+const CACHE_NAME = 'usy-fx-shell-v56';
+const RUNTIME_CACHE_NAME = 'usy-fx-runtime-v56';
 const FONT_CACHE_NAME = 'usy-fx-fonts-v1';
 
 const STATIC_SHELL_ASSETS = [
@@ -206,6 +206,18 @@ self.addEventListener('fetch', (event) => {
               8000,
             );
             if (networkRes && networkRes.status === 200 && networkRes.type === 'basic') {
+              const previewText = await networkRes.clone().text().catch(() => '');
+              const isDevHtml =
+                previewText.includes('/@vite/client') || previewText.includes('/src/main.tsx');
+              if (isDevHtml) {
+                event.waitUntil(
+                  Promise.all([
+                    caches.delete(CACHE_NAME).catch(() => {}),
+                    caches.delete(RUNTIME_CACHE_NAME).catch(() => {}),
+                  ]),
+                );
+                return networkRes;
+              }
               event.waitUntil(
                 shellCache.put('/', networkRes.clone()).catch(() => {}),
               );

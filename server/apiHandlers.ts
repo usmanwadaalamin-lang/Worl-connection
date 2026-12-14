@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import dns from 'dns/promises';
 import fs from 'fs';
 import path from 'path';
+import { Readable } from 'stream';
 import type { IncomingMessage, ServerResponse } from 'http';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
@@ -23,7 +24,7 @@ export interface ApiResponseLike {
   end?: (chunk?: string) => unknown;
 }
 
-const MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MB
+const MAX_BODY_BYTES = 4 * 1024 * 1024; // 4 MB
 
 export function sendJson(
   res: ApiResponseLike | ServerResponse,
@@ -1481,6 +1482,260 @@ function cleanYouTubeApiErrorMessage(raw: unknown, statusCode: number): string {
   return `YouTube API returned HTTP ${statusCode}.`;
 }
 
+const GOOGLE_DRIVE_ID_RE = /^[A-Za-z0-9_-]{10,80}$/;
+
+function parseGoogleDriveVirusScanFormUrl(html: string, driveId: string): string | null {
+  const formActionMatch = html.match(
+    /<form[^>]*id=["']download-form["'][^>]*action=["']([^"']+)["']/i,
+  ) || html.match(/<form[^>]*action=["'](https:\/\/drive\.usercontent\.google\.com\/download[^"']*)["']/i);
+  if (!formActionMatch?.[1]) return null;
+
+  let actionUrl: URL;
+  try {
+    actionUrl = new URL(formActionMatch[1].replace(/&amp;/g, '&'));
+  } catch {
+    return null;
+  }
+  const host = actionUrl.hostname.toLowerCase();
+  if (host !== 'drive.usercontent.google.com' && host !== 'drive.google.com') {
+    return null;
+  }
+
+  const hiddenInputs = Array.from(
+    html.matchAll(
+      /<input[^>]*type=["']hidden["'][^>]*name=["']([^"']+)["'][^>]*value=["']([^"']*)["'][^>]*>/gi,
+    ),
+  );
+  for (const m of hiddenInputs) {
+    const key = m[1];
+    const val = m[2];
+    if (key) {
+      actionUrl.searchParams.set(key, val);
+    }
+  }
+  if (!actionUrl.searchParams.get('id')) {
+    actionUrl.searchParams.set('id', driveId);
+  }
+  if (!actionUrl.searchParams.get('export')) {
+    actionUrl.searchParams.set('export', 'download');
+  }
+  if (!actionUrl.searchParams.get('confirm')) {
+    actionUrl.searchParams.set('confirm', 't');
+  }
+  return actionUrl.toString();
+}
+
+async function resolveGoogleDriveMediaTarget(driveId: string): Promise<{
+  streamUrl?: string;
+  contentType?: string;
+  requiresEmbed?: boolean;
+}> {
+  const candidates = [
+    `https://drive.usercontent.google.com/download?id=${encodeURIComponent(driveId)}&export=download&confirm=t`,
+    `https://drive.google.com/uc?export=download&id=${encodeURIComponent(driveId)}&confirm=t`,
+  ];
+
+  for (const candidate of candidates) {
+    try {
+      const probeRes = await fetch(candidate, {
+        method: 'GET',
+        redirect: 'follow',
+        headers: {
+          Range: 'bytes=0-1',
+          'User-Agent': 'Mozilla/5.0 (compatible; USYFXPlayer/1.0)',
+        },
+        signal: AbortSignal.timeout(8000),
+      });
+
+      const contentType = (probeRes.headers.get('content-type') || '').toLowerCase();
+      if (probeRes.status === 401 || probeRes.status === 403 || probeRes.status === 404) {
+        try {
+          await probeRes.body?.cancel();
+        } catch {
+          // ignore
+        }
+        return { requiresEmbed: true };
+      }
+
+      if (probeRes.ok && !contentType.includes('text/html')) {
+        const finalUrl = probeRes.url || candidate;
+        try {
+          await probeRes.body?.cancel();
+        } catch {
+          // ignore
+        }
+        return {
+          streamUrl: finalUrl,
+          contentType: contentType || 'video/mp4',
+        };
+      }
+
+      if (contentType.includes('text/html')) {
+        const html = (await probeRes.text().catch(() => '')).slice(0, 64_000);
+        const parsedFormUrl = parseGoogleDriveVirusScanFormUrl(html, driveId);
+        if (parsedFormUrl) {
+          return {
+            streamUrl: parsedFormUrl,
+            contentType: 'video/mp4',
+          };
+        }
+        if (
+          /accounts\.google\.com|ServiceLogin|Sign in/i.test(html) ||
+          /Access denied|need access|You need permission/i.test(html)
+        ) {
+          return { requiresEmbed: true };
+        }
+      } else {
+        try {
+          await probeRes.body?.cancel();
+        } catch {
+          // ignore
+        }
+      }
+    } catch {
+      // try next candidate
+    }
+  }
+
+  return { requiresEmbed: true };
+}
+
+async function handleDriveVideoUrl(
+  driveId: string,
+  res: ApiResponseLike | ServerResponse,
+): Promise<void> {
+  if (!GOOGLE_DRIVE_ID_RE.test(driveId)) {
+    sendJson(res, 400, { error: 'Invalid Google Drive file ID.' });
+    return;
+  }
+  const resolved = await resolveGoogleDriveMediaTarget(driveId);
+  const proxyAvailable = !process.env.VERCEL;
+  const anyRes = res as ApiResponseLike;
+  if (typeof anyRes.setHeader === 'function') {
+    anyRes.setHeader('Cache-Control', 'public, max-age=180');
+  }
+  sendJson(res, 200, {
+    ...resolved,
+    proxyAvailable,
+  });
+}
+
+async function handleDriveVideoStream(
+  driveId: string,
+  req: ApiRequestLike | IncomingMessage,
+  res: ApiResponseLike | ServerResponse,
+): Promise<void> {
+  if (!GOOGLE_DRIVE_ID_RE.test(driveId)) {
+    sendJson(res, 400, { error: 'Invalid Google Drive file ID.' });
+    return;
+  }
+
+  const resolved = await resolveGoogleDriveMediaTarget(driveId);
+  if (resolved.requiresEmbed || !resolved.streamUrl) {
+    sendJson(res, 403, { error: 'Google Drive video requires Drive preview player.' });
+    return;
+  }
+
+  let targetUrl: URL;
+  try {
+    targetUrl = new URL(resolved.streamUrl);
+  } catch {
+    sendJson(res, 400, { error: 'Invalid resolved stream URL.' });
+    return;
+  }
+  const host = targetUrl.hostname.toLowerCase();
+  if (
+    !host.endsWith('.googleusercontent.com') &&
+    host !== 'drive.usercontent.google.com' &&
+    host !== 'drive.google.com'
+  ) {
+    sendJson(res, 403, { error: 'Blocked upstream media host.' });
+    return;
+  }
+
+  const rawRange = req.headers?.range;
+  const rangeHeader = Array.isArray(rawRange) ? rawRange[0] : rawRange;
+  const upstreamHeaders: Record<string, string> = {
+    'User-Agent': 'Mozilla/5.0 (compatible; USYFXPlayer/1.0)',
+  };
+  if (typeof rangeHeader === 'string' && /^bytes=\d*-\d*$/i.test(rangeHeader.trim())) {
+    upstreamHeaders.Range = rangeHeader.trim();
+  }
+
+  const controller = new AbortController();
+  const nodeReq = req as IncomingMessage;
+  if (typeof nodeReq.on === 'function') {
+    nodeReq.on('close', () => controller.abort());
+  }
+
+  try {
+    const upstreamRes = await fetch(targetUrl.toString(), {
+      method: 'GET',
+      redirect: 'follow',
+      headers: upstreamHeaders,
+      signal: controller.signal,
+    });
+
+    const upstreamCt = (upstreamRes.headers.get('content-type') || '').toLowerCase();
+    if (!upstreamRes.ok || upstreamCt.includes('text/html') || !upstreamRes.body) {
+      try {
+        await upstreamRes.body?.cancel();
+      } catch {
+        // ignore
+      }
+      sendJson(res, 502, { error: 'Google Drive direct stream unavailable.' });
+      return;
+    }
+
+    const nodeRes = res as ServerResponse;
+    const outContentType =
+      upstreamCt.startsWith('video/') || upstreamCt.startsWith('audio/')
+        ? upstreamCt
+        : 'video/mp4';
+
+    const responseHeaders: Record<string, string> = {
+      'Content-Type': outContentType,
+      'Content-Disposition': 'inline',
+      'Accept-Ranges': upstreamRes.headers.get('accept-ranges') || 'bytes',
+      'Cache-Control': 'public, max-age=300',
+    };
+    const contentLength = upstreamRes.headers.get('content-length');
+    if (contentLength) {
+      responseHeaders['Content-Length'] = contentLength;
+    }
+    const contentRange = upstreamRes.headers.get('content-range');
+    if (contentRange) {
+      responseHeaders['Content-Range'] = contentRange;
+    }
+
+    if (typeof nodeRes.writeHead === 'function') {
+      nodeRes.writeHead(upstreamRes.status, responseHeaders);
+    } else {
+      nodeRes.statusCode = upstreamRes.status;
+      for (const [k, v] of Object.entries(responseHeaders)) {
+        nodeRes.setHeader?.(k, v);
+      }
+    }
+
+    const readable = Readable.fromWeb(
+      upstreamRes.body as unknown as import('stream/web').ReadableStream<Uint8Array>,
+    );
+    readable.on('error', () => {
+      try {
+        nodeRes.end();
+      } catch {
+        // ignore
+      }
+    });
+    readable.pipe(nodeRes);
+  } catch (err) {
+    if ((err as { name?: string })?.name === 'AbortError') return;
+    if (!(res as ServerResponse).headersSent) {
+      sendJson(res, 502, { error: 'Failed to stream Google Drive video.' });
+    }
+  }
+}
+
 export async function handleYouTube(
   req: ApiRequestLike | IncomingMessage,
   res: ApiResponseLike | ServerResponse,
@@ -1507,6 +1762,17 @@ export async function handleYouTube(
     parsedUrl = new URL(req.url || '/api/youtube', 'https://localhost');
   } catch {
     sendJson(res, 400, { error: 'Invalid request URL.' });
+    return;
+  }
+
+  const op = (parsedUrl.searchParams.get('op') || '').trim();
+  const driveIdParam = (parsedUrl.searchParams.get('id') || '').trim();
+  if (op === 'drive-url') {
+    await handleDriveVideoUrl(driveIdParam, res);
+    return;
+  }
+  if (op === 'drive-stream') {
+    await handleDriveVideoStream(driveIdParam, req, res);
     return;
   }
 
@@ -6552,6 +6818,19 @@ export async function handleProAi(
   req: ApiRequestLike | IncomingMessage,
   res: ApiResponseLike | ServerResponse,
 ): Promise<void> {
+  try {
+    const parsedUrl = new URL(req.url || '/api/pro-ai', 'http://localhost');
+    const op = parsedUrl.searchParams.get('op') || '';
+    if (op === 'v1') {
+      return handleDeveloperApi(req, res);
+    }
+    if (op === 'issue-dev-key') {
+      return handleIssueDeveloperKey(req, res);
+    }
+  } catch {
+    // Fall through to standard Pro AI handling
+  }
+
   if (!ensurePostMethod(req, res)) return;
 
   let authUser: {
@@ -6733,6 +7012,917 @@ export async function handleProAi(
     sendJson(res, status, { error });
   }
 }
+
+export async function handleAnalyzeChart(
+  req: ApiRequestLike | IncomingMessage,
+  res: ApiResponseLike | ServerResponse,
+): Promise<void> {
+  if (!ensurePostMethod(req, res)) return;
+  let body: Record<string, unknown>;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    const info = getUpstreamErrorInfo(err);
+    sendJson(res, info.status, { error: info.rawMessage });
+    return;
+  }
+
+  const imageData = typeof body.imageData === 'string' ? body.imageData.trim() : '';
+  const question = typeof body.question === 'string' ? body.question.trim().slice(0, 1500) : '';
+  const language = body.language === 'ha' ? 'ha' : 'en';
+  const pairHint = typeof body.pairHint === 'string' ? body.pairHint.trim().slice(0, 60) : '';
+
+  if (!imageData) {
+    sendJson(res, 400, {
+      error:
+        language === 'ha'
+          ? 'Da fatan za a loda hoton Forex chart (MT4/MT5/TradingView) kafin a bincika.'
+          : 'Please upload a Forex chart screenshot (MT4/MT5/TradingView) first.',
+    });
+    return;
+  }
+
+  if (imageData.length > 3_500_000) {
+    sendJson(res, 413, {
+      error:
+        language === 'ha'
+          ? 'Hoton chart ya yi girma sosai. Da fatan a yi amfani da karamin hoto (kasa da 2.5 MB).'
+          : 'Chart screenshot is too large. Please upload a smaller image (under 2.5 MB).',
+    });
+    return;
+  }
+
+  const match = imageData.match(
+    /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i,
+  );
+  if (!match) {
+    sendJson(res, 400, {
+      error:
+        language === 'ha'
+          ? 'Nau’in hoton bai dace ba. Yi amfani da PNG, JPEG, ko WebP.'
+          : 'Unsupported chart image format. Please use PNG, JPEG, or WebP.',
+    });
+    return;
+  }
+
+  const mimeType = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+  const base64Data = match[2].replace(/\s+/g, '');
+
+  const ai = createAiClient();
+  if (!ai) {
+    sendJson(res, 500, { error: MISSING_KEY_MESSAGE });
+    return;
+  }
+
+  const defaultQuestion =
+    language === 'ha'
+      ? 'Yi min bayanin yanayin kasuwa (trend), wuraren support da resistance, da sifofin kyandir (candlestick patterns) a kan wannan chart don koyo.'
+      : 'Explain the market trend, key support/resistance zones, and notable candlestick patterns on this chart for educational study.';
+
+  const userQuestion = question || defaultQuestion;
+
+  const systemInstruction = [
+    'You are the USY FX Academy Chart Educator helping Forex students learn technical analysis from MT4, MT5, and TradingView screenshots.',
+    'Language rule: Answer clearly and naturally in the same language as the user question (Hausa or English). If the question is in Hausa, reply in clear, modern Hausa (keeping standard Forex terms like Support, Resistance, Trend, Pin Bar, Engulfing where helpful). If the question is unclear or empty, use the requested preferred language: ' +
+      (language === 'ha' ? 'Hausa' : 'English') +
+      '.',
+    'Never claim certainty about future price direction, never issue buy/sell trade signals or financial advice, and never mention Gemini or underlying AI model names.',
+    'Always organize your educational breakdown clearly with short headings or bullet points covering:',
+    '1. Market Trend & Structure (uptrend, downtrend, or consolidation/range, plus swing highs/lows or break of structure visible on the screenshot).',
+    '2. Key Support & Resistance Zones (major price levels, supply/demand or liquidity areas visible on the chart).',
+    '3. Candlestick Patterns & Price Action Clues (rejection wicks, pin bars, engulfing candles, momentum shifts, or indicator context if present).',
+    '4. Educational Risk & Study Note (what price behavior students should observe next to confirm or invalidate a structure idea).',
+    'If the image is NOT a trading/financial chart or is too blurry to read, politely explain what is missing and ask the student for a clearer MT4/MT5/TradingView screenshot.',
+    'Mandatory ending: Always end your response with this exact sentence on its own line: "Educational purposes only, not financial advice."',
+  ].join('\n');
+
+  const promptText = [
+    pairHint ? `Pair / Timeframe note from student: ${pairHint}` : '',
+    `Student question: ${userQuestion}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const contents = [
+    {
+      role: 'user' as const,
+      parts: [
+        {
+          inlineData: {
+            mimeType,
+            data: base64Data,
+          },
+        },
+        { text: promptText },
+      ],
+    },
+  ];
+
+  try {
+    let response;
+    let usedModel = 'gemini-4-hydrogen';
+    let lastErr: unknown;
+    const candidateModels = [
+      'gemini-4-hydrogen',
+      'gemini-2.5-flash',
+    ] as const;
+
+    for (let attempt = 0; attempt < candidateModels.length; attempt += 1) {
+      const currentModel = candidateModels[attempt];
+      const attemptTimeoutMs = currentModel === 'gemini-4-hydrogen' ? 20000 : 18000;
+      try {
+        response = await ai.models.generateContent({
+          model: currentModel,
+          contents,
+          config:
+            currentModel === 'gemini-4-hydrogen'
+              ? {
+                  systemInstruction,
+                  abortSignal: AbortSignal.timeout(attemptTimeoutMs),
+                  thinkingConfig: {
+                    thinkingLevel: ThinkingLevel.LOW,
+                  },
+                }
+              : {
+                  systemInstruction,
+                  abortSignal: AbortSignal.timeout(attemptTimeoutMs),
+                },
+        });
+        usedModel = currentModel;
+        break;
+      } catch (err: unknown) {
+        lastErr = err;
+        if (attempt < candidateModels.length - 1 && shouldRetryCandidate(err)) {
+          await new Promise((r) => setTimeout(r, 250));
+          continue;
+        }
+        throw err;
+      }
+    }
+
+    if (!response) {
+      throw lastErr ?? new Error('Unable to reach AI chart analysis service.');
+    }
+
+    let analysis = response.text?.trim() || '';
+    if (!analysis) {
+      sendJson(res, 500, {
+        error:
+          language === 'ha'
+            ? 'USY FX Chart Educator bai dawo da bayani ba. Da fatan a sake gwadawa.'
+            : 'Chart analysis returned empty output. Please try again.',
+      });
+      return;
+    }
+
+    const requiredDisclaimer = 'Educational purposes only, not financial advice.';
+    if (!analysis.toLowerCase().includes('educational purposes only, not financial advice')) {
+      analysis = `${analysis}\n\n${requiredDisclaimer}`;
+    }
+
+    sendJson(res, 200, {
+      analysis,
+      model: usedModel,
+      disclaimer: requiredDisclaimer,
+    });
+  } catch (err: unknown) {
+    const { status, error } = formatFriendlyAiError(
+      err,
+      language === 'ha'
+        ? 'Ba a iya nazarin wannan chart a yanzu ba. Da fatan a sake gwadawa.'
+        : 'Unable to analyze this chart right now. Please try again.',
+    );
+    sendJson(res, status, { error });
+  }
+}
+
+const DEV_KEY_RE = /^usyfx_live_[a-f0-9]{48}$/;
+const DEV_ALLOWED_SCOPES = new Set(['data:read', 'fx:tools', 'ai:read']);
+const DEV_EDUCATIONAL_DISCLAIMER =
+  'Usy FX Academy provides Forex education and learning tools only, not financial advice or guaranteed returns. / Usy FX Academy yana koyar da ilimi ne kawai, ba shawarar zuba jari ko garantin riba ba.';
+
+interface CachedDeveloperKeyRecord {
+  keyHash: string;
+  keyPrefix: string;
+  label: string;
+  scopes: string[];
+  status: 'active' | 'revoked';
+  rateLimitPerMin: number;
+  cachedAt: number;
+}
+
+const developerKeyCache = new Map<string, CachedDeveloperKeyRecord>();
+const developerKeyRateBuckets = new Map<string, number[]>();
+
+function setDeveloperApiCorsHeaders(
+  res: ApiResponseLike | ServerResponse,
+): void {
+  const anyRes = res as ApiResponseLike;
+  if (typeof anyRes.setHeader !== 'function') return;
+  anyRes.setHeader('Access-Control-Allow-Origin', '*');
+  anyRes.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  anyRes.setHeader(
+    'Access-Control-Allow-Headers',
+    'Content-Type, Authorization, X-Api-Key',
+  );
+}
+
+function extractDeveloperApiKey(
+  req: ApiRequestLike | IncomingMessage,
+): string {
+  const headers = req.headers || {};
+  const rawXApiKey = headers['x-api-key'] ?? headers['X-Api-Key'];
+  const headerKey = Array.isArray(rawXApiKey) ? rawXApiKey[0] : rawXApiKey;
+  if (typeof headerKey === 'string' && headerKey.trim()) {
+    return headerKey.trim();
+  }
+  const rawAuth = headers.authorization ?? headers.Authorization;
+  const authStr = Array.isArray(rawAuth) ? rawAuth[0] : rawAuth;
+  if (typeof authStr === 'string' && /^Bearer\s+/i.test(authStr)) {
+    const token = authStr.replace(/^Bearer\s+/i, '').trim();
+    if (token.startsWith('usyfx_live_')) return token;
+  }
+  return '';
+}
+
+function checkDeveloperKeyRateLimit(
+  keyHash: string,
+  limitPerMin: number,
+): { allowed: boolean; remaining: number; retryAfterSec: number } {
+  const now = Date.now();
+  const windowStart = now - 60_000;
+  if (developerKeyRateBuckets.size > 2000) {
+    for (const [k, stamps] of developerKeyRateBuckets.entries()) {
+      if (stamps.length === 0 || stamps[stamps.length - 1] < windowStart) {
+        developerKeyRateBuckets.delete(k);
+      }
+    }
+  }
+  const recent = (developerKeyRateBuckets.get(keyHash) || []).filter(
+    (ts) => ts >= windowStart,
+  );
+  if (recent.length >= limitPerMin) {
+    const oldest = recent[0] ?? now;
+    const retryAfterSec = Math.max(1, Math.ceil((oldest + 60_000 - now) / 1000));
+    developerKeyRateBuckets.set(keyHash, recent);
+    return { allowed: false, remaining: 0, retryAfterSec };
+  }
+  recent.push(now);
+  developerKeyRateBuckets.set(keyHash, recent);
+  return {
+    allowed: true,
+    remaining: Math.max(0, limitPerMin - recent.length),
+    retryAfterSec: 0,
+  };
+}
+
+async function resolveDeveloperApiKeyRecord(
+  rawKey: string,
+): Promise<CachedDeveloperKeyRecord | null> {
+  if (!DEV_KEY_RE.test(rawKey)) return null;
+  const keyHash = crypto.createHash('sha256').update(rawKey).digest('hex');
+
+  const cached = developerKeyCache.get(keyHash);
+  if (cached && Date.now() - cached.cachedAt < 5000) {
+    return cached;
+  }
+
+  const { apiKey: firebaseApiKey, projectId, firestoreDatabaseId } =
+    getFirebaseAppletConfig();
+  if (!projectId || !firebaseApiKey) {
+    throw Object.assign(
+      new Error('Firebase configuration missing on server.'),
+      { status: 500 },
+    );
+  }
+
+  const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    projectId,
+  )}/databases/${encodeURIComponent(
+    firestoreDatabaseId,
+  )}/documents/developerApiKeys/${encodeURIComponent(keyHash)}?key=${encodeURIComponent(
+    firebaseApiKey,
+  )}`;
+
+  const fsRes = await fetch(docUrl, {
+    method: 'GET',
+    headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(8000),
+  });
+
+  if (fsRes.status === 404 || fsRes.status === 403) {
+    developerKeyCache.delete(keyHash);
+    return null;
+  }
+  if (!fsRes.ok) {
+    throw Object.assign(
+      new Error('Unable to verify API key right now.'),
+      { status: 502 },
+    );
+  }
+
+  const payload = (await fsRes.json().catch(() => ({}))) as {
+    fields?: {
+      keyHash?: { stringValue?: string };
+      keyPrefix?: { stringValue?: string };
+      label?: { stringValue?: string };
+      status?: { stringValue?: string };
+      rateLimitPerMin?: { integerValue?: string };
+      scopes?: {
+        arrayValue?: {
+          values?: Array<{ stringValue?: string }>;
+        };
+      };
+    };
+  };
+  const fields = payload.fields;
+  if (!fields) return null;
+
+  const status = fields.status?.stringValue === 'active' ? 'active' : 'revoked';
+  const scopes = (fields.scopes?.arrayValue?.values || [])
+    .map((v) => v.stringValue || '')
+    .filter((s) => DEV_ALLOWED_SCOPES.has(s));
+  const rateLimitRaw = Number(fields.rateLimitPerMin?.integerValue ?? 60);
+  const rateLimitPerMin =
+    Number.isFinite(rateLimitRaw) && rateLimitRaw >= 1 && rateLimitRaw <= 300
+      ? Math.round(rateLimitRaw)
+      : 60;
+
+  const record: CachedDeveloperKeyRecord = {
+    keyHash,
+    keyPrefix: fields.keyPrefix?.stringValue || rawKey.slice(0, 19),
+    label: fields.label?.stringValue || 'API Key',
+    scopes,
+    status,
+    rateLimitPerMin,
+    cachedAt: Date.now(),
+  };
+  if (developerKeyCache.size > 1000) developerKeyCache.clear();
+  developerKeyCache.set(keyHash, record);
+  return record;
+}
+
+export async function handleIssueDeveloperKey(
+  req: ApiRequestLike | IncomingMessage,
+  res: ApiResponseLike | ServerResponse,
+): Promise<void> {
+  if (!ensurePostMethod(req, res)) return;
+
+  let authUser: {
+    uid: string;
+    email: string;
+    emailVerified: boolean;
+    displayName: string;
+    phoneNumber: string;
+    idToken: string;
+  };
+  try {
+    authUser = await verifyFirebaseBearerUser(req);
+  } catch (err) {
+    const info = getUpstreamErrorInfo(err);
+    sendJson(res, info.status, {
+      error:
+        info.status === 401
+          ? 'Admin authentication required. Please sign in.'
+          : info.rawMessage,
+    });
+    return;
+  }
+
+  if (!authUser.emailVerified && !authUser.phoneNumber) {
+    sendJson(res, 403, { error: 'Verified admin account required.' });
+    return;
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    const info = getUpstreamErrorInfo(err);
+    sendJson(res, info.status, { error: info.rawMessage });
+    return;
+  }
+
+  const label =
+    typeof body.label === 'string' ? body.label.trim().slice(0, 80) : '';
+  if (label.length < 2) {
+    sendJson(res, 400, {
+      error: 'Please enter a key label (at least 2 characters).',
+    });
+    return;
+  }
+
+  const rawScopes = Array.isArray(body.scopes) ? body.scopes : [];
+  const scopes = Array.from(
+    new Set(
+      rawScopes
+        .filter((s): s is string => typeof s === 'string')
+        .map((s) => s.trim())
+        .filter((s) => DEV_ALLOWED_SCOPES.has(s)),
+    ),
+  ).slice(0, 3);
+  if (scopes.length === 0) {
+    sendJson(res, 400, { error: 'Select at least one valid API scope.' });
+    return;
+  }
+
+  const rateRaw = Number(body.rateLimitPerMin ?? 60);
+  const rateLimitPerMin = Number.isFinite(rateRaw)
+    ? Math.max(1, Math.min(300, Math.round(rateRaw)))
+    : 60;
+  const ownerName = (
+    (typeof body.ownerName === 'string' && body.ownerName.trim()) ||
+    authUser.displayName ||
+    authUser.email.split('@')[0] ||
+    'USY FX Admin'
+  ).slice(0, 80);
+
+  const rawSecret = crypto.randomBytes(24).toString('hex');
+  const apiKey = `usyfx_live_${rawSecret}`;
+  const keyHash = crypto.createHash('sha256').update(apiKey).digest('hex');
+  const keyPrefix = apiKey.slice(0, 19);
+
+  const { projectId, firestoreDatabaseId } = getFirebaseAppletConfig();
+  if (!projectId) {
+    sendJson(res, 500, { error: 'Firebase configuration missing on server.' });
+    return;
+  }
+
+  const docName = `projects/${projectId}/databases/${firestoreDatabaseId}/documents/developerApiKeys/${keyHash}`;
+  const commitUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    projectId,
+  )}/databases/${encodeURIComponent(firestoreDatabaseId)}/documents:commit`;
+
+  try {
+    const fsRes = await fetch(commitUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${authUser.idToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        writes: [
+          {
+            update: {
+              name: docName,
+              fields: {
+                keyHash: { stringValue: keyHash },
+                keyPrefix: { stringValue: keyPrefix },
+                ownerId: { stringValue: authUser.uid },
+                ownerName: { stringValue: ownerName },
+                label: { stringValue: label },
+                scopes: {
+                  arrayValue: {
+                    values: scopes.map((s) => ({ stringValue: s })),
+                  },
+                },
+                status: { stringValue: 'active' },
+                rateLimitPerMin: { integerValue: String(rateLimitPerMin) },
+              },
+            },
+            updateTransforms: [
+              { fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' },
+              { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+            ],
+            currentDocument: { exists: false },
+          },
+        ],
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+
+    if (!fsRes.ok) {
+      const errText = await fsRes.text().catch(() => '');
+      const status = fsRes.status === 403 ? 403 : 500;
+      sendJson(res, status, {
+        error:
+          status === 403
+            ? 'Only verified admins can create USY FX Developer API keys.'
+            : `Unable to save API key (${fsRes.status}). ${errText.slice(0, 140)}`,
+      });
+      return;
+    }
+
+    sendJson(res, 201, {
+      ok: true,
+      apiKey,
+      record: {
+        keyHash,
+        keyPrefix,
+        ownerId: authUser.uid,
+        ownerName,
+        label,
+        scopes,
+        status: 'active',
+        rateLimitPerMin,
+      },
+    });
+  } catch (err) {
+    const info = getUpstreamErrorInfo(err);
+    sendJson(res, info.status, { error: info.rawMessage });
+  }
+}
+
+export async function handleDeveloperApi(
+  req: ApiRequestLike | IncomingMessage,
+  res: ApiResponseLike | ServerResponse,
+): Promise<void> {
+  setDeveloperApiCorsHeaders(res);
+  const method = (req.method || 'GET').toUpperCase();
+  if (method === 'OPTIONS') {
+    const anyRes = res as ApiResponseLike;
+    anyRes.statusCode = 204;
+    if (typeof anyRes.status === 'function') anyRes.status(204);
+    if (typeof anyRes.end === 'function') anyRes.end();
+    return;
+  }
+
+  const parsedUrl = new URL(req.url || '/api/v1/health', 'http://localhost');
+  const endpointParam = (parsedUrl.searchParams.get('endpoint') || '').trim();
+  const rawSubpath = endpointParam
+    ? endpointParam.replace(/^\/+|\/+$/g, '')
+    : parsedUrl.pathname
+        .replace(/^\/api\/v1\/?/i, '')
+        .replace(/^\/+|\/+$/g, '');
+  const endpoint = rawSubpath.toLowerCase() || 'health';
+
+  const rawKey = extractDeveloperApiKey(req);
+  if (!rawKey) {
+    sendJson(res, 401, {
+      ok: false,
+      error:
+        'Missing USY FX API key. Pass x-api-key: usyfx_live_... or Authorization: Bearer usyfx_live_...',
+    });
+    return;
+  }
+
+  let keyRecord: CachedDeveloperKeyRecord | null = null;
+  try {
+    keyRecord = await resolveDeveloperApiKeyRecord(rawKey);
+  } catch (err) {
+    const info = getUpstreamErrorInfo(err);
+    sendJson(res, info.status, { ok: false, error: info.rawMessage });
+    return;
+  }
+
+  if (!keyRecord) {
+    sendJson(res, 401, {
+      ok: false,
+      error: 'Invalid USY FX API key.',
+    });
+    return;
+  }
+
+  if (keyRecord.status !== 'active') {
+    sendJson(res, 403, {
+      ok: false,
+      error: 'This USY FX API key has been revoked.',
+    });
+    return;
+  }
+
+  const rate = checkDeveloperKeyRateLimit(
+    keyRecord.keyHash,
+    keyRecord.rateLimitPerMin,
+  );
+  const anyRes = res as ApiResponseLike;
+  if (typeof anyRes.setHeader === 'function') {
+    anyRes.setHeader('X-RateLimit-Limit', String(keyRecord.rateLimitPerMin));
+    anyRes.setHeader('X-RateLimit-Remaining', String(rate.remaining));
+  }
+  if (!rate.allowed) {
+    if (typeof anyRes.setHeader === 'function') {
+      anyRes.setHeader('Retry-After', String(rate.retryAfterSec));
+    }
+    sendJson(res, 429, {
+      ok: false,
+      error: `Rate limit exceeded (${keyRecord.rateLimitPerMin} requests/min). Retry in ${rate.retryAfterSec}s.`,
+    });
+    return;
+  }
+
+  if (endpoint === 'health') {
+    if (method !== 'GET') {
+      sendJson(res, 405, { ok: false, error: 'Use GET for /api/v1/health.' });
+      return;
+    }
+    sendJson(res, 200, {
+      ok: true,
+      service: 'USY FX Developer API',
+      version: 'v1',
+      keyPrefix: keyRecord.keyPrefix,
+      label: keyRecord.label,
+      scopes: keyRecord.scopes,
+      rateLimitPerMin: keyRecord.rateLimitPerMin,
+      remainingThisMinute: rate.remaining,
+      endpoints: [
+        'GET /api/v1/health',
+        'GET /api/v1/data-plans',
+        'POST /api/v1/fx/lot-size',
+        'POST /api/v1/ai/ask',
+      ],
+      timestamp: new Date().toISOString(),
+    });
+    return;
+  }
+
+  if (endpoint === 'data-plans') {
+    if (method !== 'GET') {
+      sendJson(res, 405, {
+        ok: false,
+        error: 'Use GET for /api/v1/data-plans.',
+      });
+      return;
+    }
+    if (!keyRecord.scopes.includes('data:read')) {
+      sendJson(res, 403, {
+        ok: false,
+        error: 'This API key does not have the data:read scope.',
+      });
+      return;
+    }
+
+    const networkFilter = (parsedUrl.searchParams.get('network') || '')
+      .trim()
+      .toLowerCase();
+    const bilalKey = resolveBilalsadasubApiKey();
+    const vtpass = resolveVtpassKeys();
+    const { apiKey: smePlugKey } = resolveSmePlugApiKey();
+    const timeoutMs = process.env.VERCEL === '1' ? 8000 : 12000;
+
+    try {
+      let catalog: {
+        networks: SmePlugNetworkItem[];
+        plans: SmePlugDataPlanItem[];
+      };
+      let provider = 'none';
+      if (bilalKey) {
+        provider = 'usyfx-fast';
+        catalog = await fetchBilalsadasubDataCatalog(bilalKey, false, timeoutMs);
+      } else if (vtpass.apiKey && vtpass.secretKey) {
+        provider = 'usyfx-direct';
+        catalog = await fetchVtpassDataCatalog(false, timeoutMs, vtpass);
+      } else if (smePlugKey) {
+        provider = 'usyfx-plus';
+        catalog = await fetchLiveSmePlugCatalog(smePlugKey, false, timeoutMs);
+      } else {
+        sendJson(res, 200, {
+          ok: true,
+          configured: false,
+          provider: 'none',
+          networks: DEFAULT_SMEPLUG_NETWORKS,
+          plans: [],
+        });
+        return;
+      }
+
+      const filteredPlans = catalog.plans
+        .filter((p) => {
+          if (!networkFilter) return true;
+          return (
+            p.networkName.toLowerCase() === networkFilter ||
+            p.networkId.toLowerCase() === networkFilter
+          );
+        })
+        .map((p) => ({
+          planId: p.planId,
+          networkId: p.networkId,
+          networkName: p.networkName,
+          planType: p.planType,
+          dataSize: p.dataSize,
+          name: p.name,
+          priceNgn: p.priceNgn,
+          validity: p.validity,
+        }));
+
+      sendJson(res, 200, {
+        ok: true,
+        configured: true,
+        provider,
+        count: filteredPlans.length,
+        networks: catalog.networks,
+        plans: filteredPlans,
+      });
+      return;
+    } catch (err) {
+      const info = getUpstreamErrorInfo(err);
+      sendJson(res, 502, {
+        ok: false,
+        error: `Unable to fetch live data plans (${info.rawMessage}).`,
+      });
+      return;
+    }
+  }
+
+  if (endpoint === 'fx/lot-size') {
+    if (method !== 'POST') {
+      sendJson(res, 405, {
+        ok: false,
+        error: 'Use POST for /api/v1/fx/lot-size.',
+      });
+      return;
+    }
+    if (!keyRecord.scopes.includes('fx:tools')) {
+      sendJson(res, 403, {
+        ok: false,
+        error: 'This API key does not have the fx:tools scope.',
+      });
+      return;
+    }
+
+    let body: Record<string, unknown>;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      const info = getUpstreamErrorInfo(err);
+      sendJson(res, info.status, { ok: false, error: info.rawMessage });
+      return;
+    }
+
+    const accountBalance = Number(body.accountBalance);
+    const riskPercent = Number(body.riskPercent);
+    const stopLossPips = Number(body.stopLossPips);
+    const takeProfitPipsRaw =
+      body.takeProfitPips !== undefined ? Number(body.takeProfitPips) : NaN;
+    const pipValueInput =
+      body.pipValuePerStandardLot !== undefined
+        ? Number(body.pipValuePerStandardLot)
+        : 10;
+    const pair =
+      typeof body.pair === 'string' && body.pair.trim()
+        ? body.pair.trim().toUpperCase().slice(0, 20)
+        : 'EURUSD';
+
+    if (
+      !Number.isFinite(accountBalance) ||
+      accountBalance <= 0 ||
+      accountBalance > 100_000_000
+    ) {
+      sendJson(res, 400, {
+        ok: false,
+        error: 'accountBalance must be a positive number.',
+      });
+      return;
+    }
+    if (!Number.isFinite(riskPercent) || riskPercent <= 0 || riskPercent > 100) {
+      sendJson(res, 400, {
+        ok: false,
+        error: 'riskPercent must be between 0.01 and 100.',
+      });
+      return;
+    }
+    if (
+      !Number.isFinite(stopLossPips) ||
+      stopLossPips <= 0 ||
+      stopLossPips > 50_000
+    ) {
+      sendJson(res, 400, {
+        ok: false,
+        error: 'stopLossPips must be a positive number.',
+      });
+      return;
+    }
+    if (
+      !Number.isFinite(pipValueInput) ||
+      pipValueInput <= 0 ||
+      pipValueInput > 10_000
+    ) {
+      sendJson(res, 400, {
+        ok: false,
+        error: 'pipValuePerStandardLot must be a positive number.',
+      });
+      return;
+    }
+
+    const riskAmount = Number(((accountBalance * riskPercent) / 100).toFixed(2));
+    const exactStandardLots = riskAmount / (stopLossPips * pipValueInput);
+    const standardLots = Number(exactStandardLots.toFixed(2));
+    const miniLots = Number((exactStandardLots * 10).toFixed(2));
+    const microLots = Number((exactStandardLots * 100).toFixed(2));
+    const hasTp =
+      Number.isFinite(takeProfitPipsRaw) &&
+      takeProfitPipsRaw > 0 &&
+      takeProfitPipsRaw <= 100_000;
+    const riskRewardRatio = hasTp
+      ? Number((takeProfitPipsRaw / stopLossPips).toFixed(2))
+      : null;
+    const potentialProfit = hasTp
+      ? Number((riskAmount * (takeProfitPipsRaw / stopLossPips)).toFixed(2))
+      : null;
+
+    sendJson(res, 200, {
+      ok: true,
+      pair,
+      accountBalance,
+      riskPercent,
+      riskAmount,
+      stopLossPips,
+      pipValuePerStandardLot: pipValueInput,
+      standardLots,
+      miniLots,
+      microLots,
+      riskRewardRatio,
+      potentialProfit,
+      disclaimer: DEV_EDUCATIONAL_DISCLAIMER,
+    });
+    return;
+  }
+
+  if (endpoint === 'ai/ask') {
+    if (method !== 'POST') {
+      sendJson(res, 405, { ok: false, error: 'Use POST for /api/v1/ai/ask.' });
+      return;
+    }
+    if (!keyRecord.scopes.includes('ai:read')) {
+      sendJson(res, 403, {
+        ok: false,
+        error: 'This API key does not have the ai:read scope.',
+      });
+      return;
+    }
+
+    let body: Record<string, unknown>;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      const info = getUpstreamErrorInfo(err);
+      sendJson(res, info.status, { ok: false, error: info.rawMessage });
+      return;
+    }
+
+    const prompt =
+      typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 2000) : '';
+    const language = body.language === 'ha' ? 'ha' : 'en';
+    if (prompt.length < 2) {
+      sendJson(res, 400, {
+        ok: false,
+        error: 'prompt must contain at least 2 characters.',
+      });
+      return;
+    }
+
+    const ai = createAiClient();
+    if (!ai) {
+      sendJson(res, 500, { ok: false, error: MISSING_KEY_MESSAGE });
+      return;
+    }
+
+    const systemInstruction = [
+      'You are the USY FX Academy Educational API Assistant.',
+      `Reply clearly in ${
+        language === 'ha' ? 'natural Hausa' : 'clear English'
+      }.`,
+      'Explain Forex concepts, risk management, chart structures, and financial literacy strictly for education.',
+      'Never provide financial advice, guaranteed returns, or buy/sell trade signals, and never mention Gemini or underlying AI model names.',
+    ].join(' ');
+
+    try {
+      const response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        config: {
+          systemInstruction,
+          abortSignal: AbortSignal.timeout(15_000),
+        },
+      });
+      const answer = (response.text || '').trim();
+      if (!answer) {
+        sendJson(res, 500, {
+          ok: false,
+          error: 'AI returned an empty answer. Please try again.',
+        });
+        return;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        language,
+        answer,
+        disclaimer: DEV_EDUCATIONAL_DISCLAIMER,
+      });
+      return;
+    } catch (err) {
+      const { status, error } = formatFriendlyAiError(
+        err,
+        'Unable to generate educational answer right now.',
+      );
+      sendJson(res, status, { ok: false, error });
+      return;
+    }
+  }
+
+  sendJson(res, 404, {
+    ok: false,
+    error: `Unknown USY FX API v1 endpoint: ${endpoint}`,
+    availableEndpoints: [
+      'GET /api/v1/health',
+      'GET /api/v1/data-plans',
+      'POST /api/v1/fx/lot-size',
+      'POST /api/v1/ai/ask',
+    ],
+  });
+}
+
+
 
 
 

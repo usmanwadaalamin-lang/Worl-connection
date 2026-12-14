@@ -4,9 +4,11 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
+  handleAnalyzeChart,
   handleBills,
   handleBuyData,
   handleDataPlans,
+  handleDeveloperApi,
   handlePaystackPayout,
   handlePaystackSubaccount,
   handleProAi,
@@ -45,7 +47,7 @@ const PORT = resolvePort();
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '2mb' }));
+  app.use(express.json({ limit: '4mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.status(200).json({ ok: true, service: 'usy-fx' });
@@ -57,8 +59,10 @@ async function startServer() {
     if (op === 'translate') return handleTranslate(req, res);
     if (op === 'transcribe') return handleTranscribe(req, res);
     if (op === 'summarize-chat') return handleSummarizeChat(req, res);
+    if (op === 'analyze-chart') return handleAnalyzeChart(req, res);
     return handleThink(req, res);
   });
+  app.post('/api/analyze-chart', handleAnalyzeChart);
   app.post('/api/verify-receipt', handleVerifyReceipt);
   app.all('/api/verify-paystack', handleVerifyPaystack);
   app.get('/api/paystack-subaccount', handlePaystackSubaccount);
@@ -77,7 +81,9 @@ async function startServer() {
   app.post('/api/shorten-link', handleShortenLink);
   app.get('/api/youtube', handleYouTube);
   app.all('/api/bills', handleBills);
-  app.post('/api/pro-ai', handleProAi);
+  app.all('/api/pro-ai', handleProAi);
+  app.all('/api/v1', handleDeveloperApi);
+  app.all('/api/v1/*', handleDeveloperApi);
 
   app.all('/api/*', (req, res) => {
     res.status(404).json({ error: `API endpoint not found (${req.method} ${req.path}).` });
@@ -98,10 +104,41 @@ async function startServer() {
     res.status(404).json({ error: 'assetlinks.json not found.' });
   });
 
+  const distPath = path.resolve(__dirname, 'dist');
   const isProduction =
-    process.env.NODE_ENV === 'production' || Boolean(process.env.K_SERVICE);
+    process.env.NODE_ENV === 'production' ||
+    (process.env.NODE_ENV !== 'development' &&
+      (Boolean(process.env.K_SERVICE) || fs.existsSync(distPath)));
 
   if (!isProduction) {
+    app.get('/sw.js', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.type('application/javascript; charset=utf-8').send(
+        `self.addEventListener('install', () => { self.skipWaiting(); });
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    try {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    } catch {}
+    try {
+      await self.registration.unregister();
+    } catch {}
+    try {
+      const clients = await self.clients.matchAll({ type: 'window' });
+      for (const client of clients) {
+        client.navigate(client.url);
+      }
+    } catch {}
+  })());
+});`,
+      );
+    });
+
+    app.get(/\/assets\/.*\.(?:js|mjs|css|map)$/i, (_req, res) => {
+      res.status(404).type('text/plain; charset=utf-8').send('Bundle asset not found in dev server.');
+    });
+
     let viteMiddleware: express.RequestHandler | null = null;
     const viteReady = import('vite')
       .then(({ createServer: createViteServer }) =>
@@ -133,7 +170,6 @@ async function startServer() {
       }
     });
   } else {
-    const distPath = path.resolve(__dirname, 'dist');
     if (fs.existsSync(distPath)) {
       app.get('/sw.js', (_req, res, next) => {
         res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
@@ -144,7 +180,11 @@ async function startServer() {
         next();
       });
       app.use(express.static(distPath, { dotfiles: 'allow' }));
+      app.get(/\/assets\/.*\.(?:js|mjs|css|map)$/i, (_req, res) => {
+        res.status(404).type('text/plain; charset=utf-8').send('Bundle asset not found.');
+      });
       app.get('*', (_req, res) => {
+        res.setHeader('Cache-Control', 'no-cache');
         res.sendFile(path.join(distPath, 'index.html'));
       });
     }

@@ -44,6 +44,7 @@ import {
   recordDataWalletTopup,
   refundFailedDataPurchase,
 } from '../lib/firestoreSocial';
+import { EducationalDisclaimer } from './EducationalDisclaimer';
 
 interface BuyDataModalProps {
   isOpen: boolean;
@@ -731,6 +732,7 @@ export function BuyDataModal({
                 <p className="text-[11px] text-emerald-200/85 leading-snug">
                   {t.fundWalletExactHint}
                 </p>
+                <EducationalDisclaimer variant="dark-checkout" className="mt-1" />
 
                 <div className="pt-1">
                   <button

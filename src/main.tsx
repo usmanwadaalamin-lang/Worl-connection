@@ -46,9 +46,19 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   if (import.meta.env.DEV) {
     navigator.serviceWorker
       .getRegistrations()
-      .then((registrations) =>
-        Promise.all(registrations.map((reg) => reg.unregister())),
-      )
+      .then(async (registrations) => {
+        if (registrations.length > 0) {
+          await Promise.all(registrations.map((reg) => reg.unregister()));
+          if ('caches' in window) {
+            const keys = await caches.keys().catch(() => []);
+            await Promise.all(
+              keys
+                .filter((k) => k.startsWith('usy-fx-'))
+                .map((k) => caches.delete(k)),
+            );
+          }
+        }
+      })
       .catch(() => {});
   } else {
     let refreshing = false;

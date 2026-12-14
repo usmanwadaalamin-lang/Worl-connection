@@ -44,6 +44,7 @@ import {
   GoogleDriveVideoFile,
   isDriveSessionValid,
   listGoogleDriveVideos,
+  shareGoogleDriveFileWithAnyone,
   uploadVideoToGoogleDriveResumable,
 } from '../../lib/googleDrive';
 import {
@@ -51,6 +52,7 @@ import {
   uploadCourseLessonVideo,
 } from '../../lib/mediaPosts';
 import { extractYouTubeVideoIdFromUrl } from '../../lib/youtube';
+import { GoogleDriveVideoPlayer } from '../GoogleDriveVideoPlayer';
 import { YouTubeEmbed } from '../YouTubeEmbed';
 import { Language } from '../../lib/i18n';
 
@@ -174,6 +176,7 @@ export const AcademyAdminModal: React.FC<AcademyAdminModalProps> = ({
   const [drivePrivateNoticeUrl, setDrivePrivateNoticeUrl] = useState<string | null>(
     null,
   );
+  const [sharingDriveFile, setSharingDriveFile] = useState(false);
   const [pendingDriveUpload, setPendingDriveUpload] = useState<File | null>(null);
   const [retryDriveFile, setRetryDriveFile] = useState<File | null>(null);
   const [driveUploading, setDriveUploading] = useState(false);
@@ -1431,21 +1434,68 @@ export const AcademyAdminModal: React.FC<AcademyAdminModalProps> = ({
                         </div>
 
                         {drivePrivateNoticeUrl && (
-                          <div className="rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 px-2.5 py-2 text-[11px] text-amber-800 dark:text-amber-200 flex items-start justify-between gap-2">
-                            <span>
+                          <div className="rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 px-2.5 py-2 text-[11px] text-amber-800 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
+                            <span className="flex-1 min-w-[180px]">
                               {isHa
-                                ? 'Wannan bidiyon yana a sirri a Google Drive. Bude shi a Drive ka kunna "Anyone with the link can view" domin ɗalibai su kalla.'
-                                : 'This Drive video appears private. Set sharing to "Anyone with the link can view" in Google Drive so students can stream it.'}
+                                ? 'Wannan bidiyon yana a sirri a Google Drive. Kunna "Anyone with the link" domin ɗalibai su kalla.'
+                                : 'This Drive video appears private. Share it with "Anyone with the link" so students can stream it.'}
                             </span>
-                            <a
-                              href={drivePrivateNoticeUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="font-bold underline shrink-0 inline-flex items-center gap-0.5"
-                            >
-                              <span>Drive</span>
-                              <ExternalLink className="w-3 h-3" />
-                            </a>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                disabled={sharingDriveFile}
+                                onClick={async () => {
+                                  const targetId = extractGoogleDriveVideoId(drivePrivateNoticeUrl);
+                                  if (!targetId) return;
+                                  setSharingDriveFile(true);
+                                  setVideoError('');
+                                  try {
+                                    const ok = await shareGoogleDriveFileWithAnyone(targetId);
+                                    if (ok) {
+                                      setDriveVideos((prev) =>
+                                        prev.map((item) =>
+                                          item.id === targetId ? { ...item, shared: true } : item,
+                                        ),
+                                      );
+                                      setDrivePrivateNoticeUrl(null);
+                                    } else {
+                                      setVideoError(
+                                        isHa
+                                          ? 'An kasa buɗe izinin Google Drive. Bude shi a Drive.'
+                                          : 'Could not update Drive permission. Please open in Drive.',
+                                      );
+                                    }
+                                  } catch {
+                                    setDriveConnected(false);
+                                    setVideoError(
+                                      isHa
+                                        ? 'Sake haɗa Google Drive domin canza izini.'
+                                        : 'Reconnect Google Drive to update sharing permissions.',
+                                    );
+                                  } finally {
+                                    setSharingDriveFile(false);
+                                  }
+                                }}
+                                className="px-2 py-1 rounded bg-amber-600 text-white font-bold cursor-pointer disabled:opacity-60"
+                              >
+                                {sharingDriveFile
+                                  ? isHa
+                                    ? 'Ana kunnawa...'
+                                    : 'Sharing...'
+                                  : isHa
+                                    ? 'Buɗe wa Ɗalibai'
+                                    : 'Share Now'}
+                              </button>
+                              <a
+                                href={drivePrivateNoticeUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-bold underline inline-flex items-center gap-0.5"
+                              >
+                                <span>Drive</span>
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            </div>
                           </div>
                         )}
                       </>
@@ -1460,17 +1510,13 @@ export const AcademyAdminModal: React.FC<AcademyAdminModalProps> = ({
                 )}
 
                 {!detectedYtId && detectedDriveId && (
-                  <div className="mt-2 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-black">
-                    <div className="relative w-full aspect-video">
-                      <iframe
-                        src={`https://drive.google.com/file/d/${detectedDriveId}/preview`}
-                        title={lessonTitle || 'Google Drive Video Preview'}
-                        loading="lazy"
-                        allow="autoplay; fullscreen"
-                        allowFullScreen
-                        className="absolute inset-0 w-full h-full border-0"
-                      />
-                    </div>
+                  <div className="mt-2">
+                    <GoogleDriveVideoPlayer
+                      driveId={detectedDriveId}
+                      title={lessonTitle || 'Google Drive Video Preview'}
+                      rawUrl={videoUrl}
+                      lang={lang}
+                    />
                   </div>
                 )}
 

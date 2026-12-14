@@ -14,6 +14,7 @@ import { PWAInstallState } from '../lib/usePWAInstall';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { LegalDocKind } from './LegalPage';
 import { PWAInstallBanner } from './PWAInstallBanner';
+import { EducationalDisclaimer } from './EducationalDisclaimer';
 
 interface AuthPageProps {
   unverifiedUser: User | null;
@@ -334,6 +335,7 @@ export function AuthPage({
               <p className="text-[11px] text-slate-400 dark:text-slate-500">
                 USY FX Community &amp; Education Platform — operated under World Connection
               </p>
+              <EducationalDisclaimer variant="footer" className="pt-1" />
             </div>
           )}
         </div>

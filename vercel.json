@@ -29,6 +29,14 @@
       "destination": "/api/think?op=summarize-chat"
     },
     {
+      "source": "/api/v1",
+      "destination": "/api/pro-ai?op=v1&endpoint=health"
+    },
+    {
+      "source": "/api/v1/(.*)",
+      "destination": "/api/pro-ai?op=v1&endpoint=$1"
+    },
+    {
       "source": "/((?!api/|assets/|\\.well-known/|manifest\\.json|sw\\.js|favicon\\.ico|.*\\.(?:png|jpg|jpeg|webp|svg|ico|js|css|json|html|txt|xml|woff2?)).*)",
       "destination": "/index.html"
     }

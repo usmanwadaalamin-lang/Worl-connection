@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import {
+  handleAnalyzeChart,
   handleSummarizeChat,
   handleThink,
   handleTranscribe,
@@ -24,6 +25,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   }
   if (op === 'summarize-chat' || rawUrl.includes('/summarize-chat')) {
     await handleSummarizeChat(req, res);
+    return;
+  }
+  if (op === 'analyze-chart' || rawUrl.includes('/analyze-chart')) {
+    await handleAnalyzeChart(req, res);
     return;
   }
   await handleThink(req, res);
