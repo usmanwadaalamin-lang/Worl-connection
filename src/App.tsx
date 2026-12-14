@@ -12,6 +12,7 @@ import {
 import {
   AlertTriangle,
   Bell,
+  Bot,
   CircleDot,
   GraduationCap,
   HardDrive,
@@ -116,8 +117,18 @@ import { ServicesHubModal } from './components/ServicesHubModal';
 import { AdminChannelDriveModal } from './components/AdminChannelDriveModal';
 import { AdminBusinessLedger } from './components/admin/AdminBusinessLedger';
 import { DeveloperApiModal } from './components/admin/DeveloperApiModal';
+import { ChannelGroupBotModal } from './components/ChannelGroupBotModal';
 import { UsyFxAcademyClassroom } from './components/academy/UsyFxAcademyClassroom';
 import { EducationalDisclaimer } from './components/EducationalDisclaimer';
+import {
+  BotScheduleItem,
+  BotTargetKind,
+  generateBotBroadcastDraft,
+  loadBotSchedules,
+  loadGroupAutoReplyMap,
+  markBotScheduleExecuted,
+  publishBotBroadcastToTarget,
+} from './lib/botAutomation';
 
 const SETTINGS_STORAGE_KEY = 'al_amana_settings_v2';
 
@@ -240,6 +251,16 @@ export default function App() {
   const [sponsoredModalOpen, setSponsoredModalOpen] = useState(false);
   const [adminDriveStudioOpen, setAdminDriveStudioOpen] = useState(false);
   const [developerApiModalOpen, setDeveloperApiModalOpen] = useState(false);
+  const [botModalOpen, setBotModalOpen] = useState(false);
+  const [botModalInitialTarget, setBotModalInitialTarget] = useState<{
+    kind?: BotTargetKind;
+    id?: string;
+  }>({});
+  const [botSchedules, setBotSchedules] = useState<BotScheduleItem[]>([]);
+  const [groupAutoReplyMap, setGroupAutoReplyMap] = useState<
+    Record<string, boolean>
+  >({});
+  const botSchedulerRunningRef = useRef(false);
   const [vipManagingChannelId, setVipManagingChannelId] = useState<
     string | null
   >(null);
@@ -1834,6 +1855,104 @@ export default function App() {
     syncAppIconBadge(activeUnread);
   }, [authReady, authUser, isEmailVerified, totalAppUnread]);
 
+  useEffect(() => {
+    if (!authReady || !authUser || !isEmailVerified || !currentUser.id) {
+      setBotSchedules([]);
+      setGroupAutoReplyMap({});
+      return;
+    }
+    setBotSchedules(loadBotSchedules(currentUser.id));
+    setGroupAutoReplyMap(loadGroupAutoReplyMap(currentUser.id));
+  }, [authReady, authUser, isEmailVerified, currentUser.id]);
+
+  // Bot #2: Automatic Channel & Group Schedule Runner
+  useEffect(() => {
+    if (!authReady || !authUser || !isEmailVerified || !currentUser.id) {
+      return;
+    }
+
+    const checkAndRunDueSchedule = async () => {
+      if (botSchedulerRunningRef.current) return;
+      const list = loadBotSchedules(currentUser.id);
+      const now = Date.now();
+      const dueItem = list.find((s) => s.enabled && s.nextRunAtMs <= now);
+      if (!dueItem) return;
+
+      const ch =
+        dueItem.targetKind === 'channel'
+          ? channels.find(
+              (c) =>
+                c.id === dueItem.targetId &&
+                (isOwnerAdmin || c.creatorId === currentUser.id),
+            )
+          : undefined;
+      const gr =
+        dueItem.targetKind === 'group'
+          ? groups.find(
+              (g) =>
+                g.id === dueItem.targetId &&
+                g.memberIds.includes(currentUser.id),
+            )
+          : undefined;
+
+      if (!ch && !gr) return;
+
+      botSchedulerRunningRef.current = true;
+      try {
+        const draft = await generateBotBroadcastDraft({
+          targetKind: dueItem.targetKind,
+          targetName: dueItem.targetName,
+          presetType: dueItem.presetType,
+          topic: dueItem.topic,
+          language: dueItem.language,
+        });
+        await publishBotBroadcastToTarget({
+          targetKind: dueItem.targetKind,
+          targetId: dueItem.targetId,
+          senderId: currentUser.id,
+          senderName: currentUser.name,
+          text: draft,
+          knownChannelMeta: ch
+            ? {
+                isVip: Boolean(ch.isVip),
+                creatorId: ch.creatorId,
+                vipMemberIds: ch.vipMemberIds,
+                messageSeq: ch.messageSeq ?? 0,
+              }
+            : undefined,
+          knownGroupMeta: gr
+            ? {
+                memberIds: gr.memberIds,
+                messageSeq: gr.messageSeq ?? 0,
+              }
+            : undefined,
+        });
+        setBotSchedules(
+          markBotScheduleExecuted(currentUser.id, dueItem.scheduleId),
+        );
+      } catch {
+        // Retry cleanly on next tick without blocking UI
+      } finally {
+        botSchedulerRunningRef.current = false;
+      }
+    };
+
+    const timer = window.setInterval(() => {
+      void checkAndRunDueSchedule();
+    }, 60_000);
+
+    return () => window.clearInterval(timer);
+  }, [
+    authReady,
+    authUser,
+    isEmailVerified,
+    currentUser.id,
+    currentUser.name,
+    isOwnerAdmin,
+    channels,
+    groups,
+  ]);
+
   const chatLiveLocation = useChatLiveLocation({
     currentUserId: authUser && isEmailVerified ? currentUser.id : '',
     confirmedFriendIds,
@@ -2278,6 +2397,24 @@ export default function App() {
                 <span className="hidden md:inline">API</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setBotModalInitialTarget({});
+                setBotModalOpen(true);
+              }}
+              aria-label="USY FX Bot"
+              title="USY FX Bot"
+              className={`min-h-[38px] min-w-[38px] sm:min-h-[40px] sm:min-w-[40px] sm:px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
+                botModalOpen
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'bg-slate-100/90 dark:bg-slate-800/90 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/50'
+              }`}
+            >
+              <Bot className="w-4 h-4 shrink-0" />
+              <span className="hidden md:inline">Bot</span>
+            </button>
 
             {isOwnerAdmin && (
               <button
@@ -2742,6 +2879,11 @@ export default function App() {
               onOpenAdminDriveStudio={
                 isOwnerAdmin ? () => setAdminDriveStudioOpen(true) : undefined
               }
+              onOpenChannelGroupBot={(targetKind, targetId) => {
+                setBotModalInitialTarget({ kind: targetKind, id: targetId });
+                setBotModalOpen(true);
+              }}
+              groupAutoReplyMap={groupAutoReplyMap}
               liveShareSession={chatLiveLocation.activeShare}
               liveShareStartingPeerId={chatLiveLocation.startingPeerId}
               liveShareGeoError={chatLiveLocation.geoError}
@@ -2879,6 +3021,10 @@ export default function App() {
               onOpenDeveloperApi={
                 isAdminUser ? () => setDeveloperApiModalOpen(true) : undefined
               }
+              onOpenChannelGroupBot={() => {
+                setBotModalInitialTarget({});
+                setBotModalOpen(true);
+              }}
               settings={settings}
               t={t}
               onUpdateProfile={handleUpdateProfile}
@@ -3266,6 +3412,24 @@ export default function App() {
         lang={settings.language}
         onClose={() => setDeveloperApiModalOpen(false)}
         onNotify={(msg) => setToast(msg)}
+      />
+
+      {/* USY FX Channel & Group Auto-Post Bot Studio (Bot #2) */}
+      <ChannelGroupBotModal
+        isOpen={botModalOpen}
+        language={settings.language}
+        currentUserId={currentUser.id}
+        currentUserName={currentUser.name}
+        isAdmin={isOwnerAdmin || isAdminUser}
+        channels={channels}
+        groups={groups}
+        initialTargetKind={botModalInitialTarget.kind}
+        initialTargetId={botModalInitialTarget.id}
+        schedules={botSchedules}
+        onSchedulesChange={setBotSchedules}
+        onGroupAutoReplyChange={setGroupAutoReplyMap}
+        onShowToast={(msg) => setToast(msg)}
+        onClose={() => setBotModalOpen(false)}
       />
 
       {/* Real-Time Audio / Video Call Overlay */}

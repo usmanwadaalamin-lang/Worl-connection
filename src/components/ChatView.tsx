@@ -10,7 +10,9 @@ import {
 import {
   AlertTriangle,
   ArrowLeft,
+  Bot,
   BrainCircuit,
+  Calculator,
   Captions,
   Check,
   CheckCheck,
@@ -48,6 +50,8 @@ import {
   UserPlus,
   Users,
   Video,
+  Wallet,
+  Wifi,
   X,
   XCircle,
 } from 'lucide-react';
@@ -81,7 +85,9 @@ import {
   shortenRoomInviteLink,
 } from '../lib/inviteLinks';
 import {
+  calculateLotSizeTextForBot,
   extractReadableError,
+  fetchLiveDataPlansSummaryForBot,
   queryDeepThink,
   summarizeChatRoom,
   transcribeVoiceNote,
@@ -173,6 +179,8 @@ interface ChatViewProps {
   onToggleFollowChannel: (channelId: string, currentlyFollowing: boolean) => void;
   onStartCall: (peer: UserProfile, callType: CallType) => void;
   onOpenAdminDriveStudio?: () => void;
+  onOpenChannelGroupBot?: (targetKind?: 'channel' | 'group', targetId?: string) => void;
+  groupAutoReplyMap?: Record<string, boolean>;
   liveShareSession: ActiveLiveShareSession | null;
   liveShareStartingPeerId: string | null;
   liveShareGeoError: string | null;
@@ -284,6 +292,8 @@ export function ChatView({
   onToggleFollowChannel,
   onStartCall,
   onOpenAdminDriveStudio,
+  onOpenChannelGroupBot,
+  groupAutoReplyMap,
   liveShareSession,
   liveShareStartingPeerId,
   liveShareGeoError,
@@ -298,6 +308,11 @@ export function ChatView({
 
   const [input, setInput] = useState('');
   const [thinking, setThinking] = useState(false);
+  const [lotCalcOpen, setLotCalcOpen] = useState(false);
+  const [lotBalance, setLotBalance] = useState('500');
+  const [lotRiskPct, setLotRiskPct] = useState('1');
+  const [lotSlPips, setLotSlPips] = useState('25');
+  const handledBotGroupMsgIdsRef = useRef<Set<string>>(new Set());
 
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [pendingAttachment, setPendingAttachment] =
@@ -1934,6 +1949,63 @@ export function ChatView({
     mobileThreadOpen,
   ]);
 
+  const runSupportBotReply = async (rawQuery: string): Promise<string> => {
+    const trimmed = rawQuery.trim();
+    const uiLang = language === 'ha' ? 'ha' : 'en';
+
+    const lotMatch = trimmed.match(
+      /^(?:\/lot|lot\s*size|lot)\s+([0-9]+(?:\.[0-9]+)?)\s+([0-9]+(?:\.[0-9]+)?)\s+([0-9]+(?:\.[0-9]+)?)(?:\s+([0-9]+(?:\.[0-9]+)?))?/i,
+    );
+    if (lotMatch) {
+      const calc = calculateLotSizeTextForBot({
+        balanceUsd: Number(lotMatch[1]),
+        riskPct: Number(lotMatch[2]),
+        slPips: Number(lotMatch[3]),
+        pipValuePerStdLot: lotMatch[4] ? Number(lotMatch[4]) : 10,
+        language: uiLang,
+      });
+      return calc.text;
+    }
+
+    const lower = trimmed.toLowerCase();
+    const isDataQuery =
+      lower === '/data' ||
+      lower.includes('farashin data') ||
+      lower.includes('data plan') ||
+      lower.includes('data price');
+
+    let extraContext = '';
+    if (isDataQuery) {
+      try {
+        const live = await fetchLiveDataPlansSummaryForBot(uiLang);
+        if (lower === '/data') {
+          return live.text;
+        }
+        if (live.plans.length > 0) {
+          extraContext = live.text;
+        }
+      } catch {
+        // Fallback to general support bot
+      }
+    }
+
+    const history = deepThinkMessages
+      .filter((m) => !m.error)
+      .slice(-8)
+      .map((m) => ({
+        role: m.sender === 'me' ? ('user' as const) : ('model' as const),
+        text: m.text,
+      }));
+
+    const result = await queryDeepThink({
+      mode: 'support_bot',
+      prompt: trimmed,
+      context: extraContext || undefined,
+      history,
+    });
+    return result.answer;
+  };
+
   const sendDeepThinkPrompt = async (promptText: string) => {
     const trimmed = promptText.trim();
     if (!trimmed || thinking) return;
@@ -1952,24 +2024,12 @@ export function ChatView({
     setThinking(true);
 
     try {
-      const history = deepThinkMessages
-        .filter((m) => !m.error)
-        .slice(-8)
-        .map((m) => ({
-          role: m.sender === 'me' ? ('user' as const) : ('model' as const),
-          text: m.text,
-        }));
-
-      const result = await queryDeepThink({
-        mode: 'chat',
-        prompt: trimmed,
-        history,
-      });
+      const answer = await runSupportBotReply(trimmed);
 
       onAddDeepThinkMessage({
         id: `msg-ai-${Date.now()}`,
         sender: 'them',
-        text: result.answer,
+        text: answer,
         timestamp: new Date().toLocaleTimeString('en-US', {
           hour: '2-digit',
           minute: '2-digit',
@@ -1990,6 +2050,163 @@ export function ChatView({
       setThinking(false);
     }
   };
+
+  const handleBotLiveDataPlansChip = async () => {
+    if (thinking) return;
+    const uiLang = language === 'ha' ? 'ha' : 'en';
+    const userLabel =
+      uiLang === 'ha'
+        ? 'Nuna min farashin Data na yanzu'
+        : 'Show live Data Plan prices';
+    const now = new Date().toLocaleTimeString('en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    onAddDeepThinkMessage({
+      id: `msg-${Date.now()}`,
+      sender: 'me',
+      text: userLabel,
+      timestamp: now,
+    });
+    setThinking(true);
+    try {
+      const live = await fetchLiveDataPlansSummaryForBot(uiLang);
+      onAddDeepThinkMessage({
+        id: `msg-ai-${Date.now()}`,
+        sender: 'them',
+        text: live.text,
+        timestamp: new Date().toLocaleTimeString('en-US', {
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+      });
+    } catch (err) {
+      onAddDeepThinkMessage({
+        id: `msg-err-${Date.now()}`,
+        sender: 'them',
+        text: extractReadableError(
+          err,
+          uiLang === 'ha'
+            ? 'Ba a iya samo farashin Data a yanzu ba.'
+            : 'Unable to fetch live data plans right now.',
+        ),
+        timestamp: now,
+        error: 'failed',
+      });
+    } finally {
+      setThinking(false);
+    }
+  };
+
+  const handleBotComputeLotSize = () => {
+    const uiLang = language === 'ha' ? 'ha' : 'en';
+    const bal = Number(lotBalance);
+    const risk = Number(lotRiskPct);
+    const sl = Number(lotSlPips);
+    const res = calculateLotSizeTextForBot({
+      balanceUsd: bal,
+      riskPct: risk,
+      slPips: sl,
+      language: uiLang,
+    });
+    const now = new Date().toLocaleTimeString('en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    onAddDeepThinkMessage({
+      id: `msg-${Date.now()}`,
+      sender: 'me',
+      text: `/lot ${lotBalance} ${lotRiskPct} ${lotSlPips}`,
+      timestamp: now,
+    });
+    onAddDeepThinkMessage({
+      id: `msg-ai-${Date.now() + 1}`,
+      sender: 'them',
+      text: res.text,
+      timestamp: now,
+    });
+    if (res.ok) {
+      setLotCalcOpen(false);
+    }
+  };
+
+  // Bot #2: Automatic @bot / /bot replies inside open Group chats when enabled
+  useEffect(() => {
+    if (!activeGroup || !groupAutoReplyMap?.[activeGroup.id]) return;
+    if (groupMessages.length === 0) return;
+
+    const latest = groupMessages[groupMessages.length - 1];
+    if (!latest || latest.pending) return;
+    if (handledBotGroupMsgIdsRef.current.has(latest.id)) return;
+
+    const trimmed = latest.text.trim();
+    if (trimmed.startsWith('🤖 USY FX Bot')) {
+      handledBotGroupMsgIdsRef.current.add(latest.id);
+      return;
+    }
+
+    const triggerMatch = trimmed.match(/^(?:@bot|\/bot)\s+(.+)$/i);
+    const isDirectLotCmd = /^\/lot\s+/i.test(trimmed);
+    const isDirectDataCmd = /^\/data$/i.test(trimmed);
+    if (!triggerMatch && !isDirectLotCmd && !isDirectDataCmd) return;
+
+    // Only react to recent messages (within 2 minutes) so opening old history doesn't spam
+    if (Date.now() - latest.ms > 120_000) {
+      handledBotGroupMsgIdsRef.current.add(latest.id);
+      return;
+    }
+
+    handledBotGroupMsgIdsRef.current.add(latest.id);
+    const queryText = triggerMatch ? triggerMatch[1].trim() : trimmed;
+    const uiLang = language === 'ha' ? 'ha' : 'en';
+
+    void (async () => {
+      try {
+        let replyText = '';
+        const lotMatch = queryText.match(
+          /^(?:\/lot|lot)\s+([0-9]+(?:\.[0-9]+)?)\s+([0-9]+(?:\.[0-9]+)?)\s+([0-9]+(?:\.[0-9]+)?)/i,
+        );
+        if (lotMatch) {
+          replyText = calculateLotSizeTextForBot({
+            balanceUsd: Number(lotMatch[1]),
+            riskPct: Number(lotMatch[2]),
+            slPips: Number(lotMatch[3]),
+            language: uiLang,
+          }).text;
+        } else if (queryText.toLowerCase() === '/data' || queryText.toLowerCase() === 'data') {
+          const live = await fetchLiveDataPlansSummaryForBot(uiLang);
+          replyText = live.text;
+        } else {
+          const res = await queryDeepThink({
+            mode: 'support_bot',
+            prompt: queryText,
+          });
+          replyText = res.answer;
+        }
+
+        const formatted = `🤖 USY FX Bot:\n${replyText}`.slice(0, 1980);
+        await sendFirestoreGroupMessage({
+          groupId: activeGroup.id,
+          senderId: currentUserId,
+          senderName: `${currentUserName} · 🤖 Bot`,
+          text: formatted,
+          knownGroupMeta: {
+            memberIds: activeGroup.memberIds,
+            messageSeq: activeGroup.messageSeq ?? 0,
+          },
+        });
+      } catch {
+        // Silently ignore transient bot reply failure in group listener
+      }
+    })();
+  }, [
+    activeGroup,
+    groupMessages,
+    groupAutoReplyMap,
+    language,
+    currentUserId,
+    currentUserName,
+  ]);
 
   const stopRecordingHardware = () => {
     if (recordTimerRef.current !== null) {
@@ -3588,18 +3805,57 @@ export function ChatView({
               </button>
             )}
 
-            {activeGroup && activeGroup.creatorId === currentUserId && (
-              <button
-                type="button"
-                onClick={() => onOpenRoomModal('group_members', activeGroup)}
-                aria-label={t.manageMembersBtn}
-                title={t.manageMembersBtn}
-                className="min-h-[38px] min-w-[38px] sm:min-w-0 px-2 sm:px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{t.manageMembersBtn}</span>
-              </button>
+            {activeGroup && (
+              <>
+                {onOpenChannelGroupBot && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenChannelGroupBot('group', activeGroup.id)
+                    }
+                    aria-label="Channel & Group Bot"
+                    title="USY FX Bot"
+                    className={`min-h-[38px] min-w-[38px] sm:min-w-0 px-2 sm:px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
+                      groupAutoReplyMap?.[activeGroup.id]
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    <Bot className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden sm:inline">Bot</span>
+                  </button>
+                )}
+                {activeGroup.creatorId === currentUserId && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenRoomModal('group_members', activeGroup)}
+                    aria-label={t.manageMembersBtn}
+                    title={t.manageMembersBtn}
+                    className="min-h-[38px] min-w-[38px] sm:min-w-0 px-2 sm:px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">{t.manageMembersBtn}</span>
+                  </button>
+                )}
+              </>
             )}
+
+            {activeChannel &&
+              (isChannelOwner || isAdmin) &&
+              onOpenChannelGroupBot && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenChannelGroupBot('channel', activeChannel.id)
+                  }
+                  aria-label="Channel Auto-Post Bot"
+                  title="USY FX Bot"
+                  className="min-h-[38px] min-w-[38px] sm:min-w-0 px-2 sm:px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/70 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap transition-colors"
+                >
+                  <Bot className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Bot</span>
+                </button>
+              )}
 
             {activeChannel && isChannelOwner && activeChannel.isVip && (
               <button
@@ -5570,9 +5826,144 @@ export function ChatView({
             </button>
           </div>
         ) : (
+          <div className="shrink-0 border-t border-slate-200/70 dark:border-slate-800/80 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl">
+            {activeConversation.kind === 'deep_think' && (
+              <div className="px-2.5 sm:px-3 pt-2 pb-1 space-y-2 border-b border-slate-100 dark:border-slate-800/80">
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                  <button
+                    type="button"
+                    disabled={thinking}
+                    onClick={() => void handleBotLiveDataPlansChip()}
+                    className="min-h-[32px] px-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 disabled:opacity-50 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                  >
+                    <Wifi className="w-3 h-3 shrink-0" />
+                    <span>
+                      {language === 'ha' ? 'Farashin Data' : 'Live Data Plans'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLotCalcOpen((prev) => !prev)}
+                    className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+                      lotCalcOpen
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    <Calculator className="w-3 h-3 shrink-0" />
+                    <span>
+                      {language === 'ha' ? 'Lissafin Lot Size' : 'Lot Size Calc'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={thinking}
+                    onClick={() =>
+                      void sendDeepThinkPrompt(
+                        language === 'ha'
+                          ? 'Yaya ake shiga VIP Channel da Usy FX Academy?'
+                          : 'How do I join VIP Channels and Usy FX Academy courses?',
+                      )
+                    }
+                    className="min-h-[32px] px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                  >
+                    <Crown className="w-3 h-3 text-amber-500 shrink-0" />
+                    <span>
+                      {language === 'ha' ? 'Shiga VIP & Academy' : 'VIP & Academy'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={thinking}
+                    onClick={() =>
+                      void sendDeepThinkPrompt(
+                        language === 'ha'
+                          ? 'Yaya ake saka kuɗi a Wallet da biyan kuɗin wuta ko Data?'
+                          : 'How do I fund my Wallet and buy Data or Bills?',
+                      )
+                    }
+                    className="min-h-[32px] px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                  >
+                    <Wallet className="w-3 h-3 text-emerald-600 shrink-0" />
+                    <span>
+                      {language === 'ha' ? 'Saka Kuɗi a Wallet' : 'Wallet Guide'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={thinking}
+                    onClick={() =>
+                      void sendDeepThinkPrompt(
+                        language === 'ha'
+                          ? 'Koyar da ni menene Pip, Stop Loss, da 1% Risk Management a Forex.'
+                          : 'Teach me what Pip, Stop Loss, and 1% Risk Management mean in Forex.',
+                      )
+                    }
+                    className="min-h-[32px] px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                  >
+                    <Sparkles className="w-3 h-3 text-emerald-600 shrink-0" />
+                    <span>
+                      {language === 'ha' ? 'Pips & Stop Loss' : 'Pips & Risk'}
+                    </span>
+                  </button>
+                </div>
+
+                {lotCalcOpen && (
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex flex-wrap items-end gap-2">
+                    <div className="w-24">
+                      <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                        Balance ($)
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        step="any"
+                        value={lotBalance}
+                        onChange={(e) => setLotBalance(e.target.value)}
+                        className="w-full min-h-[32px] px-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-slate-100"
+                      />
+                    </div>
+                    <div className="w-20">
+                      <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                        Risk (%)
+                      </label>
+                      <input
+                        type="number"
+                        min="0.1"
+                        max="100"
+                        step="any"
+                        value={lotRiskPct}
+                        onChange={(e) => setLotRiskPct(e.target.value)}
+                        className="w-full min-h-[32px] px-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-slate-100"
+                      />
+                    </div>
+                    <div className="w-20">
+                      <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                        SL (Pips)
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        step="any"
+                        value={lotSlPips}
+                        onChange={(e) => setLotSlPips(e.target.value)}
+                        className="w-full min-h-[32px] px-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-slate-100"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleBotComputeLotSize}
+                      className="min-h-[32px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                    >
+                      {language === 'ha' ? 'Lissafa' : 'Calculate'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           <form
             onSubmit={handleSend}
-            className="p-2.5 sm:p-3 border-t border-slate-200/70 dark:border-slate-800/80 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl flex items-center gap-1.5 sm:gap-2 shrink-0"
+            className="p-2.5 sm:p-3 flex items-center gap-1.5 sm:gap-2"
           >
             {activeConversation.kind === 'deep_think' && (
               <BrainCircuit
@@ -5647,6 +6038,7 @@ export function ChatView({
               </span>
             </button>
           </form>
+          </div>
         )}
       </div>
 

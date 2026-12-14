@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import {
   Bell,
   BellOff,
+  Bot,
   Camera,
   Download,
   Edit3,
@@ -51,6 +52,7 @@ interface ProfileViewProps {
   isAdmin?: boolean;
   onOpenSponsoredModal?: () => void;
   onOpenDeveloperApi?: () => void;
+  onOpenChannelGroupBot?: () => void;
   creatorEarnings?: CreatorEarningsSummary | null;
   payoutRequests?: PayoutRequestItem[];
   adminPayoutRequests?: PayoutRequestItem[];
@@ -84,6 +86,7 @@ export function ProfileView({
   isAdmin,
   onOpenSponsoredModal,
   onOpenDeveloperApi,
+  onOpenChannelGroupBot,
   creatorEarnings,
   payoutRequests = [],
   adminPayoutRequests = [],
@@ -397,6 +400,24 @@ export function ProfileView({
                 </span>
               </span>
               <span className="text-xs text-slate-400">API v1</span>
+            </button>
+          )}
+
+          {onOpenChannelGroupBot && (
+            <button
+              type="button"
+              onClick={onOpenChannelGroupBot}
+              className="w-full min-h-[48px] px-2 flex items-center justify-between text-sm font-semibold text-emerald-700 dark:text-emerald-400 hover:opacity-85 transition-opacity"
+            >
+              <span className="inline-flex items-center gap-3">
+                <Bot className="w-4 h-4" />
+                <span>
+                  {settings.language === 'ha'
+                    ? 'USY FX Bot (Channel & Group)'
+                    : 'USY FX Bot (Channel & Group)'}
+                </span>
+              </span>
+              <span className="text-xs text-slate-400">Auto-Post</span>
             </button>
           )}
 
