@@ -104,6 +104,7 @@ import { CreateRoomModal, RoomModalMode } from './components/CreateRoomModal';
 import { SponsoredPostModal } from './components/SponsoredPostModal';
 import { VipChannelModal } from './components/VipChannelModal';
 import { CallOverlay, OutgoingCallDraft } from './components/CallOverlay';
+import { GroupMeetOverlay } from './components/GroupMeetOverlay';
 import { ChatView } from './components/ChatView';
 import { UpdatesView } from './components/UpdatesView';
 import { CommunitiesView } from './components/CommunitiesView';
@@ -297,6 +298,16 @@ export default function App() {
     null,
   );
   const [incomingCall, setIncomingCall] = useState<CallSession | null>(null);
+  const [activeGroupMeet, setActiveGroupMeet] = useState<{
+    group: GroupRoom;
+    mode: 'video' | 'audio';
+  } | null>(null);
+  const [activeGroupMeetsMap, setActiveGroupMeetsMap] = useState<
+    Record<
+      string,
+      { count: number; startedAtMs: number; hostName: string; screenSharing: boolean }
+    >
+  >({});
   const [pendingInvite, setPendingInvite] = useState<PendingRoomInvite | null>(
     () => parsePendingRoomInviteFromUrl(),
   );
@@ -1852,6 +1863,37 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!isAuthedShell || groups.length === 0) {
+      setActiveGroupMeetsMap({});
+      return;
+    }
+    let active = true;
+    const ids = groups.map((g) => g.id).slice(0, 40).join(',');
+    const poll = async () => {
+      try {
+        const res = await fetch(
+          `/api/group-meet/status?groupIds=${encodeURIComponent(ids)}`,
+          { headers: { Accept: 'application/json' } },
+        );
+        const data = await res.json().catch(() => null);
+        if (active && res.ok && data?.ok && data?.activeRooms) {
+          setActiveGroupMeetsMap(data.activeRooms);
+        }
+      } catch {
+        // Ignore transient network failures
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => {
+      void poll();
+    }, 10000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [isAuthedShell, groups, activeGroupMeet]);
+
   const openLegalPage = (kind: LegalDocKind) => {
     const nextPath = kind === 'privacy' ? '/privacy' : '/terms';
     if (window.location.pathname !== nextPath) {
@@ -2999,6 +3041,10 @@ export default function App() {
                 }
                 setOutgoingCall({ peer, callType });
               }}
+              onStartGroupMeet={(group, mode) => {
+                setActiveGroupMeet({ group, mode });
+              }}
+              activeGroupMeets={activeGroupMeetsMap}
               onOpenAdminDriveStudio={
                 isOwnerAdmin ? () => setAdminDriveStudioOpen(true) : undefined
               }
@@ -3605,6 +3651,22 @@ export default function App() {
             setIncomingCall(null);
             if (statusMessage) setToast(statusMessage);
           }}
+        />
+      )}
+
+      {/* Google Meet-Style Group Live Video, Audio & Screen Share Room */}
+      {activeGroupMeet && (
+        <GroupMeetOverlay
+          group={activeGroupMeet.group}
+          currentUser={currentUser}
+          isCurrentUserVerified={Boolean(verifiedBadges[currentUser.id])}
+          initialMode={activeGroupMeet.mode}
+          language={settings.language}
+          onClose={(statusMessage) => {
+            setActiveGroupMeet(null);
+            if (statusMessage) setToast(statusMessage);
+          }}
+          onToast={(msg) => setToast(msg)}
         />
       )}
 

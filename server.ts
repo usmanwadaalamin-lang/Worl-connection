@@ -27,6 +27,10 @@ import {
   handleGrowthHub,
   handleMarketPulse,
 } from './server/growthHandlers.ts';
+import {
+  attachGroupMeetServer,
+  handleGroupMeetStatus,
+} from './server/groupMeetWs.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -92,6 +96,7 @@ async function startServer() {
   app.all('/api/growth/*', handleGrowthHub);
   app.all('/api/spaces', handleAudioSpaces);
   app.all('/api/spaces/*', handleAudioSpaces);
+  app.get('/api/group-meet/status', handleGroupMeetStatus);
   app.all('/api/v1', handleDeveloperApi);
   app.all('/api/v1/*', handleDeveloperApi);
 
@@ -200,9 +205,10 @@ self.addEventListener('activate', (event) => {
     }
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const httpServer = app.listen(PORT, '0.0.0.0', () => {
     console.log(`USY FX server listening on http://0.0.0.0:${PORT}`);
   });
+  attachGroupMeetServer(httpServer);
 }
 
 startServer().catch((error) => {

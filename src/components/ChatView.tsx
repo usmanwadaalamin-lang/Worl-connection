@@ -184,6 +184,11 @@ interface ChatViewProps {
   onOpenVipManager: (channel: ChannelRoom) => void;
   onToggleFollowChannel: (channelId: string, currentlyFollowing: boolean) => void;
   onStartCall: (peer: UserProfile, callType: CallType) => void;
+  onStartGroupMeet?: (group: GroupRoom, mode: 'video' | 'audio') => void;
+  activeGroupMeets?: Record<
+    string,
+    { count: number; startedAtMs: number; hostName: string; screenSharing: boolean }
+  >;
   onOpenAdminDriveStudio?: () => void;
   onOpenChannelGroupBot?: (targetKind?: 'channel' | 'group', targetId?: string) => void;
   onOpenArena?: (subTab: ArenaTabId) => void;
@@ -298,6 +303,8 @@ export function ChatView({
   onOpenVipManager,
   onToggleFollowChannel,
   onStartCall,
+  onStartGroupMeet,
+  activeGroupMeets,
   onOpenAdminDriveStudio,
   onOpenChannelGroupBot,
   onOpenArena,
@@ -3399,15 +3406,23 @@ export function ChatView({
                       <span className="font-display font-semibold text-[15px] text-slate-900 dark:text-slate-100 truncate">
                         {grp.name}
                       </span>
-                      <span
-                        className={`text-xs tabular-nums shrink-0 ${
-                          unreadCount > 0
-                            ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
-                            : 'text-slate-400'
-                        }`}
-                      >
-                        {grp.updatedAt}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {activeGroupMeets?.[grp.id] && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-bold inline-flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                            <span>LIVE · {activeGroupMeets[grp.id].count}</span>
+                          </span>
+                        )}
+                        <span
+                          className={`text-xs tabular-nums ${
+                            unreadCount > 0
+                              ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                              : 'text-slate-400'
+                          }`}
+                        >
+                          {grp.updatedAt}
+                        </span>
+                      </div>
                     </div>
                     <div className="flex items-center justify-between gap-2 mt-0.5">
                       <p
@@ -3841,6 +3856,37 @@ export function ChatView({
 
             {activeGroup && (
               <>
+                {onStartGroupMeet && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onStartGroupMeet(activeGroup, 'video')}
+                      aria-label={language === 'ha' ? 'Live Video Meet (Google Meet)' : 'Group Live Video Meet'}
+                      title={language === 'ha' ? 'Live Video & Screen Share' : 'Live Video & Screen Share'}
+                      className="min-h-[38px] min-w-[38px] sm:min-w-0 px-2 sm:px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap transition-colors"
+                    >
+                      <Video className="w-3.5 h-3.5 shrink-0" />
+                      <span className="hidden sm:inline">
+                        {activeGroupMeets?.[activeGroup.id]
+                          ? language === 'ha'
+                            ? 'Shiga Video'
+                            : 'Join Meet'
+                          : language === 'ha'
+                            ? 'Live Video'
+                            : 'Live Meet'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onStartGroupMeet(activeGroup, 'audio')}
+                      aria-label={language === 'ha' ? 'Live Audio Meet' : 'Group Live Audio'}
+                      title={language === 'ha' ? 'Live Audio (Murya)' : 'Live Audio'}
+                      className="min-h-[38px] min-w-[38px] rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/70 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 inline-flex items-center justify-center shrink-0 transition-colors"
+                    >
+                      <Phone className="w-3.5 h-3.5 shrink-0" />
+                    </button>
+                  </>
+                )}
                 {onOpenChannelGroupBot && (
                   <button
                     type="button"
@@ -3927,6 +3973,50 @@ export function ChatView({
             )}
           </div>
         </div>
+
+        {/* Active Live Group Meet Join Banner */}
+        {activeGroup && activeGroupMeets?.[activeGroup.id] && onStartGroupMeet && (
+          <div className="px-4 py-2.5 border-b border-emerald-500/30 bg-emerald-50/90 dark:bg-emerald-950/40 shrink-0 flex items-center justify-between gap-3">
+            <div className="min-w-0 flex items-center gap-2.5">
+              <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-bold inline-flex items-center gap-1 shrink-0">
+                <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                <span>LIVE</span>
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                  {language === 'ha'
+                    ? `Taron Bidiyo & Screen Yana Gudana · ${activeGroupMeets[activeGroup.id].hostName}`
+                    : `Live Group Meet · Hosted by ${activeGroupMeets[activeGroup.id].hostName}`}
+                </p>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                  {activeGroupMeets[activeGroup.id].count}{' '}
+                  {language === 'ha' ? 'mutane suna ciki' : 'in room'}
+                  {activeGroupMeets[activeGroup.id].screenSharing
+                    ? language === 'ha'
+                      ? ' · Ana nuna screen'
+                      : ' · Screen sharing active'
+                    : ''}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => onStartGroupMeet(activeGroup, 'audio')}
+                className="min-h-[36px] px-3 rounded-xl bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 text-xs font-bold cursor-pointer"
+              >
+                {language === 'ha' ? 'Audio' : 'Audio'}
+              </button>
+              <button
+                type="button"
+                onClick={() => onStartGroupMeet(activeGroup, 'video')}
+                className="min-h-[36px] px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+              >
+                {language === 'ha' ? 'Shiga Video' : 'Join Video'}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Invite Link Banner (Group Chats & Channels) */}
         {activeInviteRoom &&
