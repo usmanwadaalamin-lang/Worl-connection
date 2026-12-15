@@ -24,7 +24,9 @@ import {
   ExternalLink,
   Film,
   FolderOpen,
+  Gift,
   HardDrive,
+  Headphones,
   ImagePlus,
   Languages,
   Link2,
@@ -35,6 +37,7 @@ import {
   Megaphone,
   MessageSquarePlus,
   Mic,
+  NotebookPen,
   Phone,
   Plus,
   ReceiptText,
@@ -46,6 +49,8 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  TrendingUp,
+  Trophy,
   Upload,
   UserPlus,
   Users,
@@ -55,6 +60,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { ArenaTabId } from '../lib/growthHub';
 import {
   ActiveConversation,
   CallType,
@@ -180,6 +186,7 @@ interface ChatViewProps {
   onStartCall: (peer: UserProfile, callType: CallType) => void;
   onOpenAdminDriveStudio?: () => void;
   onOpenChannelGroupBot?: (targetKind?: 'channel' | 'group', targetId?: string) => void;
+  onOpenArena?: (subTab: ArenaTabId) => void;
   groupAutoReplyMap?: Record<string, boolean>;
   liveShareSession: ActiveLiveShareSession | null;
   liveShareStartingPeerId: string | null;
@@ -293,6 +300,7 @@ export function ChatView({
   onStartCall,
   onOpenAdminDriveStudio,
   onOpenChannelGroupBot,
+  onOpenArena,
   groupAutoReplyMap,
   liveShareSession,
   liveShareStartingPeerId,
@@ -3152,6 +3160,32 @@ export function ChatView({
               <span className="truncate">{t.newChannelAction}</span>
             </button>
           </div>
+          {onOpenArena && (
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pt-0.5">
+              {(
+                [
+                  { id: 'quiz', label: language === 'ha' ? 'Quiz & Rank' : 'Quiz & Rank', icon: Trophy },
+                  { id: 'market', label: language === 'ha' ? 'Kasuwa' : 'Market', icon: TrendingUp },
+                  { id: 'spaces', label: language === 'ha' ? 'Audio Live' : 'Audio Live', icon: Headphones },
+                  { id: 'referral', label: language === 'ha' ? 'Gayyata' : 'Rewards', icon: Gift },
+                  { id: 'journal', label: language === 'ha' ? 'Journal' : 'Journal', icon: NotebookPen },
+                ] as const
+              ).map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onOpenArena(item.id)}
+                    className="min-h-[32px] px-2.5 rounded-xl bg-slate-100/90 dark:bg-slate-800/80 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 text-slate-700 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-300 text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  >
+                    <Icon className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {isAdmin && onOpenAdminDriveStudio && (
             <button
               type="button"

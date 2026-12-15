@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import {
   Check,
   Clock,
+  Gift,
+  Headphones,
   Link2,
   Loader2,
   Lock,
@@ -14,6 +16,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { ArenaTabId } from '../lib/growthHub';
 import {
   FriendRequestItem,
   GroupRoom,
@@ -44,6 +47,7 @@ interface CommunitiesViewProps {
   onSendFriendRequest: (userId: string) => void;
   onConfirmFriendRequest: (requesterId: string) => void;
   onRemoveFriendOrRequest: (targetUserId: string) => void;
+  onOpenArena?: (subTab: ArenaTabId) => void;
   onShowToast?: (msg: string) => void;
 }
 
@@ -63,6 +67,7 @@ export function CommunitiesView({
   onSendFriendRequest,
   onConfirmFriendRequest,
   onRemoveFriendOrRequest,
+  onOpenArena,
   onShowToast,
 }: CommunitiesViewProps) {
   const [query, setQuery] = useState('');
@@ -214,6 +219,27 @@ export function CommunitiesView({
             className="w-full min-h-[44px] pl-10 pr-4 rounded-2xl bg-slate-100/90 dark:bg-slate-800/85 border border-transparent focus:border-emerald-500/40 focus:bg-white dark:focus:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 transition-all"
           />
         </div>
+
+        {onOpenArena && (
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => onOpenArena('referral')}
+              className="min-h-[40px] px-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Gift className="w-4 h-4 shrink-0" />
+              <span className="truncate">Referral &amp; Rewards</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenArena('spaces')}
+              className="min-h-[40px] px-3 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Headphones className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span className="truncate">Live Audio Spaces</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Section 1: Friend Requests (Buƙatar ƙara aboki -> Tabbatar / Goge) */}

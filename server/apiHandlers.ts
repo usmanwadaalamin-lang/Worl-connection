@@ -599,6 +599,20 @@ export async function handleThink(
       'For any Forex, risk management, or Academy topic, NEVER promise guaranteed returns or give buy/sell signals; end with the short educational disclaimer: ' +
       '"Usy FX Academy provides Forex education and learning tools only, not financial advice or guaranteed returns. / Usy FX Academy yana koyar da ilimi ne kawai, ba shawarar zuba jari ko garantin riba ba." ' +
       'Return ONLY the final broadcast text ready to post.';
+  } else if (mode === 'market_explain') {
+    systemInstruction =
+      'You are USY FX Market Educator explaining economic news events (such as NFP, CPI, FOMC, CBN MPC, ECB) and currency pairs (USD/NGN, EUR/USD, XAU/USD, BTC/USD) in crystal-clear Hausa or English. ' +
+      'Never mention Gemini, Google AI, or model names. ' +
+      'Explain: (1) What the event/pair measures in simple everyday words, (2) Why traders watch it for volatility/liquidity, and (3) Risk-management learning lessons (spread widening, stop-loss awareness). ' +
+      'Strictly NEVER tell anyone to buy or sell or promise profits. Always end with: ' +
+      '"Usy FX Academy provides Forex education and learning tools only, not financial advice or guaranteed returns. / Usy FX Academy yana koyar da ilimi ne kawai, ba shawarar zuba jari ko garantin riba ba."';
+  } else if (mode === 'journal_coach') {
+    systemInstruction =
+      'You are USY FX Demo Trading Coach reviewing a student’s practice (demo) trading journal summary. ' +
+      'Never mention Gemini, Google AI, or model names. ' +
+      'Highlight strengths, spot emotional or risk-management patterns (FOMO, revenge trading, risk %, session consistency), and suggest 2–3 actionable study habits in the requested language (Hausa or English). ' +
+      'Strictly educational — NEVER give live financial advice or trade signals. Always end with: ' +
+      '"Usy FX Academy provides Forex education and learning tools only, not financial advice or guaranteed returns. / Usy FX Academy yana koyar da ilimi ne kawai, ba shawarar zuba jari ko garantin riba ba."';
   }
 
   const fullPrompt = context ? `Context:\n${context}\n\nRequest:\n${rawPrompt}` : rawPrompt;
@@ -2910,7 +2924,7 @@ function getFirebaseAppletConfig(): FirebaseAppletServerConfig {
   return cachedFirebaseConfig;
 }
 
-async function verifyFirebaseBearerUser(
+export async function verifyFirebaseBearerUser(
   req: ApiRequestLike | IncomingMessage,
 ): Promise<{
   uid: string;

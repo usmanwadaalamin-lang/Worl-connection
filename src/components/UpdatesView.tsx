@@ -2,14 +2,20 @@ import { useState } from 'react';
 import {
   Crown,
   ExternalLink,
+  Gift,
+  Headphones,
   Image as ImageIcon,
   Lock,
   Megaphone,
+  NotebookPen,
   Plus,
   Sparkles,
+  TrendingUp,
+  Trophy,
   Tv,
   Video,
 } from 'lucide-react';
+import { ArenaTabId } from '../lib/growthHub';
 import { ChannelRoom, Post, SponsoredPost, UserProfile, VerifiedBadgeItem } from '../types/social';
 import { Translations } from '../lib/i18n';
 import { Avatar } from './Avatar';
@@ -41,6 +47,7 @@ interface UpdatesViewProps {
   onDeletePost?: (post: Post) => Promise<void>;
   subTab?: 'community' | 'youtube';
   onSubTabChange?: (subTab: 'community' | 'youtube') => void;
+  onOpenArena?: (subTab: ArenaTabId) => void;
   verifiedBadges?: Record<string, VerifiedBadgeItem>;
 }
 
@@ -67,6 +74,7 @@ export function UpdatesView({
   onDeletePost,
   subTab,
   onSubTabChange,
+  onOpenArena,
   verifiedBadges,
 }: UpdatesViewProps) {
   const [internalSubTab, setInternalSubTab] = useState<'community' | 'youtube'>('community');
@@ -126,6 +134,33 @@ export function UpdatesView({
           <span className="truncate">{t.youtubeVideosSubTab}</span>
         </button>
       </div>
+
+      {onOpenArena && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/90 rounded-2xl p-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {(
+            [
+              { id: 'quiz', label: 'Quiz & Leaderboard', icon: Trophy },
+              { id: 'market', label: 'Market & News', icon: TrendingUp },
+              { id: 'spaces', label: 'Audio Spaces', icon: Headphones },
+              { id: 'referral', label: 'Referral & Rewards', icon: Gift },
+              { id: 'journal', label: 'Trade Journal', icon: NotebookPen },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onOpenArena(item.id)}
+                className="min-h-[38px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 text-xs font-semibold text-slate-800 dark:text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Icon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {updatesSubTab === 'youtube' ? (
         <YouTubeWatchTab t={t} />

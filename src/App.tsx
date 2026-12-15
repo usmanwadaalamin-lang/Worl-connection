@@ -23,6 +23,7 @@ import {
   Plus,
   Sheet,
   Store,
+  Trophy,
   Tv,
   User as UserIcon,
   Users,
@@ -119,7 +120,21 @@ import { AdminBusinessLedger } from './components/admin/AdminBusinessLedger';
 import { DeveloperApiModal } from './components/admin/DeveloperApiModal';
 import { ChannelGroupBotModal } from './components/ChannelGroupBotModal';
 import { UsyFxAcademyClassroom } from './components/academy/UsyFxAcademyClassroom';
+import { UsyFxArenaView } from './components/UsyFxArenaView';
+import {
+  DataPromoAdminModal,
+  LowDataPromoBanner,
+} from './components/LowDataPromoBanner';
 import { EducationalDisclaimer } from './components/EducationalDisclaimer';
+import {
+  ArenaTabId,
+  capturePendingReferralFromUrl,
+  claimReferralOnServer,
+  clearPendingReferralUid,
+  DataPromoConfig,
+  DEFAULT_DATA_PROMO_CONFIG,
+  fetchDataPromoConfig,
+} from './lib/growthHub';
 import {
   BotScheduleItem,
   BotTargetKind,
@@ -256,6 +271,16 @@ export default function App() {
     kind?: BotTargetKind;
     id?: string;
   }>({});
+  const [arenaSubTab, setArenaSubTab] = useState<ArenaTabId>('quiz');
+  const [dataPromoConfig, setDataPromoConfig] = useState<DataPromoConfig>(
+    () => ({ ...DEFAULT_DATA_PROMO_CONFIG }),
+  );
+  const [dataPromoModalOpen, setDataPromoModalOpen] = useState(false);
+  const [dataPromoPreview, setDataPromoPreview] = useState(false);
+  const [pendingReferralUid, setPendingReferralUid] = useState<string | null>(
+    () => capturePendingReferralFromUrl(),
+  );
+  const claimedReferralRef = useRef<string | null>(null);
   const [botSchedules, setBotSchedules] = useState<BotScheduleItem[]>([]);
   const [groupAutoReplyMap, setGroupAutoReplyMap] = useState<
     Record<string, boolean>
@@ -1813,6 +1838,20 @@ export default function App() {
     setAdminDriveStudioOpen(false);
   });
 
+  useBackHandler(isAuthedShell && isOwnerAdmin && dataPromoModalOpen, () => {
+    setDataPromoModalOpen(false);
+  });
+
+  useEffect(() => {
+    let active = true;
+    void fetchDataPromoConfig().then((cfg) => {
+      if (active) setDataPromoConfig(cfg);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const openLegalPage = (kind: LegalDocKind) => {
     const nextPath = kind === 'privacy' ? '/privacy' : '/terms';
     if (window.location.pathname !== nextPath) {
@@ -1864,6 +1903,48 @@ export default function App() {
     setBotSchedules(loadBotSchedules(currentUser.id));
     setGroupAutoReplyMap(loadGroupAutoReplyMap(currentUser.id));
   }, [authReady, authUser, isEmailVerified, currentUser.id]);
+
+  // Referral & Rewards claim after authentication
+  useEffect(() => {
+    if (
+      !authReady ||
+      !authUser ||
+      !isEmailVerified ||
+      profileReadyUid !== authUser.uid ||
+      !pendingReferralUid
+    ) {
+      return;
+    }
+    if (claimedReferralRef.current === authUser.uid) return;
+    claimedReferralRef.current = authUser.uid;
+    const referrerUid = pendingReferralUid;
+    clearPendingReferralUid();
+    setPendingReferralUid(null);
+
+    void claimReferralOnServer({
+      referrerUid,
+      referredUid: authUser.uid,
+      referredName: currentUser.name,
+      referredHandle: currentUser.handle,
+    }).then((res) => {
+      if (res.ok && !res.alreadyClaimed && res.welcomeBonusXp) {
+        setToast(
+          settings.language === 'ha'
+            ? `An karɓi gayyatarka! Ka samu +${res.welcomeBonusXp} XP na maraba.`
+            : `Referral linked! You received +${res.welcomeBonusXp} welcome XP.`,
+        );
+      }
+    });
+  }, [
+    authReady,
+    authUser,
+    isEmailVerified,
+    profileReadyUid,
+    pendingReferralUid,
+    currentUser.name,
+    currentUser.handle,
+    settings.language,
+  ]);
 
   // Bot #2: Automatic Channel & Group Schedule Runner
   useEffect(() => {
@@ -1959,6 +2040,12 @@ export default function App() {
     t,
     onToast: (msg) => setToast(msg),
   });
+
+  const openArena = useCallback((subTab: ArenaTabId = 'quiz') => {
+    setArenaSubTab(subTab);
+    setMobileThreadOpen(false);
+    setTab('arena');
+  }, []);
 
   if (legalPage) {
     return (
@@ -2519,7 +2606,7 @@ export default function App() {
         className={`w-full max-w-[1600px] mx-auto ${
           tab === 'chat'
             ? 'flex-1 min-h-0 flex flex-col lg:grid lg:flex-none lg:grid-cols-[248px_minmax(0,1fr)] items-stretch lg:items-start'
-            : tab === 'academy' || tab === 'ledger'
+            : tab === 'academy' || tab === 'ledger' || tab === 'arena'
               ? 'grid grid-cols-1 items-start lg:grid-cols-[248px_minmax(0,1fr)]'
               : 'grid grid-cols-1 items-start lg:grid-cols-[248px_minmax(0,1fr)] xl:grid-cols-[248px_minmax(0,1fr)_312px]'
         } ${
@@ -2672,6 +2759,29 @@ export default function App() {
                   <span className="truncate">Usy FX {t.navAcademy}</span>
                 </button>
 
+                <button
+                  type="button"
+                  onClick={() => openArena('quiz')}
+                  className={`w-full min-h-[38px] px-3 rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-2.5 whitespace-nowrap ${
+                    tab === 'arena'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Trophy
+                    className={`w-4 h-4 shrink-0 ${
+                      tab === 'arena'
+                        ? 'text-white'
+                        : 'text-emerald-600 dark:text-emerald-400'
+                    }`}
+                  />
+                  <span className="truncate">
+                    {settings.language === 'ha'
+                      ? 'Arena · Kasuwa & Spaces'
+                      : 'Arena · Market & Spaces'}
+                  </span>
+                </button>
+
                 {isAdminUser && (
                   <button
                     type="button"
@@ -2813,6 +2923,19 @@ export default function App() {
         >
           {!isMobileChatThread && (
             <div className={tab === 'chat' ? 'shrink-0 px-3 pt-2 lg:px-0 lg:pt-0 empty:hidden' : 'empty:hidden'}>
+              <LowDataPromoBanner
+                config={dataPromoConfig}
+                language={settings.language}
+                dataTransactions={dataTransactions}
+                wallet={dataWallet}
+                forcePreview={dataPromoPreview}
+                onDismissPreview={() => setDataPromoPreview(false)}
+                onOpenBuyData={() => {
+                  setDataPromoPreview(false);
+                  setBuyDataInitialFund(false);
+                  setBuyDataModalOpen(true);
+                }}
+              />
               <PWAInstallBanner pwa={pwa} t={t} />
               {!pwa.showInstallBanner && (
                 <NotificationPromptBanner
@@ -2883,6 +3006,7 @@ export default function App() {
                 setBotModalInitialTarget({ kind: targetKind, id: targetId });
                 setBotModalOpen(true);
               }}
+              onOpenArena={openArena}
               groupAutoReplyMap={groupAutoReplyMap}
               liveShareSession={chatLiveLocation.activeShare}
               liveShareStartingPeerId={chatLiveLocation.startingPeerId}
@@ -2930,7 +3054,24 @@ export default function App() {
               onDeletePost={handleDeletePost}
               subTab={updatesSubTab}
               onSubTabChange={setUpdatesSubTab}
+              onOpenArena={openArena}
               verifiedBadges={verifiedBadges}
+            />
+          )}
+
+          {tab === 'arena' && (
+            <UsyFxArenaView
+              currentUser={currentUser}
+              users={users}
+              channels={channels}
+              groups={groups}
+              verifiedBadges={verifiedBadges}
+              isAdmin={isOwnerAdmin}
+              language={settings.language}
+              activeSubTab={arenaSubTab}
+              onSubTabChange={setArenaSubTab}
+              onBack={() => setTab('chat')}
+              onShowToast={(msg) => setToast(msg)}
             />
           )}
 
@@ -2988,6 +3129,7 @@ export default function App() {
               onRemoveFriendOrRequest={(id) =>
                 void handleRemoveFriendOrRequest(id)
               }
+              onOpenArena={openArena}
               onShowToast={(msg) => setToast(msg)}
             />
           )}
@@ -3018,6 +3160,9 @@ export default function App() {
               adminPayoutRequests={adminPayoutRequests}
               paidChannelsCount={paidChannelsCount}
               onOpenSponsoredModal={() => setSponsoredModalOpen(true)}
+              onOpenDataPromoModal={
+                isOwnerAdmin ? () => setDataPromoModalOpen(true) : undefined
+              }
               onOpenDeveloperApi={
                 isAdminUser ? () => setDeveloperApiModalOpen(true) : undefined
               }
@@ -3025,6 +3170,7 @@ export default function App() {
                 setBotModalInitialTarget({});
                 setBotModalOpen(true);
               }}
+              onOpenArena={openArena}
               settings={settings}
               t={t}
               onUpdateProfile={handleUpdateProfile}
@@ -3073,7 +3219,7 @@ export default function App() {
         </main>
 
         {/* Desktop Right Rail (shown on feed/communities/notifications/profile tabs so ChatView, Academy & Ledger stay wide) */}
-        {tab !== 'chat' && tab !== 'academy' && tab !== 'ledger' && (
+        {tab !== 'chat' && tab !== 'academy' && tab !== 'ledger' && tab !== 'arena' && (
           <DeepThinkPanel
             users={users}
             currentUserId={currentUser.id}
@@ -3296,6 +3442,19 @@ export default function App() {
             setMobileThreadOpen(true);
             setTab('chat');
           }}
+          onToast={(msg) => setToast(msg)}
+        />
+      )}
+
+      {/* Admin Low-Data Promo Banner Manager */}
+      {isOwnerAdmin && (
+        <DataPromoAdminModal
+          isOpen={dataPromoModalOpen}
+          config={dataPromoConfig}
+          language={settings.language}
+          onClose={() => setDataPromoModalOpen(false)}
+          onUpdated={(next) => setDataPromoConfig(next)}
+          onTriggerPreview={() => setDataPromoPreview(true)}
           onToast={(msg) => setToast(msg)}
         />
       )}

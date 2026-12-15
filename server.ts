@@ -22,6 +22,11 @@ import {
   handleVerifyReceipt,
   handleYouTube,
 } from './server/apiHandlers.ts';
+import {
+  handleAudioSpaces,
+  handleGrowthHub,
+  handleMarketPulse,
+} from './server/growthHandlers.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -82,6 +87,11 @@ async function startServer() {
   app.get('/api/youtube', handleYouTube);
   app.all('/api/bills', handleBills);
   app.all('/api/pro-ai', handleProAi);
+  app.all('/api/market-pulse', handleMarketPulse);
+  app.all('/api/growth', handleGrowthHub);
+  app.all('/api/growth/*', handleGrowthHub);
+  app.all('/api/spaces', handleAudioSpaces);
+  app.all('/api/spaces/*', handleAudioSpaces);
   app.all('/api/v1', handleDeveloperApi);
   app.all('/api/v1/*', handleDeveloperApi);
 

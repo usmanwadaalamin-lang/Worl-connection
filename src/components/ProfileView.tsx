@@ -18,11 +18,14 @@ import {
   Store,
   Sun,
   Trash2,
+  Trophy,
   Upload,
   Volume2,
   VolumeX,
+  Wifi,
   X,
 } from 'lucide-react';
+import { ArenaTabId } from '../lib/growthHub';
 import {
   AppSettings,
   CreatorEarningsSummary,
@@ -51,8 +54,10 @@ interface ProfileViewProps {
   userPosts: Post[];
   isAdmin?: boolean;
   onOpenSponsoredModal?: () => void;
+  onOpenDataPromoModal?: () => void;
   onOpenDeveloperApi?: () => void;
   onOpenChannelGroupBot?: () => void;
+  onOpenArena?: (subTab: ArenaTabId) => void;
   creatorEarnings?: CreatorEarningsSummary | null;
   payoutRequests?: PayoutRequestItem[];
   adminPayoutRequests?: PayoutRequestItem[];
@@ -85,8 +90,10 @@ export function ProfileView({
   userPosts,
   isAdmin,
   onOpenSponsoredModal,
+  onOpenDataPromoModal,
   onOpenDeveloperApi,
   onOpenChannelGroupBot,
+  onOpenArena,
   creatorEarnings,
   payoutRequests = [],
   adminPayoutRequests = [],
@@ -385,6 +392,24 @@ export function ProfileView({
             </button>
           )}
 
+          {isAdmin && onOpenDataPromoModal && (
+            <button
+              type="button"
+              onClick={onOpenDataPromoModal}
+              className="w-full min-h-[48px] px-2 flex items-center justify-between text-sm font-semibold text-amber-700 dark:text-amber-400 hover:opacity-85 transition-opacity"
+            >
+              <span className="inline-flex items-center gap-3">
+                <Wifi className="w-4 h-4" />
+                <span>
+                  {settings.language === 'ha'
+                    ? 'Tallan Data (Low-Data Ad)'
+                    : 'Low-Data Promo Banner'}
+                </span>
+              </span>
+              <span className="text-xs text-slate-400">Auto-Ad</span>
+            </button>
+          )}
+
           {onOpenDeveloperApi && (
             <button
               type="button"
@@ -418,6 +443,24 @@ export function ProfileView({
                 </span>
               </span>
               <span className="text-xs text-slate-400">Auto-Post</span>
+            </button>
+          )}
+
+          {onOpenArena && (
+            <button
+              type="button"
+              onClick={() => onOpenArena('quiz')}
+              className="w-full min-h-[48px] px-2 flex items-center justify-between text-sm font-semibold text-emerald-700 dark:text-emerald-400 hover:opacity-85 transition-opacity"
+            >
+              <span className="inline-flex items-center gap-3">
+                <Trophy className="w-4 h-4" />
+                <span>
+                  {settings.language === 'ha'
+                    ? 'USY FX Arena (Quiz, Kasuwa, Audio, Gayyata)'
+                    : 'USY FX Arena (Quiz, Market, Spaces, Rewards)'}
+                </span>
+              </span>
+              <span className="text-xs text-slate-400">5-in-1</span>
             </button>
           )}
 

@@ -3,7 +3,9 @@ export type ThinkMode =
   | 'analyze_post'
   | 'draft_post'
   | 'support_bot'
-  | 'channel_bot';
+  | 'channel_bot'
+  | 'market_explain'
+  | 'journal_coach';
 
 export interface ThinkHistoryTurn {
   role: 'user' | 'model';

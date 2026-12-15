@@ -1,4 +1,4 @@
-export type TabId = 'chat' | 'updates' | 'academy' | 'communities' | 'notifications' | 'profile' | 'ledger';
+export type TabId = 'chat' | 'updates' | 'academy' | 'arena' | 'communities' | 'notifications' | 'profile' | 'ledger';
 
 export type ActiveConversation =
   | { kind: 'deep_think' }
