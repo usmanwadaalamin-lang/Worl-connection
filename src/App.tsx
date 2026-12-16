@@ -17,6 +17,7 @@ import {
   GraduationCap,
   HardDrive,
   KeyRound,
+  LayoutGrid,
   Loader2,
   LogOut,
   MessageSquare,
@@ -28,6 +29,7 @@ import {
   User as UserIcon,
   Users,
   Wifi,
+  X,
 } from 'lucide-react';
 import {
   ActiveConversation,
@@ -253,6 +255,7 @@ export default function App() {
   const [activeConversation, setActiveConversation] =
     useState<ActiveConversation>({ kind: 'deep_think' });
   const [mobileThreadOpen, setMobileThreadOpen] = useState(false);
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
   const [buyDataModalOpen, setBuyDataModalOpen] = useState(false);
   const [buyDataInitialFund, setBuyDataInitialFund] = useState(false);
@@ -1853,6 +1856,10 @@ export default function App() {
     setDataPromoModalOpen(false);
   });
 
+  useBackHandler(isAuthedShell && mobileToolsOpen, () => {
+    setMobileToolsOpen(false);
+  });
+
   useEffect(() => {
     let active = true;
     void fetchDataPromoConfig().then((cfg) => {
@@ -2454,179 +2461,90 @@ export default function App() {
 
       {/* Modern Compact Sticky Top Bar (hidden inside active chat thread for full-screen chat) */}
       {!isMobileChatThread && (
-        <header className="lg:hidden sticky top-0 z-30 shrink-0 h-14 px-2.5 sm:px-5 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-b border-slate-200/70 dark:border-slate-800/80 flex items-center justify-between gap-1.5 sm:gap-2 overflow-hidden">
+        <header className="lg:hidden sticky top-0 z-30 shrink-0 h-14 px-3 sm:px-5 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-b border-slate-200/70 dark:border-slate-800/80 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => {
               setMobileThreadOpen(false);
               setTab('chat');
             }}
-            className="inline-flex items-center gap-1.5 sm:gap-2 text-left min-w-0 flex-1"
+            className="inline-flex items-center gap-2 text-left min-w-0 shrink"
           >
             <img
               src="/pwa-192x192.png"
               alt=""
               aria-hidden="true"
-              className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg sm:rounded-xl object-cover ring-1 ring-emerald-500/20 shadow-xs shrink-0"
+              className="w-7 h-7 rounded-xl object-cover ring-1 ring-emerald-500/20 shadow-xs shrink-0"
             />
-            <span className="font-display text-[15px] sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 truncate">
+            <span className="font-display text-base sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 truncate">
               {t.appName}
             </span>
           </button>
 
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setServicesHubOpen(true)}
               aria-label={t.servicesHubNavBtn}
               title={t.servicesHubNavBtn}
-              className={`min-h-[38px] min-w-[38px] sm:min-h-[40px] sm:min-w-[40px] sm:px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
+              className={`min-h-[40px] min-w-[40px] sm:px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
                 servicesHubOpen && activeServiceTab !== 'courses'
                   ? 'bg-emerald-600 text-white shadow-xs'
                   : 'bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-700/80'
               }`}
             >
-              <Store className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <Store
+                className={`w-4 h-4 shrink-0 ${
+                  servicesHubOpen && activeServiceTab !== 'courses'
+                    ? 'text-white'
+                    : 'text-amber-600 dark:text-amber-400'
+                }`}
+              />
               <span className="hidden md:inline">{t.servicesHubNavBtn}</span>
             </button>
 
-            {isAdminUser && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileThreadOpen(false);
-                  setTab('ledger');
-                }}
-                aria-label={t.adminLedgerNavBtn}
-                title={t.adminLedgerNavBtn}
-                className={`min-h-[38px] min-w-[38px] sm:min-h-[40px] sm:min-w-[40px] sm:px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
-                  tab === 'ledger'
-                    ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60'
-                }`}
-              >
-                <Sheet className="w-4 h-4 shrink-0" />
-                <span className="hidden md:inline">{t.navLedger}</span>
-              </button>
-            )}
-
-            {isAdminUser && (
-              <button
-                type="button"
-                onClick={() => setDeveloperApiModalOpen(true)}
-                aria-label="Developer API & Keys"
-                title="Developer API & Keys"
-                className={`min-h-[38px] min-w-[38px] sm:min-h-[40px] sm:min-w-[40px] sm:px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
-                  developerApiModalOpen
-                    ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'bg-slate-100/90 dark:bg-slate-800/90 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/50'
-                }`}
-              >
-                <KeyRound className="w-4 h-4 shrink-0" />
-                <span className="hidden md:inline">API</span>
-              </button>
-            )}
-
             <button
               type="button"
-              onClick={() => {
-                setBotModalInitialTarget({});
-                setBotModalOpen(true);
-              }}
-              aria-label="USY FX Bot"
-              title="USY FX Bot"
-              className={`min-h-[38px] min-w-[38px] sm:min-h-[40px] sm:min-w-[40px] sm:px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
-                botModalOpen
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'bg-slate-100/90 dark:bg-slate-800/90 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/50'
-              }`}
-            >
-              <Bot className="w-4 h-4 shrink-0" />
-              <span className="hidden md:inline">Bot</span>
-            </button>
-
-            {isOwnerAdmin && (
-              <button
-                type="button"
-                onClick={() => setAdminDriveStudioOpen(true)}
-                aria-label={t.adminDriveStudioTitle}
-                title={t.adminDriveStudioTitle}
-                className={`min-h-[38px] min-w-[38px] sm:min-h-[40px] sm:min-w-[40px] sm:px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
-                  adminDriveStudioOpen
-                    ? 'bg-sky-600 text-white shadow-xs'
-                    : 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 hover:bg-sky-100 dark:hover:bg-sky-900/60'
-                }`}
-              >
-                <HardDrive className="w-4 h-4 shrink-0" />
-                <span className="hidden md:inline">{t.adminDriveStudioBtn}</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                setMobileThreadOpen(false);
-                setTab('academy');
-              }}
-              aria-label={t.navAcademy}
-              title={t.navAcademy}
-              className={`min-h-[38px] min-w-[38px] sm:min-h-[40px] sm:min-w-[40px] sm:px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
-                tab === 'academy'
+              onClick={() => openArena('quiz')}
+              aria-label="USY FX Arena"
+              title="USY FX Arena"
+              className={`min-h-[40px] min-w-[40px] sm:px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
+                tab === 'arena'
                   ? 'bg-emerald-600 text-white shadow-xs'
                   : 'bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-700/80'
               }`}
             >
-              <GraduationCap
+              <Trophy
                 className={`w-4 h-4 shrink-0 ${
-                  tab === 'academy'
+                  tab === 'arena'
                     ? 'text-white'
                     : 'text-emerald-600 dark:text-emerald-400'
                 }`}
               />
-              <span className="hidden md:inline">{t.navAcademy}</span>
+              <span className="hidden md:inline">Arena</span>
             </button>
 
             <button
               type="button"
-              onClick={() => {
-                setBuyDataInitialFund(false);
-                setBuyDataModalOpen(true);
-              }}
-              aria-label={t.buyDataNavBtn}
-              title={t.buyDataNavBtn}
+              onClick={() => setMobileToolsOpen(true)}
+              aria-label={settings.language === 'ha' ? 'Dukkan Kayan Aiki' : 'All Tools'}
+              title={settings.language === 'ha' ? 'Dukkan Kayan Aiki' : 'All Tools'}
               className={`min-h-[40px] min-w-[40px] sm:px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
-                buyDataModalOpen
+                mobileToolsOpen ||
+                botModalOpen ||
+                buyDataModalOpen ||
+                developerApiModalOpen ||
+                adminDriveStudioOpen ||
+                tab === 'ledger' ||
+                (tab === 'updates' && updatesSubTab === 'youtube')
                   ? 'bg-emerald-600 text-white shadow-xs'
                   : 'bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-700/80'
               }`}
             >
-              <Wifi className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-              <span className="hidden sm:inline">{t.buyDataNavBtn}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setUpdatesSubTab('youtube');
-                setMobileThreadOpen(false);
-                setTab('updates');
-              }}
-              aria-label={t.youtubeVideosSubTab}
-              title={t.youtubeVideosSubTab}
-              className={`min-h-[40px] min-w-[40px] sm:px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
-                tab === 'updates' && updatesSubTab === 'youtube'
-                  ? 'bg-rose-600 text-white shadow-xs'
-                  : 'bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-700/80'
-              }`}
-            >
-              <Tv
-                className={`w-4 h-4 shrink-0 ${
-                  tab === 'updates' && updatesSubTab === 'youtube'
-                    ? 'text-white'
-                    : 'text-rose-600 dark:text-rose-400'
-                }`}
-              />
-              <span className="hidden md:inline">YouTube</span>
+              <LayoutGrid className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">
+                {settings.language === 'ha' ? 'Kayan Aiki' : 'Tools'}
+              </span>
             </button>
 
             <button
@@ -3335,6 +3253,202 @@ export default function App() {
           );
         })}
         </nav>
+      )}
+
+      {/* Mobile Quick Tools Bottom Sheet (keeps top bar uncluttered and prevents overflow on narrow phones) */}
+      {mobileToolsOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center"
+          onClick={() => setMobileToolsOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={settings.language === 'ha' ? 'Dukkan Kayan Aiki' : 'All Tools & Shortcuts'}
+            className="w-full sm:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl border-t sm:border border-slate-200 dark:border-slate-800 p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto sm:hidden" />
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
+                  {settings.language === 'ha' ? 'Kayan Aiki da Ayyuka' : 'Tools & Services'}
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {settings.language === 'ha'
+                    ? 'Zaɓi sashen da kake son buɗewa cikin sauƙi'
+                    : 'Open any feature cleanly without crowding the screen'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileToolsOpen(false)}
+                aria-label="Close"
+                className="min-h-[40px] min-w-[40px] rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileToolsOpen(false);
+                  setServicesHubOpen(true);
+                }}
+                className="min-h-[56px] px-3 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left transition-colors"
+              >
+                <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <Store className="w-4 h-4" />
+                </div>
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                  {t.servicesHubNavBtn}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileToolsOpen(false);
+                  setBuyDataInitialFund(false);
+                  setBuyDataModalOpen(true);
+                }}
+                className="min-h-[56px] px-3 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left transition-colors"
+              >
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <Wifi className="w-4 h-4" />
+                </div>
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                  {t.buyDataNavBtn}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileToolsOpen(false);
+                  openArena('quiz');
+                }}
+                className="min-h-[56px] px-3 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left transition-colors"
+              >
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <Trophy className="w-4 h-4" />
+                </div>
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                  USY FX Arena
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileToolsOpen(false);
+                  setMobileThreadOpen(false);
+                  setTab('academy');
+                }}
+                className="min-h-[56px] px-3 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left transition-colors"
+              >
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <GraduationCap className="w-4 h-4" />
+                </div>
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                  {t.navAcademy}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileToolsOpen(false);
+                  setUpdatesSubTab('youtube');
+                  setMobileThreadOpen(false);
+                  setTab('updates');
+                }}
+                className="min-h-[56px] px-3 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left transition-colors"
+              >
+                <div className="w-9 h-9 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                  <Tv className="w-4 h-4" />
+                </div>
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                  {t.youtubeVideosSubTab}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileToolsOpen(false);
+                  setBotModalInitialTarget({});
+                  setBotModalOpen(true);
+                }}
+                className="min-h-[56px] px-3 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left transition-colors"
+              >
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <Bot className="w-4 h-4" />
+                </div>
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                  USY FX Bot
+                </span>
+              </button>
+
+              {isAdminUser && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileToolsOpen(false);
+                    setMobileThreadOpen(false);
+                    setTab('ledger');
+                  }}
+                  className="min-h-[56px] px-3 py-2.5 rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/80 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/40 flex items-center gap-2.5 text-left transition-colors"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                    <Sheet className="w-4 h-4" />
+                  </div>
+                  <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-200 truncate">
+                    {t.adminLedgerNavBtn}
+                  </span>
+                </button>
+              )}
+
+              {isAdminUser && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileToolsOpen(false);
+                    setDeveloperApiModalOpen(true);
+                  }}
+                  className="min-h-[56px] px-3 py-2.5 rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/80 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/40 flex items-center gap-2.5 text-left transition-colors"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                    <KeyRound className="w-4 h-4" />
+                  </div>
+                  <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-200 truncate">
+                    Developer API
+                  </span>
+                </button>
+              )}
+
+              {isOwnerAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileToolsOpen(false);
+                    setAdminDriveStudioOpen(true);
+                  }}
+                  className="col-span-2 min-h-[56px] px-3 py-2.5 rounded-2xl bg-sky-50/80 dark:bg-sky-950/40 border border-sky-200/80 dark:border-sky-800/80 hover:bg-sky-100/80 dark:hover:bg-sky-900/40 flex items-center gap-2.5 text-left transition-colors"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-sky-500/20 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0">
+                    <HardDrive className="w-4 h-4" />
+                  </div>
+                  <span className="text-xs font-semibold text-sky-800 dark:text-sky-200 truncate">
+                    {t.adminDriveStudioTitle}
+                  </span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Sabon Post Modal */}

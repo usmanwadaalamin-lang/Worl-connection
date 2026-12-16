@@ -33,6 +33,7 @@ const RTC_CONFIG: RTCConfiguration = {
         'stun:stun.l.google.com:19302',
         'stun:stun1.l.google.com:19302',
         'stun:stun2.l.google.com:19302',
+        'stun:stun.cloudflare.com:3478',
       ],
     },
   ],
@@ -237,10 +238,13 @@ export function CallOverlay({
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'connected') {
         setPhase('connected');
-      } else if (
-        pc.connectionState === 'failed' ||
-        pc.connectionState === 'closed'
-      ) {
+      } else if (pc.connectionState === 'failed') {
+        try {
+          pc.restartIce();
+        } catch {
+          void finishCall('ended', t.callEndedStatus);
+        }
+      } else if (pc.connectionState === 'closed') {
         void finishCall('ended', t.callEndedStatus);
       }
     };
@@ -355,13 +359,24 @@ export function CallOverlay({
 
     const startOutgoing = async () => {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: true,
-          video:
-            outgoingCall.callType === 'video'
-              ? { facingMode: 'user' }
-              : false,
-        });
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: true,
+            video:
+              outgoingCall.callType === 'video'
+                ? { facingMode: 'user' }
+                : false,
+          });
+        } catch (mediaErr) {
+          if (outgoingCall.callType === 'video') {
+            // Fall back to audio if camera is unavailable or blocked
+            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            setCamOff(true);
+          } else {
+            throw mediaErr;
+          }
+        }
         if (!active || closedRef.current) {
           stream.getTracks().forEach((tr) => tr.stop());
           return;
@@ -373,6 +388,34 @@ export function CallOverlay({
         const remoteStream = new MediaStream();
         remoteStreamRef.current = remoteStream;
         stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+
+        // Queue ICE candidates gathered before Firestore returns callId
+        const queuedLocalCandidates: Array<{
+          candidate: string;
+          sdpMid: string;
+          sdpMLineIndex: number;
+        }> = [];
+        let resolvedCallId: string | null = null;
+
+        pc.onicecandidate = (event) => {
+          if (!event.candidate || closedRef.current) return;
+          const item = {
+            candidate: event.candidate.candidate,
+            sdpMid: event.candidate.sdpMid ?? '',
+            sdpMLineIndex: event.candidate.sdpMLineIndex ?? 0,
+          };
+          if (!resolvedCallId) {
+            queuedLocalCandidates.push(item);
+            return;
+          }
+          void addFirestoreCallCandidate({
+            callId: resolvedCallId,
+            role: 'caller',
+            senderId: currentUserId,
+            recipientId: outgoingCall.peer.id,
+            ...item,
+          });
+        };
 
         pc.ontrack = (event) => {
           for (const s of event.streams) {
@@ -386,7 +429,13 @@ export function CallOverlay({
         };
         pc.onconnectionstatechange = () => {
           if (pc.connectionState === 'connected') setPhase('connected');
-          if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+          if (pc.connectionState === 'failed') {
+            try {
+              pc.restartIce();
+            } catch {
+              void finishCall('ended', t.callEndedStatus);
+            }
+          } else if (pc.connectionState === 'closed') {
             void finishCall('ended', t.callEndedStatus);
           }
         };
@@ -410,32 +459,41 @@ export function CallOverlay({
           return;
         }
 
+        resolvedCallId = callId;
         callIdRef.current = callId;
-        pc.onicecandidate = (event) => {
-          if (!event.candidate || closedRef.current) return;
-          void addFirestoreCallCandidate({
-            callId,
-            role: 'caller',
-            senderId: currentUserId,
-            recipientId: outgoingCall.peer.id,
-            candidate: event.candidate.candidate,
-            sdpMid: event.candidate.sdpMid ?? '',
-            sdpMLineIndex: event.candidate.sdpMLineIndex ?? 0,
-          });
-        };
+
+        while (queuedLocalCandidates.length > 0) {
+          const item = queuedLocalCandidates.shift();
+          if (item) {
+            void addFirestoreCallCandidate({
+              callId,
+              role: 'caller',
+              senderId: currentUserId,
+              recipientId: outgoingCall.peer.id,
+              ...item,
+            });
+          }
+        }
 
         subscribeToCallSignaling(callId, pc, 'calleeCandidates');
       } catch (err) {
         if (!active) return;
-        setErrorMsg(
-          err instanceof Error && err.name === 'NotAllowedError'
-            ? outgoingCall.callType === 'video'
-              ? t.camPermissionErr
-              : t.micPermissionErr
-            : outgoingCall.callType === 'video'
+        const errName = err instanceof Error ? err.name : '';
+        if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError' || errName === 'NotFoundError') {
+          setErrorMsg(
+            outgoingCall.callType === 'video'
               ? t.camPermissionErr
               : t.micPermissionErr,
-        );
+          );
+        } else {
+          setErrorMsg(
+            err instanceof Error && err.message.trim()
+              ? err.message
+              : outgoingCall.callType === 'video'
+                ? t.camPermissionErr
+                : t.micPermissionErr,
+          );
+        }
       }
     };
 
@@ -467,11 +525,21 @@ export function CallOverlay({
     setPhase('connecting');
     setErrorMsg(null);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video:
-          incomingCall.callType === 'video' ? { facingMode: 'user' } : false,
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video:
+            incomingCall.callType === 'video' ? { facingMode: 'user' } : false,
+        });
+      } catch (mediaErr) {
+        if (incomingCall.callType === 'video') {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          setCamOff(true);
+        } else {
+          throw mediaErr;
+        }
+      }
       if (closedRef.current) {
         stream.getTracks().forEach((tr) => tr.stop());
         return;
@@ -502,12 +570,23 @@ export function CallOverlay({
         callId: incomingCall.id,
         answerSdp: answer.sdp ?? '',
       });
-    } catch {
-      setErrorMsg(
-        incomingCall.callType === 'video'
-          ? t.camPermissionErr
-          : t.micPermissionErr,
-      );
+    } catch (err) {
+      const errName = err instanceof Error ? err.name : '';
+      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError' || errName === 'NotFoundError') {
+        setErrorMsg(
+          incomingCall.callType === 'video'
+            ? t.camPermissionErr
+            : t.micPermissionErr,
+        );
+      } else {
+        setErrorMsg(
+          err instanceof Error && err.message.trim()
+            ? err.message
+            : incomingCall.callType === 'video'
+              ? t.camPermissionErr
+              : t.micPermissionErr,
+        );
+      }
     }
   };
 

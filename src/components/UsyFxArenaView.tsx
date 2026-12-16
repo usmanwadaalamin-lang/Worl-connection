@@ -1027,7 +1027,7 @@ export const UsyFxArenaView: React.FC<UsyFxArenaViewProps> = ({
         <div
           role="tablist"
           aria-label="Arena Sections"
-          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1"
+          className="flex flex-wrap items-center gap-1.5 pt-1"
         >
           {arenaTabs.map((item) => {
             const Icon = item.icon;

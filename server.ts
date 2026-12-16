@@ -29,6 +29,7 @@ import {
 } from './server/growthHandlers.ts';
 import {
   attachGroupMeetServer,
+  handleGroupMeetHttp,
   handleGroupMeetStatus,
 } from './server/groupMeetWs.ts';
 
@@ -97,6 +98,8 @@ async function startServer() {
   app.all('/api/spaces', handleAudioSpaces);
   app.all('/api/spaces/*', handleAudioSpaces);
   app.get('/api/group-meet/status', handleGroupMeetStatus);
+  app.all('/api/group-meet/action', handleGroupMeetHttp);
+  app.all('/api/group-meet/poll', handleGroupMeetHttp);
   app.all('/api/v1', handleDeveloperApi);
   app.all('/api/v1/*', handleDeveloperApi);
 

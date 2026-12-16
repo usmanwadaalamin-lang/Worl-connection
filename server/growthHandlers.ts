@@ -779,7 +779,10 @@ export async function handleGrowthHub(
 ): Promise<void> {
   const method = (req.method || 'GET').toUpperCase();
   const parsedUrl = new URL(req.url || '/api/growth/hub', 'http://localhost');
-  const subPath = parsedUrl.pathname.replace(/^\/api\/growth\/?/, '').replace(/\/+$/, '');
+  const subParam = (parsedUrl.searchParams.get('sub') || '').replace(/^\/+|\/+$/g, '');
+  const subPath =
+    subParam ||
+    parsedUrl.pathname.replace(/^\/api\/growth\/?/, '').replace(/\/+$/, '');
   const store = loadGrowthStore();
 
   if (method === 'GET' && (subPath === '' || subPath === 'hub')) {
@@ -1237,7 +1240,10 @@ export async function handleAudioSpaces(
   }
 
   const parsedUrl = new URL(req.url || '/api/spaces', 'http://localhost');
-  const subPath = parsedUrl.pathname.replace(/^\/api\/spaces\/?/, '').replace(/\/+$/, '');
+  const subParam = (parsedUrl.searchParams.get('sub') || '').replace(/^\/+|\/+$/g, '');
+  const subPath =
+    subParam ||
+    parsedUrl.pathname.replace(/^\/api\/spaces\/?/, '').replace(/\/+$/, '');
 
   // Create new space
   if (!subPath || subPath === 'create') {

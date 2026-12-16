@@ -9,6 +9,9 @@
     },
     "api/pro-ai.ts": {
       "includeFiles": "firebase-applet-config.json"
+    },
+    "api/growth.ts": {
+      "includeFiles": "firebase-applet-config.json"
     }
   },
   "rewrites": [
@@ -35,6 +38,38 @@
     {
       "source": "/api/v1/(.*)",
       "destination": "/api/pro-ai?op=v1&endpoint=$1"
+    },
+    {
+      "source": "/api/growth",
+      "destination": "/api/growth"
+    },
+    {
+      "source": "/api/growth/(.*)",
+      "destination": "/api/growth?sub=$1"
+    },
+    {
+      "source": "/api/spaces",
+      "destination": "/api/growth?route=spaces"
+    },
+    {
+      "source": "/api/spaces/(.*)",
+      "destination": "/api/growth?route=spaces&sub=$1"
+    },
+    {
+      "source": "/api/market-pulse",
+      "destination": "/api/growth?route=market-pulse"
+    },
+    {
+      "source": "/api/group-meet/status",
+      "destination": "/api/growth?route=group-meet-status"
+    },
+    {
+      "source": "/api/group-meet/action",
+      "destination": "/api/growth?route=group-meet-http"
+    },
+    {
+      "source": "/api/group-meet/poll",
+      "destination": "/api/growth?route=group-meet-http"
     },
     {
       "source": "/((?!api/|assets/|\\.well-known/|manifest\\.json|sw\\.js|favicon\\.ico|.*\\.(?:png|jpg|jpeg|webp|svg|ico|js|css|json|html|txt|xml|woff2?)).*)",

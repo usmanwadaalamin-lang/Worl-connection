@@ -76,6 +76,7 @@ const RTC_CONFIG: RTCConfiguration = {
         'stun:stun1.l.google.com:19302',
         'stun:stun2.l.google.com:19302',
         'stun:stun3.l.google.com:19302',
+        'stun:stun.cloudflare.com:3478',
       ],
     },
   ],
@@ -142,7 +143,6 @@ function ParticipantTile({
             : 'border-slate-800'
       } ${stageMode ? 'w-full h-full min-h-[240px]' : 'w-full h-full min-h-[160px]'}`}
     >
-      {/* Always keep remote audio element mounted so audio plays even when camera is off */}
       {!isSelf && <audio ref={audioRef} autoPlay playsInline className="hidden" />}
 
       <video
@@ -181,7 +181,6 @@ function ParticipantTile({
         </div>
       )}
 
-      {/* Top status badges (screen share / raised hand / pin) */}
       <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 pointer-events-none">
         <div className="flex items-center gap-1.5 flex-wrap">
           {participant.screenSharing && (
@@ -208,7 +207,6 @@ function ParticipantTile({
         </button>
       </div>
 
-      {/* Bottom identity bar */}
       <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 pointer-events-none">
         <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/75 backdrop-blur-xs text-white text-xs font-semibold max-w-[85%] truncate">
           {participant.micMuted ? (
@@ -292,12 +290,33 @@ export function GroupMeetOverlay({
   const [showReactionsBar, setShowReactionsBar] = useState(false);
   const [floatingReactions, setFloatingReactions] = useState<FloatingReaction[]>([]);
   const [isFullscreen, setIsFullscreen] = useState(false);
-
-  // Version counter to trigger re-renders when remote streams receive tracks
   const [streamTick, setStreamTick] = useState(0);
+
+  // Refs to keep the room lifecycle effect stable across parent re-renders
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const onToastRef = useRef(onToast);
+  onToastRef.current = onToast;
+  const userMetaRef = useRef({
+    name: currentUser.name,
+    avatarUrl: currentUser.avatarUrl,
+    verified: isCurrentUserVerified,
+    groupName: group.name,
+    isHa,
+  });
+  userMetaRef.current = {
+    name: currentUser.name,
+    avatarUrl: currentUser.avatarUrl,
+    verified: isCurrentUserVerified,
+    groupName: group.name,
+    isHa,
+  };
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const transportModeRef = useRef<'ws' | 'http'>('ws');
+  const idTokenRef = useRef<string>('');
+  const httpCursorRef = useRef<number>(0);
   const peersRef = useRef<Map<string, PeerState>>(new Map());
   const localPreviewStreamRef = useRef<MediaStream>(new MediaStream());
   const micTrackRef = useRef<MediaStreamTrack | null>(null);
@@ -311,12 +330,32 @@ export function GroupMeetOverlay({
   const micMutedRef = useRef(micMuted);
   micMutedRef.current = micMuted;
 
-  const sendWs = useCallback((payload: Record<string, unknown>) => {
-    const ws = wsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(payload));
-    }
-  }, []);
+  const sendSignalPayload = useCallback(
+    (payload: Record<string, unknown>) => {
+      const ws = wsRef.current;
+      if (transportModeRef.current === 'ws' && ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(payload));
+        return;
+      }
+      if (transportModeRef.current === 'http') {
+        const token = idTokenRef.current;
+        if (!token) return;
+        void fetch('/api/group-meet/action', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            ...payload,
+            roomId: group.id,
+          }),
+        }).catch(() => {});
+      }
+    },
+    [group.id],
+  );
 
   const syncLocalPreviewStream = useCallback(() => {
     const stream = localPreviewStreamRef.current;
@@ -401,10 +440,24 @@ export function GroupMeetOverlay({
     (msg?: string) => {
       if (closedRef.current) return;
       closedRef.current = true;
+      if (transportModeRef.current === 'http' && idTokenRef.current) {
+        void fetch('/api/group-meet/action', {
+          method: 'POST',
+          keepalive: true,
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idTokenRef.current}`,
+          },
+          body: JSON.stringify({
+            type: 'leave',
+            roomId: group.id,
+          }),
+        }).catch(() => {});
+      }
       closeAllPeersAndMedia();
-      onClose(msg);
+      onCloseRef.current(msg);
     },
-    [closeAllPeersAndMedia, onClose],
+    [closeAllPeersAndMedia, group.id],
   );
 
   useBackHandler(true, () => {
@@ -467,7 +520,7 @@ export function GroupMeetOverlay({
 
       pc.onicecandidate = (event) => {
         if (!event.candidate || closedRef.current) return;
-        sendWs({
+        sendSignalPayload({
           type: 'signal',
           toUid: remoteUid,
           signalType: 'ice',
@@ -475,21 +528,27 @@ export function GroupMeetOverlay({
         });
       };
 
-      pc.onnegotiationneeded = async () => {
+      const sendOffer = async () => {
+        if (peerState.makingOffer || pc.signalingState !== 'stable') return;
         try {
           peerState.makingOffer = true;
-          await pc.setLocalDescription();
-          sendWs({
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          sendSignalPayload({
             type: 'signal',
             toUid: remoteUid,
             signalType: 'offer',
-            payload: pc.localDescription,
+            payload: pc.localDescription?.toJSON() ?? offer,
           });
         } catch {
           // Ignore transient negotiation race
         } finally {
           peerState.makingOffer = false;
         }
+      };
+
+      pc.onnegotiationneeded = () => {
+        void sendOffer();
       };
 
       pc.oniceconnectionstatechange = () => {
@@ -504,7 +563,7 @@ export function GroupMeetOverlay({
 
       return peerState;
     },
-    [currentUser.id, sendWs],
+    [currentUser.id, sendSignalPayload],
   );
 
   // Duration timer
@@ -513,16 +572,292 @@ export function GroupMeetOverlay({
     return () => window.clearInterval(timer);
   }, []);
 
-  // Initialize local media & connect WebSocket signaling room
+  // Initialize local media & connect signaling room (WS primary with automatic HTTP polling fallback)
   useEffect(() => {
+    closedRef.current = false;
     let active = true;
     let pingTimer: number | null = null;
+    let pollTimer: number | null = null;
+    let wsFallbackTimer: number | null = null;
     let speakingTimer: number | null = null;
     let audioCtx: AudioContext | null = null;
 
+    const processIncomingEvent = async (msg: Record<string, unknown>) => {
+      if (!active || closedRef.current) return;
+      const type = String(msg.type || '');
+
+      if (type === 'error') {
+        setConnState('error');
+        setErrorMsg(String(msg.error || 'Unable to connect to meeting room.'));
+        return;
+      }
+
+      if (type === 'room:state') {
+        setConnState('connected');
+        setErrorMsg(null);
+        if (wsFallbackTimer !== null) {
+          window.clearTimeout(wsFallbackTimer);
+          wsFallbackTimer = null;
+        }
+        if (typeof msg.cursor === 'number') {
+          httpCursorRef.current = msg.cursor;
+        }
+        if (typeof msg.hostUid === 'string') setHostUid(msg.hostUid);
+        if (typeof msg.startedAtMs === 'number') setStartedAtMs(msg.startedAtMs);
+        const list = Array.isArray(msg.participants)
+          ? (msg.participants as GroupMeetParticipant[])
+          : [];
+        setParticipants(list);
+        if (Array.isArray(msg.messages)) {
+          setChatMessages(msg.messages as MeetChatMessage[]);
+        }
+        for (const p of list) {
+          if (p.uid !== currentUser.id) {
+            getOrCreatePeer(p.uid);
+          }
+        }
+        return;
+      }
+
+      if (type === 'peer:joined') {
+        const p = msg.participant as GroupMeetParticipant | undefined;
+        if (!p) return;
+        if (typeof msg.hostUid === 'string') setHostUid(msg.hostUid);
+        setParticipants((prev) => {
+          const filtered = prev.filter((item) => item.uid !== p.uid);
+          return [...filtered, p];
+        });
+        if (p.uid !== currentUser.id) {
+          getOrCreatePeer(p.uid);
+        }
+        return;
+      }
+
+      if (type === 'peer:updated') {
+        const uid = String(msg.uid || '');
+        const patch = (msg.patch || {}) as Partial<GroupMeetParticipant>;
+        setParticipants((prev) =>
+          prev.map((item) => (item.uid === uid ? { ...item, ...patch } : item)),
+        );
+        return;
+      }
+
+      if (type === 'peer:left') {
+        const uid = String(msg.uid || '');
+        if (typeof msg.hostUid === 'string') setHostUid(msg.hostUid);
+        setParticipants((prev) => prev.filter((item) => item.uid !== uid));
+        const peer = peersRef.current.get(uid);
+        if (peer) {
+          peer.pc.close();
+          peersRef.current.delete(uid);
+        }
+        setPinnedUid((prev) => (prev === uid ? null : prev));
+        setStreamTick((v) => v + 1);
+        return;
+      }
+
+      if (type === 'signal') {
+        const fromUid = String(msg.fromUid || '');
+        const signalType = String(msg.signalType || '');
+        if (!fromUid || fromUid === currentUser.id) return;
+        const peer = getOrCreatePeer(fromUid);
+
+        if (signalType === 'ice') {
+          const cand = msg.payload as RTCIceCandidateInit | undefined;
+          if (!cand) return;
+          if (peer.pc.remoteDescription) {
+            await peer.pc.addIceCandidate(cand).catch(() => {});
+          } else {
+            peer.pendingCandidates.push(cand);
+          }
+          return;
+        }
+
+        if (signalType === 'offer' || signalType === 'answer') {
+          const description = msg.payload as RTCSessionDescriptionInit | undefined;
+          if (!description) return;
+          const readyForOffer =
+            !peer.makingOffer &&
+            (peer.pc.signalingState === 'stable' ||
+              peer.isSettingRemoteAnswerPending);
+          const offerCollision = description.type === 'offer' && !readyForOffer;
+          peer.ignoreOffer = !peer.polite && offerCollision;
+          if (peer.ignoreOffer) return;
+
+          try {
+            if (offerCollision && peer.polite) {
+              await peer.pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
+            }
+            peer.isSettingRemoteAnswerPending = description.type === 'answer';
+            await peer.pc.setRemoteDescription(description);
+            peer.isSettingRemoteAnswerPending = false;
+
+            while (peer.pendingCandidates.length > 0) {
+              const cand = peer.pendingCandidates.shift();
+              if (cand) {
+                await peer.pc.addIceCandidate(cand).catch(() => {});
+              }
+            }
+
+            if (description.type === 'offer') {
+              const answer = await peer.pc.createAnswer();
+              await peer.pc.setLocalDescription(answer);
+              sendSignalPayload({
+                type: 'signal',
+                toUid: fromUid,
+                signalType: 'answer',
+                payload: peer.pc.localDescription?.toJSON() ?? answer,
+              });
+            }
+          } catch {
+            peer.isSettingRemoteAnswerPending = false;
+          }
+        }
+        return;
+      }
+
+      if (type === 'chat:message') {
+        const chatMsg = msg.message as MeetChatMessage | undefined;
+        if (!chatMsg) return;
+        setChatMessages((prev) =>
+          prev.some((m) => m.id === chatMsg.id) ? prev : [...prev, chatMsg],
+        );
+        if (sidePanelRef.current !== 'chat' && chatMsg.uid !== currentUser.id) {
+          setUnreadChatCount((c) => c + 1);
+        }
+        return;
+      }
+
+      if (type === 'reaction') {
+        const rx: FloatingReaction = {
+          id: String(msg.id || Date.now()),
+          uid: String(msg.uid || ''),
+          name: String(msg.name || ''),
+          emoji: String(msg.emoji || '👍'),
+        };
+        setFloatingReactions((prev) => [...prev.slice(-8), rx]);
+        window.setTimeout(() => {
+          setFloatingReactions((prev) => prev.filter((item) => item.id !== rx.id));
+        }, 3000);
+        return;
+      }
+
+      if (type === 'host:mute') {
+        if (micTrackRef.current) {
+          micTrackRef.current.enabled = false;
+        }
+        setMicMuted(true);
+        onToastRef.current(
+          userMetaRef.current.isHa
+            ? `Jagora (${String(msg.byName || '')}) ya kashe makirufon kowa.`
+            : `Host (${String(msg.byName || '')}) muted everyone.`,
+        );
+        return;
+      }
+
+      if (type === 'room:ended') {
+        handleLeave(
+          userMetaRef.current.isHa
+            ? `An rufe taron "${userMetaRef.current.groupName}".`
+            : `Meeting ended by ${String(msg.byName || 'host')}.`,
+        );
+      }
+    };
+
+    const startHttpFallback = async (
+      idToken: string,
+      initialMicMuted: boolean,
+      initialCamOff: boolean,
+    ) => {
+      if (!active || closedRef.current || transportModeRef.current === 'http') return;
+      transportModeRef.current = 'http';
+      if (wsRef.current) {
+        try {
+          wsRef.current.close();
+        } catch {
+          // ignore
+        }
+        wsRef.current = null;
+      }
+
+      try {
+        const meta = userMetaRef.current;
+        const joinRes = await fetch('/api/group-meet/action', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            type: 'join',
+            roomId: group.id,
+            idToken,
+            name: meta.name,
+            avatarUrl: meta.avatarUrl,
+            verified: meta.verified,
+            micMuted: initialMicMuted,
+            camOff: initialCamOff,
+          }),
+        });
+        const joinData = await joinRes.json().catch(() => null);
+        if (!joinRes.ok || !joinData?.ok || !joinData?.state) {
+          throw new Error(joinData?.error || 'Unable to join meeting room.');
+        }
+        await processIncomingEvent(joinData.state as Record<string, unknown>);
+
+        const runPoll = async () => {
+          if (!active || closedRef.current || transportModeRef.current !== 'http') return;
+          try {
+            const freshToken = (await auth.currentUser?.getIdToken()) || idToken;
+            idTokenRef.current = freshToken;
+            const res = await fetch(
+              `/api/group-meet/poll?roomId=${encodeURIComponent(group.id)}&since=${httpCursorRef.current}`,
+              {
+                headers: {
+                  Accept: 'application/json',
+                  Authorization: `Bearer ${freshToken}`,
+                },
+              },
+            );
+            const data = await res.json().catch(() => null);
+            if (!active || closedRef.current) return;
+            if (res.ok && data?.ok) {
+              if (typeof data.cursor === 'number') {
+                httpCursorRef.current = data.cursor;
+              }
+              if (Array.isArray(data.participants)) {
+                setParticipants(data.participants as GroupMeetParticipant[]);
+              }
+              if (Array.isArray(data.events)) {
+                for (const evt of data.events) {
+                  await processIncomingEvent(evt as Record<string, unknown>);
+                }
+              }
+            }
+          } catch {
+            // Keep polling across transient drops
+          }
+        };
+
+        pollTimer = window.setInterval(() => {
+          void runPoll();
+        }, 1200);
+      } catch (err) {
+        if (!active || closedRef.current) return;
+        setConnState('error');
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : userMetaRef.current.isHa
+              ? 'An kasa haɗa ɗakin taron bidiyo.'
+              : 'Could not connect to live meeting room.',
+        );
+      }
+    };
+
     const startRoom = async () => {
       try {
-        // Acquire camera + mic with graceful fallbacks so anyone can join
         let acquiredStream: MediaStream | null = null;
         if (navigator.mediaDevices?.getUserMedia) {
           if (initialMode === 'video') {
@@ -556,7 +891,7 @@ export function GroupMeetOverlay({
           }
         }
 
-        if (!active) {
+        if (!active || closedRef.current) {
           acquiredStream?.getTracks().forEach((tr) => tr.stop());
           return;
         }
@@ -575,7 +910,6 @@ export function GroupMeetOverlay({
           setCamOff(initialCamOff);
           syncLocalPreviewStream();
 
-          // Local speaking level detector
           if (aTrack) {
             try {
               const AudioCtx =
@@ -592,11 +926,11 @@ export function GroupMeetOverlay({
                 src.connect(analyser);
                 const dataArr = new Uint8Array(analyser.frequencyBinCount);
                 speakingTimer = window.setInterval(() => {
-                  if (!active) return;
+                  if (!active || closedRef.current) return;
                   if (micMutedRef.current) {
                     if (speakingRef.current) {
                       speakingRef.current = false;
-                      sendWs({ type: 'media:update', speaking: false });
+                      sendSignalPayload({ type: 'media:update', speaking: false });
                     }
                     return;
                   }
@@ -607,7 +941,7 @@ export function GroupMeetOverlay({
                   const nowSpeaking = avg > 16;
                   if (nowSpeaking !== speakingRef.current) {
                     speakingRef.current = nowSpeaking;
-                    sendWs({ type: 'media:update', speaking: nowSpeaking });
+                    sendSignalPayload({ type: 'media:update', speaking: nowSpeaking });
                   }
                 }, 260);
               }
@@ -620,8 +954,8 @@ export function GroupMeetOverlay({
           initialCamOff = true;
           setMicMuted(true);
           setCamOff(true);
-          onToast(
-            isHa
+          onToastRef.current(
+            userMetaRef.current.isHa
               ? 'An shiga a yanayin saurare (babu izinin makirufo/kamara).'
               : 'Joined in listen-only mode (mic/camera unavailable).',
           );
@@ -630,27 +964,38 @@ export function GroupMeetOverlay({
         const idToken = await auth.currentUser?.getIdToken();
         if (!idToken) {
           throw new Error(
-            isHa
+            userMetaRef.current.isHa
               ? 'Ana buƙatar shiga asusu kafin fara taron bidiyo.'
               : 'Sign in required before joining the meeting.',
           );
         }
+        idTokenRef.current = idToken;
 
-        if (!active) return;
+        if (!active || closedRef.current) return;
+        transportModeRef.current = 'ws';
+        let wsConnectedState = false;
+
         const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const ws = new WebSocket(`${proto}//${window.location.host}/ws/group-meet`);
         wsRef.current = ws;
 
+        wsFallbackTimer = window.setTimeout(() => {
+          if (!wsConnectedState && active && !closedRef.current) {
+            void startHttpFallback(idToken, initialMicMuted, initialCamOff);
+          }
+        }, 2500);
+
         ws.onopen = () => {
-          if (!active) return;
+          if (!active || closedRef.current || transportModeRef.current !== 'ws') return;
+          const meta = userMetaRef.current;
           ws.send(
             JSON.stringify({
               type: 'join',
               roomId: group.id,
               idToken,
-              name: currentUser.name,
-              avatarUrl: currentUser.avatarUrl,
-              verified: isCurrentUserVerified,
+              name: meta.name,
+              avatarUrl: meta.avatarUrl,
+              verified: meta.verified,
               micMuted: initialMicMuted,
               camOff: initialCamOff,
             }),
@@ -663,201 +1008,39 @@ export function GroupMeetOverlay({
         };
 
         ws.onmessage = async (evt) => {
-          if (!active) return;
+          if (!active || closedRef.current) return;
           let msg: Record<string, unknown>;
           try {
             msg = JSON.parse(String(evt.data)) as Record<string, unknown>;
           } catch {
             return;
           }
-
-          const type = String(msg.type || '');
-          if (type === 'error') {
-            setConnState('error');
-            setErrorMsg(String(msg.error || 'Unable to connect to meeting room.'));
-            return;
+          if (msg.type === 'room:state') {
+            wsConnectedState = true;
           }
-
-          if (type === 'room:state') {
-            setConnState('connected');
-            if (typeof msg.hostUid === 'string') setHostUid(msg.hostUid);
-            if (typeof msg.startedAtMs === 'number') setStartedAtMs(msg.startedAtMs);
-            const list = Array.isArray(msg.participants)
-              ? (msg.participants as GroupMeetParticipant[])
-              : [];
-            setParticipants(list);
-            if (Array.isArray(msg.messages)) {
-              setChatMessages(msg.messages as MeetChatMessage[]);
-            }
-            for (const p of list) {
-              if (p.uid !== currentUser.id) {
-                getOrCreatePeer(p.uid);
-              }
-            }
-            return;
-          }
-
-          if (type === 'peer:joined') {
-            const p = msg.participant as GroupMeetParticipant | undefined;
-            if (!p) return;
-            if (typeof msg.hostUid === 'string') setHostUid(msg.hostUid);
-            setParticipants((prev) => {
-              const filtered = prev.filter((item) => item.uid !== p.uid);
-              return [...filtered, p];
-            });
-            if (p.uid !== currentUser.id) {
-              getOrCreatePeer(p.uid);
-            }
-            return;
-          }
-
-          if (type === 'peer:updated') {
-            const uid = String(msg.uid || '');
-            const patch = (msg.patch || {}) as Partial<GroupMeetParticipant>;
-            setParticipants((prev) =>
-              prev.map((item) => (item.uid === uid ? { ...item, ...patch } : item)),
-            );
-            return;
-          }
-
-          if (type === 'peer:left') {
-            const uid = String(msg.uid || '');
-            if (typeof msg.hostUid === 'string') setHostUid(msg.hostUid);
-            setParticipants((prev) => prev.filter((item) => item.uid !== uid));
-            const peer = peersRef.current.get(uid);
-            if (peer) {
-              peer.pc.close();
-              peersRef.current.delete(uid);
-            }
-            setPinnedUid((prev) => (prev === uid ? null : prev));
-            setStreamTick((v) => v + 1);
-            return;
-          }
-
-          if (type === 'signal') {
-            const fromUid = String(msg.fromUid || '');
-            const signalType = String(msg.signalType || '');
-            if (!fromUid || fromUid === currentUser.id) return;
-            const peer = getOrCreatePeer(fromUid);
-
-            if (signalType === 'ice') {
-              const cand = msg.payload as RTCIceCandidateInit | undefined;
-              if (!cand) return;
-              if (peer.pc.remoteDescription) {
-                await peer.pc.addIceCandidate(cand).catch(() => {});
-              } else {
-                peer.pendingCandidates.push(cand);
-              }
-              return;
-            }
-
-            if (signalType === 'offer' || signalType === 'answer') {
-              const description = msg.payload as RTCSessionDescriptionInit | undefined;
-              if (!description) return;
-              const readyForOffer =
-                !peer.makingOffer &&
-                (peer.pc.signalingState === 'stable' ||
-                  peer.isSettingRemoteAnswerPending);
-              const offerCollision = description.type === 'offer' && !readyForOffer;
-              peer.ignoreOffer = !peer.polite && offerCollision;
-              if (peer.ignoreOffer) return;
-
-              try {
-                peer.isSettingRemoteAnswerPending = description.type === 'answer';
-                await peer.pc.setRemoteDescription(description);
-                peer.isSettingRemoteAnswerPending = false;
-
-                while (peer.pendingCandidates.length > 0) {
-                  const cand = peer.pendingCandidates.shift();
-                  if (cand) {
-                    await peer.pc.addIceCandidate(cand).catch(() => {});
-                  }
-                }
-
-                if (description.type === 'offer') {
-                  await peer.pc.setLocalDescription();
-                  sendWs({
-                    type: 'signal',
-                    toUid: fromUid,
-                    signalType: 'answer',
-                    payload: peer.pc.localDescription,
-                  });
-                }
-              } catch {
-                peer.isSettingRemoteAnswerPending = false;
-              }
-            }
-            return;
-          }
-
-          if (type === 'chat:message') {
-            const chatMsg = msg.message as MeetChatMessage | undefined;
-            if (!chatMsg) return;
-            setChatMessages((prev) =>
-              prev.some((m) => m.id === chatMsg.id) ? prev : [...prev, chatMsg],
-            );
-            if (sidePanelRef.current !== 'chat' && chatMsg.uid !== currentUser.id) {
-              setUnreadChatCount((c) => c + 1);
-            }
-            return;
-          }
-
-          if (type === 'reaction') {
-            const rx: FloatingReaction = {
-              id: String(msg.id || Date.now()),
-              uid: String(msg.uid || ''),
-              name: String(msg.name || ''),
-              emoji: String(msg.emoji || '👍'),
-            };
-            setFloatingReactions((prev) => [...prev.slice(-8), rx]);
-            window.setTimeout(() => {
-              setFloatingReactions((prev) => prev.filter((item) => item.id !== rx.id));
-            }, 3000);
-            return;
-          }
-
-          if (type === 'host:mute') {
-            if (micTrackRef.current) {
-              micTrackRef.current.enabled = false;
-            }
-            setMicMuted(true);
-            onToast(
-              isHa
-                ? `Jagora (${String(msg.byName || '')}) ya kashe makirufon kowa.`
-                : `Host (${String(msg.byName || '')}) muted everyone.`,
-            );
-            return;
-          }
-
-          if (type === 'room:ended') {
-            handleLeave(
-              isHa
-                ? `An rufe taron "${group.name}".`
-                : `Meeting ended by ${String(msg.byName || 'host')}.`,
-            );
-          }
+          await processIncomingEvent(msg);
         };
 
         ws.onerror = () => {
           if (!active || closedRef.current) return;
-          setConnState('error');
-          setErrorMsg(
-            isHa
-              ? 'An kasa haɗa ɗakin taron bidiyo. Duba network ka sake gwadawa.'
-              : 'Could not connect to live meeting server. Check connection and try again.',
-          );
+          if (!wsConnectedState) {
+            void startHttpFallback(idToken, initialMicMuted, initialCamOff);
+          }
         };
 
         ws.onclose = () => {
           if (pingTimer !== null) window.clearInterval(pingTimer);
+          if (!wsConnectedState && active && !closedRef.current && transportModeRef.current === 'ws') {
+            void startHttpFallback(idToken, initialMicMuted, initialCamOff);
+          }
         };
       } catch (err) {
-        if (!active) return;
+        if (!active || closedRef.current) return;
         setConnState('error');
         setErrorMsg(
           err instanceof Error
             ? err.message
-            : isHa
+            : userMetaRef.current.isHa
               ? 'An samu matsalar shiga taron bidiyo.'
               : 'Failed to join live meeting.',
         );
@@ -869,6 +1052,8 @@ export function GroupMeetOverlay({
     return () => {
       active = false;
       if (pingTimer !== null) window.clearInterval(pingTimer);
+      if (pollTimer !== null) window.clearInterval(pollTimer);
+      if (wsFallbackTimer !== null) window.clearTimeout(wsFallbackTimer);
       if (speakingTimer !== null) window.clearInterval(speakingTimer);
       if (audioCtx) {
         audioCtx.close().catch(() => {});
@@ -877,18 +1062,12 @@ export function GroupMeetOverlay({
     };
   }, [
     group.id,
-    group.name,
     currentUser.id,
-    currentUser.name,
-    currentUser.avatarUrl,
-    isCurrentUserVerified,
     initialMode,
-    isHa,
     closeAllPeersAndMedia,
     getOrCreatePeer,
     handleLeave,
-    onToast,
-    sendWs,
+    sendSignalPayload,
     syncLocalPreviewStream,
   ]);
 
@@ -906,7 +1085,7 @@ export function GroupMeetOverlay({
           syncLocalPreviewStream();
         }
       } catch {
-        onToast(
+        onToastRef.current(
           isHa
             ? 'Ba a ba da izinin makirufo a wannan browser ba.'
             : 'Microphone permission was denied.',
@@ -918,7 +1097,7 @@ export function GroupMeetOverlay({
       micTrackRef.current.enabled = !nextMuted;
     }
     setMicMuted(nextMuted);
-    sendWs({ type: 'media:update', micMuted: nextMuted });
+    sendSignalPayload({ type: 'media:update', micMuted: nextMuted });
   };
 
   const toggleCamera = async () => {
@@ -941,7 +1120,7 @@ export function GroupMeetOverlay({
           syncLocalPreviewStream();
         }
       } catch {
-        onToast(
+        onToastRef.current(
           isHa
             ? 'Ba a sami izinin kamara ba.'
             : 'Camera access was denied or unavailable.',
@@ -957,7 +1136,7 @@ export function GroupMeetOverlay({
     }
     setCamOff(nextCamOff);
     syncLocalPreviewStream();
-    sendWs({ type: 'media:update', camOff: nextCamOff });
+    sendSignalPayload({ type: 'media:update', camOff: nextCamOff });
   };
 
   const switchCamera = async () => {
@@ -979,7 +1158,7 @@ export function GroupMeetOverlay({
       await replaceVideoTrackForAllPeers(newTrack);
       syncLocalPreviewStream();
     } catch {
-      onToast(isHa ? 'Ba a iya juya kamara ba.' : 'Unable to switch camera.');
+      onToastRef.current(isHa ? 'Ba a iya juya kamara ba.' : 'Unable to switch camera.');
     }
   };
 
@@ -1000,8 +1179,8 @@ export function GroupMeetOverlay({
         : null;
     await replaceVideoTrackForAllPeers(fallbackCam);
     syncLocalPreviewStream();
-    sendWs({ type: 'media:update', screenSharing: false });
-  }, [camOff, replaceVideoTrackForAllPeers, sendWs, syncLocalPreviewStream]);
+    sendSignalPayload({ type: 'media:update', screenSharing: false });
+  }, [camOff, replaceVideoTrackForAllPeers, sendSignalPayload, syncLocalPreviewStream]);
 
   const toggleScreenShare = async () => {
     if (screenSharing) {
@@ -1009,7 +1188,7 @@ export function GroupMeetOverlay({
       return;
     }
     if (!navigator.mediaDevices?.getDisplayMedia) {
-      onToast(
+      onToastRef.current(
         isHa
           ? 'Wannan wayar/browser ba ta goyan bayan screen share kai tsaye (yi amfani da Chrome/Edge a kwamfuta ko Android).'
           : 'Screen sharing is not supported on this mobile browser. Use Chrome/Desktop to present.',
@@ -1034,7 +1213,7 @@ export function GroupMeetOverlay({
 
       await replaceVideoTrackForAllPeers(displayTrack);
       syncLocalPreviewStream();
-      sendWs({ type: 'media:update', screenSharing: true });
+      sendSignalPayload({ type: 'media:update', screenSharing: true });
     } catch {
       // User cancelled screen picker
     }
@@ -1043,11 +1222,11 @@ export function GroupMeetOverlay({
   const toggleHandRaise = () => {
     const next = !handRaised;
     setHandRaised(next);
-    sendWs({ type: 'media:update', handRaised: next });
+    sendSignalPayload({ type: 'media:update', handRaised: next });
   };
 
   const sendReaction = (emoji: string) => {
-    sendWs({ type: 'reaction:send', emoji });
+    sendSignalPayload({ type: 'reaction:send', emoji });
     setShowReactionsBar(false);
   };
 
@@ -1055,7 +1234,7 @@ export function GroupMeetOverlay({
     e.preventDefault();
     const clean = chatInput.trim();
     if (!clean) return;
-    sendWs({ type: 'chat:send', text: clean });
+    sendSignalPayload({ type: 'chat:send', text: clean });
     setChatInput('');
   };
 
@@ -1073,7 +1252,6 @@ export function GroupMeetOverlay({
     }
   };
 
-  // Spotlight logic: explicit user pin OR active screen sharer
   const presenterUid = useMemo(() => {
     if (pinnedUid && participants.some((p) => p.uid === pinnedUid)) {
       return pinnedUid;
@@ -1118,7 +1296,6 @@ export function GroupMeetOverlay({
       aria-label={`${group.name} Live Meet`}
       className="fixed inset-0 z-[75] bg-[#18191c] text-white flex flex-col overflow-hidden"
     >
-      {/* Top Google Meet Header */}
       <header className="shrink-0 h-14 px-3 sm:px-5 border-b border-white/10 flex items-center justify-between gap-3 bg-[#1f2024]">
         <div className="min-w-0 flex items-center gap-2.5">
           <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[11px] font-bold tracking-wide shrink-0">
@@ -1170,7 +1347,6 @@ export function GroupMeetOverlay({
         </div>
       </header>
 
-      {/* Main Stage + Optional Side Drawer */}
       <div className="flex-1 min-h-0 flex overflow-hidden relative">
         <div className="flex-1 min-w-0 min-h-0 p-2.5 sm:p-4 flex flex-col gap-3 overflow-hidden relative">
           {connState === 'connecting' && (
@@ -1188,7 +1364,6 @@ export function GroupMeetOverlay({
 
           {presenterParticipant ? (
             <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3">
-              {/* Primary Presentation / Spotlight Stage */}
               <div className="flex-1 min-h-0">
                 <ParticipantTile
                   participant={presenterParticipant}
@@ -1206,7 +1381,6 @@ export function GroupMeetOverlay({
                 />
               </div>
 
-              {/* Filmstrip of other participants */}
               {filmstripParticipants.length > 0 && (
                 <div className="shrink-0 lg:w-64 flex lg:flex-col gap-2.5 overflow-x-auto lg:overflow-y-auto pb-1 lg:pb-0">
                   {filmstripParticipants.map((p) => (
@@ -1249,7 +1423,6 @@ export function GroupMeetOverlay({
             </div>
           )}
 
-          {/* Floating Emoji Reactions */}
           {floatingReactions.length > 0 && (
             <div className="pointer-events-none absolute bottom-4 left-4 flex flex-col gap-1.5 z-20">
               {floatingReactions.map((rx) => (
@@ -1265,7 +1438,6 @@ export function GroupMeetOverlay({
           )}
         </div>
 
-        {/* Slide-Over Side Drawer (Chat or Participants) */}
         {sidePanel !== 'none' && (
           <aside className="w-full sm:w-80 shrink-0 bg-[#1f2024] border-l border-white/10 flex flex-col absolute sm:static inset-0 z-30">
             <div className="h-12 px-4 border-b border-white/10 flex items-center justify-between">
@@ -1312,7 +1484,7 @@ export function GroupMeetOverlay({
                   <div className="p-2.5 rounded-xl bg-white/5 border border-white/10 flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={() => sendWs({ type: 'host:action', action: 'mute_all' })}
+                      onClick={() => sendSignalPayload({ type: 'host:action', action: 'mute_all' })}
                       className="flex-1 min-h-[36px] px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <MicOff className="w-3.5 h-3.5 text-amber-400" />
@@ -1320,7 +1492,7 @@ export function GroupMeetOverlay({
                     </button>
                     <button
                       type="button"
-                      onClick={() => sendWs({ type: 'host:action', action: 'end_room' })}
+                      onClick={() => sendSignalPayload({ type: 'host:action', action: 'end_room' })}
                       className="min-h-[36px] px-2.5 rounded-lg bg-rose-600/85 hover:bg-rose-600 text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
                     >
                       <Shield className="w-3.5 h-3.5" />
@@ -1421,7 +1593,6 @@ export function GroupMeetOverlay({
         )}
       </div>
 
-      {/* Google Meet Bottom Control Bar */}
       <footer className="shrink-0 px-3 py-3 bg-[#1f2024] border-t border-white/10 relative">
         {showReactionsBar && (
           <div className="absolute -top-14 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-2xl bg-slate-900 border border-white/15 shadow-xl flex items-center gap-1.5 z-30">
@@ -1439,7 +1610,6 @@ export function GroupMeetOverlay({
         )}
 
         <div className="max-w-3xl mx-auto flex flex-wrap items-center justify-center gap-2 sm:gap-3">
-          {/* Mic Toggle */}
           <button
             type="button"
             onClick={() => void toggleMic()}
@@ -1457,7 +1627,6 @@ export function GroupMeetOverlay({
             </span>
           </button>
 
-          {/* Camera Toggle */}
           <button
             type="button"
             onClick={() => void toggleCamera()}
@@ -1475,7 +1644,6 @@ export function GroupMeetOverlay({
             </span>
           </button>
 
-          {/* Flip Camera */}
           {!camOff && !screenSharing && (
             <button
               type="button"
@@ -1488,7 +1656,6 @@ export function GroupMeetOverlay({
             </button>
           )}
 
-          {/* Screen Share */}
           <button
             type="button"
             onClick={() => void toggleScreenShare()}
@@ -1512,7 +1679,6 @@ export function GroupMeetOverlay({
             </span>
           </button>
 
-          {/* Raise Hand */}
           <button
             type="button"
             onClick={toggleHandRaise}
@@ -1527,7 +1693,6 @@ export function GroupMeetOverlay({
             <Hand className="w-4 h-4" />
           </button>
 
-          {/* Reactions */}
           <button
             type="button"
             onClick={() => setShowReactionsBar((v) => !v)}
@@ -1537,7 +1702,6 @@ export function GroupMeetOverlay({
             <Smile className="w-4 h-4" />
           </button>
 
-          {/* In-Call Chat */}
           <button
             type="button"
             onClick={() => {
@@ -1559,7 +1723,6 @@ export function GroupMeetOverlay({
             )}
           </button>
 
-          {/* Participants */}
           <button
             type="button"
             onClick={() =>
@@ -1576,7 +1739,6 @@ export function GroupMeetOverlay({
             <span className="tabular-nums">{participants.length}</span>
           </button>
 
-          {/* Leave Call */}
           <button
             type="button"
             onClick={() => handleLeave()}
