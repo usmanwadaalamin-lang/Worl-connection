@@ -1636,6 +1636,15 @@ async function resolveGoogleDriveMediaTarget(driveId: string): Promise<{
   return { requiresEmbed: true };
 }
 
+function isServerlessRuntime(): boolean {
+  return Boolean(
+    process.env.VERCEL ||
+      process.env.NETLIFY ||
+      process.env.AWS_LAMBDA_FUNCTION_NAME ||
+      process.env.LAMBDA_TASK_ROOT,
+  );
+}
+
 async function handleDriveVideoUrl(
   driveId: string,
   res: ApiResponseLike | ServerResponse,
@@ -1645,7 +1654,7 @@ async function handleDriveVideoUrl(
     return;
   }
   const resolved = await resolveGoogleDriveMediaTarget(driveId);
-  const proxyAvailable = !process.env.VERCEL;
+  const proxyAvailable = !isServerlessRuntime();
   const anyRes = res as ApiResponseLike;
   if (typeof anyRes.setHeader === 'function') {
     anyRes.setHeader('Cache-Control', 'public, max-age=180');
@@ -2885,8 +2894,17 @@ function getFirebaseAppletConfig(): FirebaseAppletServerConfig {
     path.resolve(process.cwd(), 'firebase-applet-config.json'),
     path.resolve(process.cwd(), '..', 'firebase-applet-config.json'),
   ];
+  if (process.env.LAMBDA_TASK_ROOT) {
+    candidatePaths.unshift(
+      path.resolve(process.env.LAMBDA_TASK_ROOT, 'firebase-applet-config.json'),
+    );
+  }
   if (typeof __dirname === 'string' && __dirname) {
-    candidatePaths.unshift(path.resolve(__dirname, '..', 'firebase-applet-config.json'));
+    candidatePaths.unshift(
+      path.resolve(__dirname, 'firebase-applet-config.json'),
+      path.resolve(__dirname, '..', 'firebase-applet-config.json'),
+      path.resolve(__dirname, '..', '..', 'firebase-applet-config.json'),
+    );
   }
 
   for (const cfgPath of candidatePaths) {
@@ -4216,7 +4234,7 @@ export async function handleDataPlans(
               : 'smeplug';
 
   if (activeProvider === 'bilalsadasub' && bilalKey) {
-    const bsTimeoutMs = process.env.VERCEL === '1' ? 8000 : 12000;
+    const bsTimeoutMs = isServerlessRuntime() ? 8000 : 12000;
     try {
       const { networks, plans } = await fetchBilalsadasubDataCatalog(
         bilalKey,
@@ -4254,7 +4272,7 @@ export async function handleDataPlans(
   }
 
   if (activeProvider === 'vtpass' && vtpassConfigured) {
-    const vtTimeoutMs = process.env.VERCEL === '1' ? 7500 : 11000;
+    const vtTimeoutMs = isServerlessRuntime() ? 7500 : 11000;
     try {
       const { networks, plans } = await fetchVtpassDataCatalog(
         forceRefresh,
@@ -4308,7 +4326,7 @@ export async function handleDataPlans(
     return;
   }
 
-  const catalogTimeoutMs = process.env.VERCEL === '1' ? 8500 : 25000;
+  const catalogTimeoutMs = isServerlessRuntime() ? 8500 : 25000;
 
   try {
     const { networks, plans } = await fetchLiveSmePlugCatalog(
@@ -4558,7 +4576,7 @@ export async function handleBuyData(
         const bsCatalog = await fetchBilalsadasubDataCatalog(
           bilalKey,
           false,
-          process.env.VERCEL === '1' ? 8000 : 10000,
+          isServerlessRuntime() ? 8000 : 10000,
         );
         selectedPlan = bsCatalog.plans.find(
           (p) => p.planId === planId && p.networkId === networkId,
@@ -4576,7 +4594,7 @@ export async function handleBuyData(
       try {
         const vtCatalog = await fetchVtpassDataCatalog(
           false,
-          process.env.VERCEL === '1' ? 7500 : 9000,
+          isServerlessRuntime() ? 7500 : 9000,
           vtpass,
         );
         selectedPlan = vtCatalog.plans.find(
@@ -4593,7 +4611,7 @@ export async function handleBuyData(
       !planId.startsWith('vt_') &&
       !planId.startsWith('bs_')
     ) {
-      const lookupTimeoutMs = process.env.VERCEL === '1' ? 7000 : 22000;
+      const lookupTimeoutMs = isServerlessRuntime() ? 7000 : 22000;
       try {
         const catalog = await fetchLiveSmePlugCatalog(
           smePlugKey,
@@ -7684,7 +7702,7 @@ export async function handleDeveloperApi(
     const bilalKey = resolveBilalsadasubApiKey();
     const vtpass = resolveVtpassKeys();
     const { apiKey: smePlugKey } = resolveSmePlugApiKey();
-    const timeoutMs = process.env.VERCEL === '1' ? 8000 : 12000;
+    const timeoutMs = isServerlessRuntime() ? 8000 : 12000;
 
     try {
       let catalog: {

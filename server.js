@@ -1187,13 +1187,18 @@ async function resolveGoogleDriveMediaTarget(driveId) {
   }
   return { requiresEmbed: true };
 }
+function isServerlessRuntime() {
+  return Boolean(
+    process.env.VERCEL || process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT
+  );
+}
 async function handleDriveVideoUrl(driveId, res) {
   if (!GOOGLE_DRIVE_ID_RE.test(driveId)) {
     sendJson(res, 400, { error: "Invalid Google Drive file ID." });
     return;
   }
   const resolved = await resolveGoogleDriveMediaTarget(driveId);
-  const proxyAvailable = !process.env.VERCEL;
+  const proxyAvailable = !isServerlessRuntime();
   const anyRes = res;
   if (typeof anyRes.setHeader === "function") {
     anyRes.setHeader("Cache-Control", "public, max-age=180");
@@ -2009,8 +2014,17 @@ function getFirebaseAppletConfig() {
     path.resolve(process.cwd(), "firebase-applet-config.json"),
     path.resolve(process.cwd(), "..", "firebase-applet-config.json")
   ];
+  if (process.env.LAMBDA_TASK_ROOT) {
+    candidatePaths.unshift(
+      path.resolve(process.env.LAMBDA_TASK_ROOT, "firebase-applet-config.json")
+    );
+  }
   if (typeof __dirname === "string" && __dirname) {
-    candidatePaths.unshift(path.resolve(__dirname, "..", "firebase-applet-config.json"));
+    candidatePaths.unshift(
+      path.resolve(__dirname, "firebase-applet-config.json"),
+      path.resolve(__dirname, "..", "firebase-applet-config.json"),
+      path.resolve(__dirname, "..", "..", "firebase-applet-config.json")
+    );
   }
   for (const cfgPath of candidatePaths) {
     try {
@@ -2864,7 +2878,7 @@ async function handleDataPlans(req, res) {
   const signingKey = bilalKey || vtpass.secretKey || smePlugKey;
   const activeProvider = requestedProvider === "bilalsadasub" && bilalsadasubConfigured ? "bilalsadasub" : requestedProvider === "vtpass" && vtpassConfigured ? "vtpass" : requestedProvider === "smeplug" && smeplugConfigured ? "smeplug" : bilalsadasubConfigured ? "bilalsadasub" : vtpassConfigured ? "vtpass" : "smeplug";
   if (activeProvider === "bilalsadasub" && bilalKey) {
-    const bsTimeoutMs = process.env.VERCEL === "1" ? 8e3 : 12e3;
+    const bsTimeoutMs = isServerlessRuntime() ? 8e3 : 12e3;
     try {
       const { networks, plans } = await fetchBilalsadasubDataCatalog(
         bilalKey,
@@ -2898,7 +2912,7 @@ async function handleDataPlans(req, res) {
     }
   }
   if (activeProvider === "vtpass" && vtpassConfigured) {
-    const vtTimeoutMs = process.env.VERCEL === "1" ? 7500 : 11e3;
+    const vtTimeoutMs = isServerlessRuntime() ? 7500 : 11e3;
     try {
       const { networks, plans } = await fetchVtpassDataCatalog(
         forceRefresh,
@@ -2945,7 +2959,7 @@ async function handleDataPlans(req, res) {
     });
     return;
   }
-  const catalogTimeoutMs = process.env.VERCEL === "1" ? 8500 : 25e3;
+  const catalogTimeoutMs = isServerlessRuntime() ? 8500 : 25e3;
   try {
     const { networks, plans } = await fetchLiveSmePlugCatalog(
       smePlugKey,
@@ -3096,7 +3110,7 @@ async function handleBuyData(req, res) {
         const bsCatalog = await fetchBilalsadasubDataCatalog(
           bilalKey,
           false,
-          process.env.VERCEL === "1" ? 8e3 : 1e4
+          isServerlessRuntime() ? 8e3 : 1e4
         );
         selectedPlan = bsCatalog.plans.find(
           (p) => p.planId === planId && p.networkId === networkId
@@ -3108,7 +3122,7 @@ async function handleBuyData(req, res) {
       try {
         const vtCatalog = await fetchVtpassDataCatalog(
           false,
-          process.env.VERCEL === "1" ? 7500 : 9e3,
+          isServerlessRuntime() ? 7500 : 9e3,
           vtpass
         );
         selectedPlan = vtCatalog.plans.find(
@@ -3118,7 +3132,7 @@ async function handleBuyData(req, res) {
       }
     }
     if (!selectedPlan && smePlugKey && !planId.startsWith("vt_") && !planId.startsWith("bs_")) {
-      const lookupTimeoutMs = process.env.VERCEL === "1" ? 7e3 : 22e3;
+      const lookupTimeoutMs = isServerlessRuntime() ? 7e3 : 22e3;
       try {
         const catalog = await fetchLiveSmePlugCatalog(
           smePlugKey,
@@ -5364,7 +5378,7 @@ async function handleDeveloperApi(req, res) {
     const bilalKey = resolveBilalsadasubApiKey();
     const vtpass = resolveVtpassKeys();
     const { apiKey: smePlugKey } = resolveSmePlugApiKey();
-    const timeoutMs = process.env.VERCEL === "1" ? 8e3 : 12e3;
+    const timeoutMs = isServerlessRuntime() ? 8e3 : 12e3;
     try {
       let catalog;
       let provider = "none";
