@@ -938,9 +938,10 @@ async function handleShortenLink(req, res) {
   const reqHost = (forwardedHost || hostHeader || "").split(",")[0].trim().toLowerCase();
   let appUrlHost = "";
   let appUrlOrigin = "";
-  if (process.env.APP_URL) {
+  const configuredAppUrl = process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || "";
+  if (configuredAppUrl) {
     try {
-      const parsedApp = new URL(process.env.APP_URL);
+      const parsedApp = new URL(configuredAppUrl);
       appUrlHost = parsedApp.host.toLowerCase();
       appUrlOrigin = parsedApp.origin;
     } catch {
@@ -7194,7 +7195,7 @@ async function startServer() {
     res.status(404).json({ error: "assetlinks.json not found." });
   });
   const distPath = path3.resolve(__dirname2, "dist");
-  const isProduction = process.env.NODE_ENV === "production" || process.env.NODE_ENV !== "development" && (Boolean(process.env.K_SERVICE) || fs3.existsSync(distPath));
+  const isProduction = process.env.NODE_ENV === "production" || process.env.NODE_ENV !== "development" && (Boolean(process.env.K_SERVICE) || Boolean(process.env.RENDER) || fs3.existsSync(distPath));
   if (!isProduction) {
     app.get("/sw.js", (_req, res) => {
       res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");

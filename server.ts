@@ -126,7 +126,9 @@ async function startServer() {
   const isProduction =
     process.env.NODE_ENV === 'production' ||
     (process.env.NODE_ENV !== 'development' &&
-      (Boolean(process.env.K_SERVICE) || fs.existsSync(distPath)));
+      (Boolean(process.env.K_SERVICE) ||
+        Boolean(process.env.RENDER) ||
+        fs.existsSync(distPath)));
 
   if (!isProduction) {
     app.get('/sw.js', (_req, res) => {

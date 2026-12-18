@@ -1294,13 +1294,14 @@ export async function handleShortenLink(
 
   let appUrlHost = '';
   let appUrlOrigin = '';
-  if (process.env.APP_URL) {
+  const configuredAppUrl = process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || '';
+  if (configuredAppUrl) {
     try {
-      const parsedApp = new URL(process.env.APP_URL);
+      const parsedApp = new URL(configuredAppUrl);
       appUrlHost = parsedApp.host.toLowerCase();
       appUrlOrigin = parsedApp.origin;
     } catch {
-      // Ignore invalid APP_URL
+      // Ignore invalid APP_URL / RENDER_EXTERNAL_URL
     }
   }
 
