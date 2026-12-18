@@ -16,6 +16,10 @@
   },
   "rewrites": [
     {
+      "source": "/api/public-config",
+      "destination": "/api/paystack-subaccount?action=public-config"
+    },
+    {
       "source": "/api/data-plans",
       "destination": "/api/buy-data"
     },

@@ -1480,11 +1480,17 @@ async function handlePaystackSubaccount(req, res) {
   }
   const parsedUrl = new URL(req.url || "/api/paystack-subaccount", "http://localhost");
   const action = typeof body.action === "string" && body.action.trim() ? body.action.trim() : parsedUrl.searchParams.get("action") || (method === "GET" ? "banks" : "");
+  if (action === "public-config") {
+    await handlePublicConfig(req, res);
+    return;
+  }
   const { secretKey, error: keyError } = resolvePaystackSecretKey();
   if (action === "status") {
+    const publicCfg = resolvePublicFrontendConfig();
     const keyMode = secretKey.startsWith("sk_live_") ? "live" : secretKey.startsWith("sk_test_") ? "test" : "unconfigured";
     sendJson(res, 200, {
       secretKeyConfigured: Boolean(secretKey),
+      publicKeyConfigured: Boolean(publicCfg.paystackPublicKey),
       secretKeyError: keyError || null,
       keyMode
     });
@@ -5599,6 +5605,76 @@ async function handleDeveloperApi(req, res) {
     ]
   });
 }
+function cleanPublicEnvValue(rawValue, stripPrefixes) {
+  if (typeof rawValue !== "string") return "";
+  let val = rawValue.trim().replace(/^['"]+|['"]+$/g, "").trim();
+  for (const prefix of stripPrefixes) {
+    if (val.startsWith(prefix)) {
+      val = val.slice(prefix.length).trim().replace(/^['"]+|['"]+$/g, "").trim();
+      break;
+    }
+  }
+  return val;
+}
+function resolvePublicFrontendConfig() {
+  const rawPaystackPublic = cleanPublicEnvValue(
+    process.env.VITE_PAYSTACK_PUBLIC_KEY || process.env.PAYSTACK_PUBLIC_KEY || "",
+    ["VITE_PAYSTACK_PUBLIC_KEY=", "PAYSTACK_PUBLIC_KEY="]
+  );
+  let paystackPublicKey = "";
+  let paystackPublicKeyMode = "unconfigured";
+  let paystackPublicKeyError = null;
+  if (rawPaystackPublic) {
+    if (rawPaystackPublic.startsWith("sk_")) {
+      paystackPublicKeyError = "Secret key detected in VITE_PAYSTACK_PUBLIC_KEY. Use your Paystack Public Key (pk_live_... or pk_test_...).";
+    } else if (rawPaystackPublic.startsWith("pk_live_") || rawPaystackPublic.startsWith("pk_test_")) {
+      paystackPublicKey = rawPaystackPublic;
+      paystackPublicKeyMode = rawPaystackPublic.startsWith("pk_live_") ? "live" : "test";
+    } else {
+      paystackPublicKeyError = "VITE_PAYSTACK_PUBLIC_KEY must start with pk_live_ or pk_test_.";
+    }
+  }
+  const rawCloudName = cleanPublicEnvValue(
+    process.env.VITE_CLOUDINARY_CLOUD_NAME || process.env.CLOUDINARY_CLOUD_NAME || "",
+    ["VITE_CLOUDINARY_CLOUD_NAME=", "CLOUDINARY_CLOUD_NAME="]
+  );
+  const rawUploadPreset = cleanPublicEnvValue(
+    process.env.VITE_CLOUDINARY_UPLOAD_PRESET || process.env.CLOUDINARY_UPLOAD_PRESET || "",
+    ["VITE_CLOUDINARY_UPLOAD_PRESET=", "CLOUDINARY_UPLOAD_PRESET="]
+  );
+  const cloudNameLooksLikeApiKey = /^\d{8,}$/.test(rawCloudName);
+  const cloudNameIsValid = Boolean(rawCloudName) && !cloudNameLooksLikeApiKey && /^[a-z0-9][a-z0-9_-]{1,63}$/.test(rawCloudName);
+  const presetLooksLikeSecret = rawUploadPreset.length >= 20 && /[A-Z]/.test(rawUploadPreset) && /[a-z]/.test(rawUploadPreset) && /\d/.test(rawUploadPreset);
+  const presetIsValid = Boolean(rawUploadPreset) && !cloudNameLooksLikeApiKey && !presetLooksLikeSecret && /^[A-Za-z0-9_-]{2,64}$/.test(rawUploadPreset);
+  const cloudinaryCloudName = cloudNameIsValid ? rawCloudName : "arv5g9vg";
+  const cloudinaryUploadPreset = presetIsValid ? rawUploadPreset : "world_connection";
+  return {
+    paystackPublicKey,
+    paystackPublicKeyMode,
+    paystackPublicKeyError,
+    cloudinaryCloudName,
+    cloudinaryUploadPreset
+  };
+}
+async function handlePublicConfig(req, res) {
+  const method = (req.method || "GET").toUpperCase();
+  if (method === "OPTIONS") {
+    const anyRes2 = res;
+    anyRes2.statusCode = 204;
+    if (typeof anyRes2.status === "function") anyRes2.status(204);
+    if (typeof anyRes2.end === "function") anyRes2.end();
+    return;
+  }
+  if (method !== "GET") {
+    sendJson(res, 405, { error: "Method not allowed. Use GET." });
+    return;
+  }
+  const anyRes = res;
+  if (typeof anyRes.setHeader === "function") {
+    anyRes.setHeader("Cache-Control", "no-store, max-age=0");
+  }
+  sendJson(res, 200, resolvePublicFrontendConfig());
+}
 
 // server/growthHandlers.ts
 import fs2 from "fs";
@@ -7138,6 +7214,7 @@ async function startServer() {
   app.get("/api/health", (_req, res) => {
     res.status(200).json({ ok: true, service: "usy-fx" });
   });
+  app.get("/api/public-config", handlePublicConfig);
   app.post("/api/verify-email-domain", handleVerifyEmailDomain);
   app.post("/api/think", (req, res) => {
     const op = typeof req.query?.op === "string" ? req.query.op : "";

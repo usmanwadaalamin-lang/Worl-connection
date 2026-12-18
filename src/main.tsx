@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
+import { loadPublicConfig } from './lib/publicConfig.ts';
 import './index.css';
 
 // Google Maps Platform Case A Quota Defense (Tier 1 global listener)
@@ -34,6 +35,10 @@ if (typeof window !== 'undefined') {
     }
     origConsoleError.apply(console, args);
   };
+}
+
+if (typeof window !== 'undefined') {
+  void loadPublicConfig();
 }
 
 createRoot(document.getElementById('root')!).render(

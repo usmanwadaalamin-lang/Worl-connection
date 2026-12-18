@@ -66,8 +66,8 @@ import {
 } from '../../lib/firestoreAcademy';
 import { uploadAcademyAttachmentToCloudinary } from '../../lib/cloudinary';
 import {
+  ensurePaystackPublicKey,
   formatNaira,
-  getPaystackPublicKey,
   openPaystackCheckout,
   verifyPaystackPaymentOnServer,
 } from '../../lib/paystack';
@@ -528,7 +528,7 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
     try {
       let paystackReference: string | undefined;
       if (paymentMethod === 'paystack') {
-        if (!getPaystackPublicKey()) {
+        if (!(await ensurePaystackPublicKey())) {
           throw new Error(
             'Paystack public key is not configured yet. Please use Wallet balance or ask Admin for VIP access.',
           );

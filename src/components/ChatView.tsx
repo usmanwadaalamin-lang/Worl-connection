@@ -150,11 +150,13 @@ import {
   uploadChatOrChannelMedia,
 } from '../lib/mediaPosts';
 import {
+  ensurePaystackPublicKey,
   formatNaira,
   getPaystackPublicKey,
   openPaystackCheckout,
   verifyPaystackPaymentOnServer,
 } from '../lib/paystack';
+import { loadPublicConfig } from '../lib/publicConfig';
 import { Language, Translations } from '../lib/i18n';
 import { useBackHandler } from '../lib/backNavigation';
 import { RoomModalMode } from './CreateRoomModal';
@@ -402,9 +404,23 @@ export function ChatView({
     'idle' | 'checkout' | 'verifying'
   >('idle');
   const [paystackError, setPaystackError] = useState<string | null>(null);
+  const [runtimePaystackReady, setRuntimePaystackReady] = useState<boolean>(
+    () => Boolean(getPaystackPublicKey()),
+  );
   const [paystackEmailInput, setPaystackEmailInput] = useState<string>(
     () => auth.currentUser?.email || '',
   );
+  useEffect(() => {
+    let active = true;
+    void loadPublicConfig().then((cfg) => {
+      if (active && cfg.paystackPublicKey) {
+        setRuntimePaystackReady(true);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [receiptAmount, setReceiptAmount] = useState('');
   const [receiptRef, setReceiptRef] = useState('');
   const [receiptNote, setReceiptNote] = useState('');
@@ -4651,17 +4667,20 @@ export function ChatView({
                       : isWeekly
                         ? t.vipBillingWeeklyLabel
                         : t.vipBillingMonthlyLabel;
-                  const hasPaystackKey = Boolean(getPaystackPublicKey());
+                  const hasPaystackKey =
+                    runtimePaystackReady || Boolean(getPaystackPublicKey());
                   const accountEmail = auth.currentUser?.email || '';
                   const effectiveEmail = (accountEmail || paystackEmailInput).trim();
                   const paystackBusy = paystackStage !== 'idle';
 
                   const handlePayWithPaystack = async () => {
                     if (paystackBusy || effectivePriceNgn < 100) return;
-                    if (!hasPaystackKey) {
+                    const resolvedKey = await ensurePaystackPublicKey();
+                    if (!resolvedKey) {
                       setPaystackError(t.paystackMissingKeyErr);
                       return;
                     }
+                    setRuntimePaystackReady(true);
                     setPaystackError(null);
                     setPaystackStage('checkout');
                     try {

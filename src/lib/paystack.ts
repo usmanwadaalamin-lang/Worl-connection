@@ -1,4 +1,5 @@
 import { auth } from './firebase';
+import { getRuntimePublicConfig, loadPublicConfig } from './publicConfig';
 import { LedgerCategory, PaystackBankOption, VipBillingCycle } from '../types/social';
 
 declare global {
@@ -66,6 +67,9 @@ export interface PaystackPayoutResponse {
 const PAYSTACK_INLINE_SRC = 'https://js.paystack.co/v1/inline.js';
 
 export function getPaystackPublicKey(): string {
+  const runtimeKey = getRuntimePublicConfig().paystackPublicKey;
+  if (runtimeKey) return runtimeKey;
+
   const raw = import.meta.env.VITE_PAYSTACK_PUBLIC_KEY;
   if (typeof raw !== 'string') return '';
   let cleaned = raw.trim().replace(/^['"]+|['"]+$/g, '').trim();
@@ -77,6 +81,15 @@ export function getPaystackPublicKey(): string {
       .trim();
   }
   return cleaned;
+}
+
+export async function ensurePaystackPublicKey(): Promise<string> {
+  const existing = getPaystackPublicKey();
+  if (existing && (existing.startsWith('pk_live_') || existing.startsWith('pk_test_'))) {
+    return existing;
+  }
+  await loadPublicConfig();
+  return getPaystackPublicKey();
 }
 
 export function formatNaira(amount: number): string {
@@ -186,21 +199,30 @@ export interface PaystackConfigStatus {
 }
 
 export async function fetchPaystackStatus(): Promise<PaystackConfigStatus> {
-  const publicKeyConfigured = Boolean(getPaystackPublicKey());
+  let publicKeyConfigured = Boolean(getPaystackPublicKey());
   try {
-    const res = await fetch('/api/paystack-subaccount?action=status', {
-      method: 'GET',
-      headers: { 'Content-Type': 'application/json' },
-    });
+    const [res, runtimeCfg] = await Promise.all([
+      fetch('/api/paystack-subaccount?action=status', {
+        method: 'GET',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+      }),
+      loadPublicConfig(),
+    ]);
+    if (runtimeCfg.paystackPublicKey) {
+      publicKeyConfigured = true;
+    }
     const data = (await res.json().catch(() => ({}))) as {
       secretKeyConfigured?: unknown;
+      publicKeyConfigured?: unknown;
       secretKeyError?: unknown;
       keyMode?: unknown;
     };
     if (res.ok) {
       return {
         secretKeyConfigured: Boolean(data.secretKeyConfigured),
-        publicKeyConfigured,
+        publicKeyConfigured:
+          publicKeyConfigured || Boolean(data.publicKeyConfigured),
         secretKeyError:
           typeof data.secretKeyError === 'string' ? data.secretKeyError : null,
         keyMode:
@@ -400,7 +422,7 @@ export async function openPaystackCheckout(params: {
   userId: string;
   subaccountCode?: string;
 }): Promise<string> {
-  const publicKey = getPaystackPublicKey();
+  const publicKey = await ensurePaystackPublicKey();
   if (!publicKey) {
     throw new Error(
       'Paystack public key (VITE_PAYSTACK_PUBLIC_KEY) is not configured yet.',

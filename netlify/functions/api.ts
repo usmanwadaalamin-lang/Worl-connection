@@ -9,6 +9,7 @@ import {
   handlePaystackPayout,
   handlePaystackSubaccount,
   handleProAi,
+  handlePublicConfig,
   handleShortenLink,
   handleSummarizeChat,
   handleThink,
@@ -68,6 +69,7 @@ app.use((req, _res, next) => {
 app.get('/api/health', (_req, res) => {
   res.status(200).json({ ok: true, service: 'usy-fx', runtime: 'netlify' });
 });
+app.get('/api/public-config', handlePublicConfig);
 
 app.post('/api/verify-email-domain', handleVerifyEmailDomain);
 app.post('/api/think', (req, res) => {

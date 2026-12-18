@@ -1,3 +1,5 @@
+import { getRuntimePublicConfig } from './publicConfig';
+
 export type CloudinaryFolderScope =
   | 'posts'
   | 'dm'
@@ -34,14 +36,39 @@ export const MAX_CLOUDINARY_VIDEO_BYTES = 100 * 1024 * 1024;
 
 let cloudinaryBlockedByConfig = false;
 
+function isSafeCloudinaryCloudName(value: string): boolean {
+  return (
+    Boolean(value) &&
+    !/^\d{8,}$/.test(value) &&
+    /^[a-z0-9][a-z0-9_-]{1,63}$/.test(value)
+  );
+}
+
+function isSafeCloudinaryPreset(value: string, rawCloudName: string): boolean {
+  if (!value || /^\d{8,}$/.test(rawCloudName)) return false;
+  const looksLikeSecret =
+    value.length >= 20 &&
+    /[A-Z]/.test(value) &&
+    /[a-z]/.test(value) &&
+    /\d/.test(value);
+  return !looksLikeSecret && /^[A-Za-z0-9_-]{2,64}$/.test(value);
+}
+
 export function getCloudinaryConfig(): CloudinaryConfig {
-  const cloudName = (
-    import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || DEFAULT_CLOUDINARY_CLOUD_NAME
+  const runtime = getRuntimePublicConfig();
+  const envCloud = String(import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || '').trim();
+  const envPreset = String(
+    import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET || '',
   ).trim();
-  const uploadPreset = (
-    import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET ||
-    DEFAULT_CLOUDINARY_UPLOAD_PRESET
-  ).trim();
+  const candidateCloud = runtime.cloudinaryCloudName || envCloud;
+  const candidatePreset = runtime.cloudinaryUploadPreset || envPreset;
+
+  const cloudName = isSafeCloudinaryCloudName(candidateCloud)
+    ? candidateCloud
+    : DEFAULT_CLOUDINARY_CLOUD_NAME;
+  const uploadPreset = isSafeCloudinaryPreset(candidatePreset, candidateCloud)
+    ? candidatePreset
+    : DEFAULT_CLOUDINARY_UPLOAD_PRESET;
   return { cloudName, uploadPreset };
 }
 

@@ -2036,9 +2036,15 @@ export async function handlePaystackSubaccount(
       ? body.action.trim()
       : parsedUrl.searchParams.get('action') || (method === 'GET' ? 'banks' : '');
 
+  if (action === 'public-config') {
+    await handlePublicConfig(req, res);
+    return;
+  }
+
   const { secretKey, error: keyError } = resolvePaystackSecretKey();
 
   if (action === 'status') {
+    const publicCfg = resolvePublicFrontendConfig();
     const keyMode = secretKey.startsWith('sk_live_')
       ? 'live'
       : secretKey.startsWith('sk_test_')
@@ -2046,6 +2052,7 @@ export async function handlePaystackSubaccount(
         : 'unconfigured';
     sendJson(res, 200, {
       secretKeyConfigured: Boolean(secretKey),
+      publicKeyConfigured: Boolean(publicCfg.paystackPublicKey),
       secretKeyError: keyError || null,
       keyMode,
     });
@@ -7976,6 +7983,124 @@ export async function handleDeveloperApi(
     ],
   });
 }
+
+function cleanPublicEnvValue(rawValue: unknown, stripPrefixes: string[]): string {
+  if (typeof rawValue !== 'string') return '';
+  let val = rawValue.trim().replace(/^['"]+|['"]+$/g, '').trim();
+  for (const prefix of stripPrefixes) {
+    if (val.startsWith(prefix)) {
+      val = val.slice(prefix.length).trim().replace(/^['"]+|['"]+$/g, '').trim();
+      break;
+    }
+  }
+  return val;
+}
+
+export function resolvePublicFrontendConfig(): {
+  paystackPublicKey: string;
+  paystackPublicKeyMode: 'live' | 'test' | 'unconfigured';
+  paystackPublicKeyError: string | null;
+  cloudinaryCloudName: string;
+  cloudinaryUploadPreset: string;
+} {
+  const rawPaystackPublic = cleanPublicEnvValue(
+    process.env.VITE_PAYSTACK_PUBLIC_KEY || process.env.PAYSTACK_PUBLIC_KEY || '',
+    ['VITE_PAYSTACK_PUBLIC_KEY=', 'PAYSTACK_PUBLIC_KEY='],
+  );
+
+  let paystackPublicKey = '';
+  let paystackPublicKeyMode: 'live' | 'test' | 'unconfigured' = 'unconfigured';
+  let paystackPublicKeyError: string | null = null;
+
+  if (rawPaystackPublic) {
+    if (rawPaystackPublic.startsWith('sk_')) {
+      paystackPublicKeyError =
+        'Secret key detected in VITE_PAYSTACK_PUBLIC_KEY. Use your Paystack Public Key (pk_live_... or pk_test_...).';
+    } else if (
+      rawPaystackPublic.startsWith('pk_live_') ||
+      rawPaystackPublic.startsWith('pk_test_')
+    ) {
+      paystackPublicKey = rawPaystackPublic;
+      paystackPublicKeyMode = rawPaystackPublic.startsWith('pk_live_')
+        ? 'live'
+        : 'test';
+    } else {
+      paystackPublicKeyError =
+        'VITE_PAYSTACK_PUBLIC_KEY must start with pk_live_ or pk_test_.';
+    }
+  }
+
+  const rawCloudName = cleanPublicEnvValue(
+    process.env.VITE_CLOUDINARY_CLOUD_NAME ||
+      process.env.CLOUDINARY_CLOUD_NAME ||
+      '',
+    ['VITE_CLOUDINARY_CLOUD_NAME=', 'CLOUDINARY_CLOUD_NAME='],
+  );
+  const rawUploadPreset = cleanPublicEnvValue(
+    process.env.VITE_CLOUDINARY_UPLOAD_PRESET ||
+      process.env.CLOUDINARY_UPLOAD_PRESET ||
+      '',
+    ['VITE_CLOUDINARY_UPLOAD_PRESET=', 'CLOUDINARY_UPLOAD_PRESET='],
+  );
+
+  // Guard against a numeric Cloudinary API Key (e.g. 15 digits) accidentally placed in CLOUD_NAME
+  const cloudNameLooksLikeApiKey = /^\d{8,}$/.test(rawCloudName);
+  const cloudNameIsValid =
+    Boolean(rawCloudName) &&
+    !cloudNameLooksLikeApiKey &&
+    /^[a-z0-9][a-z0-9_-]{1,63}$/.test(rawCloudName);
+
+  // Guard against a Cloudinary API Secret (20-40 char mixed-case/digit token) accidentally placed in UPLOAD_PRESET
+  const presetLooksLikeSecret =
+    rawUploadPreset.length >= 20 &&
+    /[A-Z]/.test(rawUploadPreset) &&
+    /[a-z]/.test(rawUploadPreset) &&
+    /\d/.test(rawUploadPreset);
+  const presetIsValid =
+    Boolean(rawUploadPreset) &&
+    !cloudNameLooksLikeApiKey &&
+    !presetLooksLikeSecret &&
+    /^[A-Za-z0-9_-]{2,64}$/.test(rawUploadPreset);
+
+  const cloudinaryCloudName = cloudNameIsValid ? rawCloudName : 'arv5g9vg';
+  const cloudinaryUploadPreset = presetIsValid
+    ? rawUploadPreset
+    : 'world_connection';
+
+  return {
+    paystackPublicKey,
+    paystackPublicKeyMode,
+    paystackPublicKeyError,
+    cloudinaryCloudName,
+    cloudinaryUploadPreset,
+  };
+}
+
+export async function handlePublicConfig(
+  req: ApiRequestLike | IncomingMessage,
+  res: ApiResponseLike | ServerResponse,
+): Promise<void> {
+  const method = (req.method || 'GET').toUpperCase();
+  if (method === 'OPTIONS') {
+    const anyRes = res as ApiResponseLike;
+    anyRes.statusCode = 204;
+    if (typeof anyRes.status === 'function') anyRes.status(204);
+    if (typeof anyRes.end === 'function') anyRes.end();
+    return;
+  }
+  if (method !== 'GET') {
+    sendJson(res, 405, { error: 'Method not allowed. Use GET.' });
+    return;
+  }
+
+  const anyRes = res as ApiResponseLike;
+  if (typeof anyRes.setHeader === 'function') {
+    anyRes.setHeader('Cache-Control', 'no-store, max-age=0');
+  }
+
+  sendJson(res, 200, resolvePublicFrontendConfig());
+}
+
 
 
 
