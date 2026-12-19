@@ -24,6 +24,8 @@ import {
   Plus,
   Sheet,
   Store,
+  Award,
+  ChevronRight,
   Trophy,
   Tv,
   User as UserIcon,
@@ -275,7 +277,7 @@ export default function App() {
     kind?: BotTargetKind;
     id?: string;
   }>({});
-  const [arenaSubTab, setArenaSubTab] = useState<ArenaTabId>('quiz');
+  const [arenaSubTab, setArenaSubTab] = useState<ArenaTabId>('prop');
   const [dataPromoConfig, setDataPromoConfig] = useState<DataPromoConfig>(
     () => ({ ...DEFAULT_DATA_PROMO_CONFIG }),
   );
@@ -2090,7 +2092,7 @@ export default function App() {
     onToast: (msg) => setToast(msg),
   });
 
-  const openArena = useCallback((subTab: ArenaTabId = 'quiz') => {
+  const openArena = useCallback((subTab: ArenaTabId = 'prop') => {
     setArenaSubTab(subTab);
     setMobileThreadOpen(false);
     setTab('arena');
@@ -2505,9 +2507,9 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => openArena('quiz')}
-              aria-label="USY FX Arena"
-              title="USY FX Arena"
+              onClick={() => openArena('prop')}
+              aria-label="Prop Firm & Arena"
+              title="Prop Firm Challenge & Arena"
               className={`min-h-[40px] min-w-[40px] sm:px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
                 tab === 'arena'
                   ? 'bg-emerald-600 text-white shadow-xs'
@@ -2521,7 +2523,9 @@ export default function App() {
                     : 'text-emerald-600 dark:text-emerald-400'
                 }`}
               />
-              <span className="hidden md:inline">Arena</span>
+              <span className="hidden md:inline">
+                {settings.language === 'ha' ? 'Prop Firm' : 'Prop Firm'}
+              </span>
             </button>
 
             <button
@@ -2702,6 +2706,29 @@ export default function App() {
 
                 <button
                   type="button"
+                  onClick={() => openArena('prop')}
+                  className={`w-full min-h-[38px] px-3 rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-2.5 whitespace-nowrap ${
+                    tab === 'arena' && arenaSubTab === 'prop'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-emerald-700 dark:text-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/30 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/50'
+                  }`}
+                >
+                  <Award
+                    className={`w-4 h-4 shrink-0 ${
+                      tab === 'arena' && arenaSubTab === 'prop'
+                        ? 'text-white'
+                        : 'text-emerald-600 dark:text-emerald-400'
+                    }`}
+                  />
+                  <span className="truncate">
+                    {settings.language === 'ha'
+                      ? 'Prop Firm Challenge'
+                      : 'Prop Firm Challenge'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => setTab('academy')}
                   className={`w-full min-h-[38px] px-3 rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-2.5 whitespace-nowrap ${
                     tab === 'academy'
@@ -2723,14 +2750,14 @@ export default function App() {
                   type="button"
                   onClick={() => openArena('quiz')}
                   className={`w-full min-h-[38px] px-3 rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-2.5 whitespace-nowrap ${
-                    tab === 'arena'
+                    tab === 'arena' && arenaSubTab !== 'prop'
                       ? 'bg-emerald-600 text-white'
                       : 'text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
                   }`}
                 >
                   <Trophy
                     className={`w-4 h-4 shrink-0 ${
-                      tab === 'arena'
+                      tab === 'arena' && arenaSubTab !== 'prop'
                         ? 'text-white'
                         : 'text-emerald-600 dark:text-emerald-400'
                     }`}
@@ -3292,6 +3319,34 @@ export default function App() {
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileToolsOpen(false);
+                  openArena('prop');
+                }}
+                className="col-span-2 min-h-[58px] px-3.5 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-between gap-2.5 text-left transition-colors shadow-xs"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-white/15 text-white flex items-center justify-center shrink-0">
+                    <Award className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-bold truncate">
+                      {settings.language === 'ha'
+                        ? 'Rijistar Prop Firm Challenge'
+                        : 'Prop Firm Challenge Store'}
+                    </p>
+                    <p className="text-[11px] text-emerald-100 truncate">
+                      {settings.language === 'ha'
+                        ? 'Sayi asusun $5k–$50k, karɓi Login ID nan take'
+                        : 'Buy $5k–$50k challenge account & get Login ID'}
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-emerald-100 shrink-0" />
+              </button>
+
               <button
                 type="button"
                 onClick={() => {

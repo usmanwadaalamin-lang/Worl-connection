@@ -1082,26 +1082,40 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                 </div>
               </div>
 
-              {isAdmin && (
-                <div className="flex flex-wrap sm:flex-col gap-2 shrink-0">
+              <div className="flex flex-wrap sm:flex-col gap-2 shrink-0">
+                {onOpenPropChallenge && (
                   <button
                     type="button"
-                    onClick={() => setAdminModal({ mode: 'course', course: null })}
-                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer"
+                    onClick={onOpenPropChallenge}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow-sm transition-colors cursor-pointer"
                   >
-                    <Plus className="w-4 h-4" />
-                    <span>{isHa ? 'Sabon Kwas' : 'Create Course'}</span>
+                    <Award className="w-4 h-4" />
+                    <span>
+                      {isHa ? 'Rijistar Prop Firm' : 'Prop Firm Challenge'}
+                    </span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setAdminModal({ mode: 'access' })}
-                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
-                  >
-                    <Users className="w-4 h-4 text-amber-400" />
-                    <span>{isHa ? 'VIP & Dalibai' : 'VIP & Student Roles'}</span>
-                  </button>
-                </div>
-              )}
+                )}
+                {isAdmin && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setAdminModal({ mode: 'course', course: null })}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>{isHa ? 'Sabon Kwas' : 'Create Course'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAdminModal({ mode: 'access' })}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+                    >
+                      <Users className="w-4 h-4 text-amber-400" />
+                      <span>{isHa ? 'VIP & Dalibai' : 'VIP & Student Roles'}</span>
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           </section>
 
