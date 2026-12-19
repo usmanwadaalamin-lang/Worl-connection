@@ -7376,9 +7376,131 @@ async function callPropFirmProvision(payload, opts) {
 function escapeHtml(input) {
   return input.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
+function parseSenderAddress(rawFrom) {
+  const cleaned = sanitizeHeaderSafeText(rawFrom);
+  const angleMatch = cleaned.match(/^(.+?)\s*<([^>]+)>$/);
+  if (angleMatch) {
+    return {
+      name: angleMatch[1].replace(/^["']|["']$/g, "").trim() || "Usy FX Academy",
+      email: angleMatch[2].trim()
+    };
+  }
+  return { name: "Usy FX Academy", email: cleaned };
+}
+function getConfiguredEmailProvider() {
+  if (cleanEnvValue(process.env.BREVO_API_KEY)) return "brevo";
+  if (cleanEnvValue(process.env.RESEND_API_KEY)) return "resend";
+  if (cleanEnvValue(process.env.SMTP_HOST) && cleanEnvValue(process.env.SMTP_USER) && cleanEnvValue(process.env.SMTP_PASS)) {
+    return "smtp";
+  }
+  return null;
+}
 async function trySendPropCredentialsEmail(params) {
   if (!params.password || !params.to || !EMAIL_RE.test(params.to)) {
     return false;
+  }
+  const formattedSize = `$${params.accountSize.toLocaleString("en-US")}`;
+  const safeName = escapeHtml(params.traderName || "Trader");
+  const safeLogin = escapeHtml(params.loginId);
+  const safePass = escapeHtml(params.password);
+  const safeRef = escapeHtml(params.paymentReference);
+  const safeUrl = escapeHtml(params.terminalUrl);
+  const safeTo = sanitizeHeaderSafeText(params.to);
+  const subject = sanitizeHeaderSafeText(`Your Usy FX Challenge Account (${formattedSize})`);
+  const textContent = [
+    `Hello ${params.traderName || "Trader"},`,
+    "",
+    `Your ${formattedSize} Usy FX Challenge trading account is ready.`,
+    "",
+    `Login ID: ${params.loginId}`,
+    `One-Time Password: ${params.password}`,
+    `Payment Reference: ${params.paymentReference}`,
+    `Trading Terminal: ${params.terminalUrl}`,
+    "",
+    "Rules: 10% Profit Target | 5% Daily Loss Limit | 10% Max Drawdown | 3 Min Trading Days.",
+    "Please save your password securely. This is an educational fixed-prize trading competition."
+  ].join("\n");
+  const htmlContent = `
+    <div style="font-family:system-ui,-apple-system,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#0f172a;">
+      <h2 style="margin:0 0 12px;font-size:20px;">Your Usy FX Challenge Account</h2>
+      <p style="margin:0 0 16px;font-size:14px;line-height:1.5;">Hello ${safeName}, your <strong>${escapeHtml(formattedSize)}</strong> competition account has been created.</p>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin:0 0 16px;font-family:ui-monospace,SFMono-Regular,monospace;font-size:14px;">
+        <div style="margin-bottom:8px;"><strong>Login ID:</strong> ${safeLogin}</div>
+        <div style="margin-bottom:8px;"><strong>Password:</strong> ${safePass}</div>
+        <div style="font-size:12px;color:#475569;"><strong>Reference:</strong> ${safeRef}</div>
+      </div>
+      <p style="margin:0 0 16px;">
+        <a href="${safeUrl}" style="display:inline-block;background:#059669;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:700;font-size:14px;">Open Trading Terminal</a>
+      </p>
+      <p style="margin:0;font-size:12px;color:#64748b;line-height:1.5;">
+        Rules: 10% Profit Target &middot; 5% Daily Loss Limit &middot; 10% Max Drawdown &middot; 3 Min Trading Days.<br/>
+        Educational fixed-prize trading competition. Please store your password safely.
+      </p>
+    </div>
+  `;
+  const brevoKey = cleanEnvValue(process.env.BREVO_API_KEY);
+  if (brevoKey) {
+    const rawFrom = cleanEnvValue(process.env.EMAIL_FROM) || cleanEnvValue(process.env.BREVO_FROM) || cleanEnvValue(process.env.SMTP_FROM) || OWNER_ADMIN_EMAIL2;
+    const sender = parseSenderAddress(rawFrom);
+    if (EMAIL_RE.test(sender.email)) {
+      try {
+        const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+          method: "POST",
+          headers: {
+            accept: "application/json",
+            "api-key": brevoKey,
+            "content-type": "application/json"
+          },
+          body: JSON.stringify({
+            sender: { name: sender.name, email: sender.email },
+            to: [{ email: safeTo, name: sanitizeHeaderSafeText(params.traderName || "Trader") }],
+            subject,
+            textContent,
+            htmlContent
+          }),
+          signal: AbortSignal.timeout(12e3)
+        });
+        if (res.ok) return true;
+        const errBody = await res.text().catch(() => "");
+        console.warn("Brevo email API failed:", res.status, errBody.slice(0, 200));
+      } catch (err) {
+        console.warn(
+          "Brevo email API error:",
+          err instanceof Error ? err.message : String(err)
+        );
+      }
+    }
+  }
+  const resendKey = cleanEnvValue(process.env.RESEND_API_KEY);
+  if (resendKey) {
+    const from2 = sanitizeHeaderSafeText(
+      cleanEnvValue(process.env.EMAIL_FROM) || cleanEnvValue(process.env.RESEND_FROM) || cleanEnvValue(process.env.SMTP_FROM) || "Usy FX Academy <onboarding@resend.dev>"
+    );
+    try {
+      const res = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          from: from2,
+          to: [safeTo],
+          subject,
+          text: textContent,
+          html: htmlContent
+        }),
+        signal: AbortSignal.timeout(12e3)
+      });
+      if (res.ok) return true;
+      const errBody = await res.text().catch(() => "");
+      console.warn("Resend email API failed:", res.status, errBody.slice(0, 200));
+    } catch (err) {
+      console.warn(
+        "Resend email API error:",
+        err instanceof Error ? err.message : String(err)
+      );
+    }
   }
   const host = cleanEnvValue(process.env.SMTP_HOST);
   const user = cleanEnvValue(process.env.SMTP_USER);
@@ -7388,7 +7510,9 @@ async function trySendPropCredentialsEmail(params) {
   }
   const portNum = Number(cleanEnvValue(process.env.SMTP_PORT) || "587");
   const port = Number.isFinite(portNum) && portNum > 0 && portNum <= 65535 ? portNum : 587;
-  const from = sanitizeHeaderSafeText(cleanEnvValue(process.env.SMTP_FROM) || user);
+  const from = sanitizeHeaderSafeText(
+    cleanEnvValue(process.env.SMTP_FROM) || cleanEnvValue(process.env.EMAIL_FROM) || user
+  );
   try {
     const transporter = nodemailer.createTransport({
       host,
@@ -7399,52 +7523,17 @@ async function trySendPropCredentialsEmail(params) {
       greetingTimeout: 8e3,
       socketTimeout: 1e4
     });
-    const formattedSize = `$${params.accountSize.toLocaleString("en-US")}`;
-    const safeName = escapeHtml(params.traderName || "Trader");
-    const safeLogin = escapeHtml(params.loginId);
-    const safePass = escapeHtml(params.password);
-    const safeRef = escapeHtml(params.paymentReference);
-    const safeUrl = escapeHtml(params.terminalUrl);
     await transporter.sendMail({
       from,
-      to: sanitizeHeaderSafeText(params.to),
-      subject: sanitizeHeaderSafeText(`Your Usy FX Challenge Account (${formattedSize})`),
-      text: [
-        `Hello ${params.traderName || "Trader"},`,
-        "",
-        `Your ${formattedSize} Usy FX Challenge trading account is ready.`,
-        "",
-        `Login ID: ${params.loginId}`,
-        `One-Time Password: ${params.password}`,
-        `Payment Reference: ${params.paymentReference}`,
-        `Trading Terminal: ${params.terminalUrl}`,
-        "",
-        "Rules: 10% Profit Target | 5% Daily Loss Limit | 10% Max Drawdown | 3 Min Trading Days.",
-        "Please save your password securely. This is an educational fixed-prize trading competition."
-      ].join("\n"),
-      html: `
-        <div style="font-family:system-ui,-apple-system,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#0f172a;">
-          <h2 style="margin:0 0 12px;font-size:20px;">Your Usy FX Challenge Account</h2>
-          <p style="margin:0 0 16px;font-size:14px;line-height:1.5;">Hello ${safeName}, your <strong>${escapeHtml(formattedSize)}</strong> competition account has been created.</p>
-          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin:0 0 16px;font-family:ui-monospace,SFMono-Regular,monospace;font-size:14px;">
-            <div style="margin-bottom:8px;"><strong>Login ID:</strong> ${safeLogin}</div>
-            <div style="margin-bottom:8px;"><strong>Password:</strong> ${safePass}</div>
-            <div style="font-size:12px;color:#475569;"><strong>Reference:</strong> ${safeRef}</div>
-          </div>
-          <p style="margin:0 0 16px;">
-            <a href="${safeUrl}" style="display:inline-block;background:#059669;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:700;font-size:14px;">Open Trading Terminal</a>
-          </p>
-          <p style="margin:0;font-size:12px;color:#64748b;line-height:1.5;">
-            Rules: 10% Profit Target &middot; 5% Daily Loss Limit &middot; 10% Max Drawdown &middot; 3 Min Trading Days.<br/>
-            Educational fixed-prize trading competition. Please store your password safely.
-          </p>
-        </div>
-      `
+      to: safeTo,
+      subject,
+      text: textContent,
+      html: htmlContent
     });
     return true;
   } catch (err) {
     console.warn(
-      "Optional Prop Firm credentials email failed:",
+      "Optional Prop Firm credentials SMTP email failed:",
       err instanceof Error ? err.message : String(err)
     );
     return false;
@@ -7537,7 +7626,8 @@ async function handlePropFirmTiers(req, res) {
     tiers: PROP_CHALLENGE_TIERS,
     rules: PROP_CHALLENGE_RULES,
     terminalUrl: baseUrl || DEFAULT_PROPFIRM_TERMINAL_URL,
-    configured: Boolean(cleanEnvValue(process.env.PROPFIRM_API_SECRET))
+    configured: Boolean(cleanEnvValue(process.env.PROPFIRM_API_SECRET)),
+    emailConfigured: Boolean(getConfiguredEmailProvider())
   });
 }
 async function handlePropFirmPurchase(req, res) {
