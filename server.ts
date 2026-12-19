@@ -33,6 +33,12 @@ import {
   handleGroupMeetHttp,
   handleGroupMeetStatus,
 } from './server/groupMeetWs.ts';
+import {
+  handlePropFirmAdminIssue,
+  handlePropFirmPurchase,
+  handlePropFirmRouter,
+  handlePropFirmTiers,
+} from './server/propfirmHandlers.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -102,6 +108,10 @@ async function startServer() {
   app.get('/api/group-meet/status', handleGroupMeetStatus);
   app.all('/api/group-meet/action', handleGroupMeetHttp);
   app.all('/api/group-meet/poll', handleGroupMeetHttp);
+  app.get('/api/propfirm/tiers', handlePropFirmTiers);
+  app.post('/api/propfirm/provision', handlePropFirmPurchase);
+  app.post('/api/propfirm/admin-issue', handlePropFirmAdminIssue);
+  app.all('/api/propfirm/*', handlePropFirmRouter);
   app.all('/api/v1', handleDeveloperApi);
   app.all('/api/v1/*', handleDeveloperApi);
 

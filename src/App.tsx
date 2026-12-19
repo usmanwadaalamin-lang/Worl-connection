@@ -3030,7 +3030,7 @@ export default function App() {
               channels={channels}
               groups={groups}
               verifiedBadges={verifiedBadges}
-              isAdmin={isOwnerAdmin}
+              isAdmin={isOwnerAdmin || isAdminUser}
               language={settings.language}
               activeSubTab={arenaSubTab}
               onSubTabChange={setArenaSubTab}
@@ -3050,6 +3050,7 @@ export default function App() {
                 setBuyDataInitialFund(true);
                 setBuyDataModalOpen(true);
               }}
+              onOpenPropChallenge={() => openArena('prop')}
               onNotify={(msg) => setToast(msg)}
             />
           )}

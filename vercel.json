@@ -76,6 +76,14 @@
       "destination": "/api/growth?route=group-meet-http"
     },
     {
+      "source": "/api/propfirm",
+      "destination": "/api/growth?route=propfirm"
+    },
+    {
+      "source": "/api/propfirm/(.*)",
+      "destination": "/api/growth?route=propfirm&sub=$1"
+    },
+    {
       "source": "/((?!api/|assets/|\\.well-known/|manifest\\.json|sw\\.js|favicon\\.ico|.*\\.(?:png|jpg|jpeg|webp|svg|ico|js|css|json|html|txt|xml|woff2?)).*)",
       "destination": "/index.html"
     }

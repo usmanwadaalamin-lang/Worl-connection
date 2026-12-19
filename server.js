@@ -7188,6 +7188,585 @@ function attachGroupMeetServer(httpServer) {
   });
 }
 
+// server/propfirmHandlers.ts
+import nodemailer from "nodemailer";
+var DEFAULT_PROPFIRM_TERMINAL_URL = "https://usyfx-teminal-2.onrender.com";
+var PROP_CHALLENGE_RULES = {
+  competitionName: "Usy FX Challenge",
+  profitTargetPct: 10,
+  phase2TargetPct: 0,
+  maxDailyLossPct: 5,
+  maxDrawdownPct: 10,
+  minTradingDays: 3
+};
+var PROP_CHALLENGE_TIERS = [
+  { accountSize: 5e3, label: "$5,000", priceNgn: 15e3 },
+  { accountSize: 1e4, label: "$10,000", priceNgn: 25e3, badge: "Popular" },
+  { accountSize: 25e3, label: "$25,000", priceNgn: 5e4 },
+  { accountSize: 5e4, label: "$50,000", priceNgn: 85e3 }
+];
+var PAYSTACK_REF_RE2 = /^[a-zA-Z0-9._\-]{4,128}$/;
+var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+var OWNER_ADMIN_EMAIL2 = (process.env.ADMIN_EMAIL || "usmanwadaalamin@gmail.com").toLowerCase();
+var PROPFIRM_TIMEOUT_MS = 6e4;
+function cleanEnvValue(raw) {
+  return (raw || "").trim().replace(/^['"]+|['"]+$/g, "").trim();
+}
+function isBlockedPrivateHost(hostname) {
+  const lower = hostname.toLowerCase();
+  if (lower === "169.254.169.254" || lower === "metadata.google.internal") {
+    return true;
+  }
+  if (/^10\./.test(lower) || /^192\.168\./.test(lower)) return true;
+  if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(lower)) return true;
+  if (/^169\.254\./.test(lower)) return true;
+  if (/^0\./.test(lower)) return true;
+  return false;
+}
+function resolvePropFirmBaseUrl() {
+  const raw = cleanEnvValue(process.env.PROPFIRM_APP_URL) || DEFAULT_PROPFIRM_TERMINAL_URL;
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return { baseUrl: "", error: "Invalid PROPFIRM_APP_URL configured on the server." };
+  }
+  const host = parsed.hostname.toLowerCase();
+  const isLocal = host === "localhost" || host === "127.0.0.1";
+  if (parsed.protocol !== "https:" && !(isLocal && parsed.protocol === "http:")) {
+    return {
+      baseUrl: "",
+      error: "PROPFIRM_APP_URL must use HTTPS."
+    };
+  }
+  if (!isLocal && isBlockedPrivateHost(host)) {
+    return {
+      baseUrl: "",
+      error: "PROPFIRM_APP_URL points to a disallowed internal address."
+    };
+  }
+  return { baseUrl: parsed.origin };
+}
+function resolvePropFirmSecret() {
+  const secret = cleanEnvValue(process.env.PROPFIRM_API_SECRET);
+  if (!secret) {
+    return {
+      secret: "",
+      error: "PROPFIRM_API_SECRET is not configured on the server yet."
+    };
+  }
+  return { secret };
+}
+function getTierBySize(accountSize) {
+  return PROP_CHALLENGE_TIERS.find((t) => t.accountSize === accountSize) || null;
+}
+function sanitizeTraderName(raw) {
+  if (typeof raw !== "string") return "";
+  return raw.replace(/[\r\n\t]/g, " ").replace(/\s+/g, " ").trim().slice(0, 100);
+}
+function sanitizeEmail(raw) {
+  if (typeof raw !== "string") return "";
+  return raw.replace(/[\r\n\t]/g, "").trim().toLowerCase().slice(0, 254);
+}
+function sanitizeHeaderSafeText(raw) {
+  return raw.replace(/[\r\n]+/g, " ").trim();
+}
+function isRetryableNetworkError(err) {
+  if (!err || typeof err !== "object") return false;
+  const name = err.name || "";
+  const message = err.message || "";
+  if (name === "TimeoutError" || name === "AbortError") return true;
+  if (err instanceof TypeError) return true;
+  return /fetch failed|timeout|timed out|network|econnreset|socket hang up/i.test(message);
+}
+async function callPropFirmProvision(payload, opts) {
+  const { baseUrl, error: urlError } = resolvePropFirmBaseUrl();
+  if (urlError || !baseUrl) {
+    throw Object.assign(new Error(urlError || "Trading terminal URL is invalid."), {
+      status: 500
+    });
+  }
+  const { secret, error: secretError } = resolvePropFirmSecret();
+  if (secretError || !secret) {
+    throw Object.assign(new Error(secretError || "Trading terminal secret is missing."), {
+      status: 500
+    });
+  }
+  const endpoint = `${baseUrl}/api/propfirm/provision`;
+  const fetchFn = opts?.fetchImpl || fetch;
+  const timeoutMs = Math.max(1e3, opts?.timeoutMs ?? PROPFIRM_TIMEOUT_MS);
+  const maxAttempts = 2;
+  let lastError = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const response = await fetchFn(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-propfirm-secret": secret
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+      if ((response.status === 502 || response.status === 503) && attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 1500));
+        continue;
+      }
+      const rawText = await response.text().catch(() => "");
+      let data = {};
+      if (rawText) {
+        try {
+          const parsed = JSON.parse(rawText);
+          if (parsed && typeof parsed === "object") {
+            data = parsed;
+          }
+        } catch {
+          data = {};
+        }
+      }
+      if (!response.ok) {
+        const msg = typeof data.error === "string" && data.error.trim() ? data.error.trim().slice(0, 220) : typeof data.message === "string" && data.message.trim() ? data.message.trim().slice(0, 220) : `Trading terminal returned HTTP ${response.status}.`;
+        throw Object.assign(new Error(msg), {
+          status: response.status >= 400 && response.status < 600 ? response.status : 502
+        });
+      }
+      const nested = data.account && typeof data.account === "object" ? data.account : data;
+      const loginId = String(
+        nested.loginId ?? nested.login_id ?? data.loginId ?? data.login_id ?? ""
+      ).trim();
+      if (!loginId) {
+        throw Object.assign(
+          new Error("Trading terminal did not return a loginId."),
+          { status: 502 }
+        );
+      }
+      const alreadyProvisioned = Boolean(
+        data.alreadyProvisioned ?? nested.alreadyProvisioned ?? false
+      );
+      const rawPassword = nested.password ?? data.password;
+      const password = !alreadyProvisioned && typeof rawPassword === "string" && rawPassword.length > 0 ? rawPassword : null;
+      return {
+        loginId,
+        password,
+        alreadyProvisioned,
+        accountSize: Number(nested.accountSize ?? data.accountSize ?? payload.accountSize) || payload.accountSize
+      };
+    } catch (err) {
+      if (attempt < maxAttempts && isRetryableNetworkError(err)) {
+        await new Promise((r) => setTimeout(r, 1500));
+        lastError = err instanceof Error ? err : new Error("Terminal timeout");
+        continue;
+      }
+      if (isRetryableNetworkError(err)) {
+        throw Object.assign(
+          new Error(
+            "Trading terminal took too long to wake up. Please wait a moment and click Retry with the same payment reference."
+          ),
+          { status: 504 }
+        );
+      }
+      throw err;
+    }
+  }
+  throw Object.assign(
+    lastError || new Error("Unable to reach the trading terminal."),
+    { status: 502 }
+  );
+}
+function escapeHtml(input) {
+  return input.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+async function trySendPropCredentialsEmail(params) {
+  if (!params.password || !params.to || !EMAIL_RE.test(params.to)) {
+    return false;
+  }
+  const host = cleanEnvValue(process.env.SMTP_HOST);
+  const user = cleanEnvValue(process.env.SMTP_USER);
+  const pass = cleanEnvValue(process.env.SMTP_PASS);
+  if (!host || !user || !pass) {
+    return false;
+  }
+  const portNum = Number(cleanEnvValue(process.env.SMTP_PORT) || "587");
+  const port = Number.isFinite(portNum) && portNum > 0 && portNum <= 65535 ? portNum : 587;
+  const from = sanitizeHeaderSafeText(cleanEnvValue(process.env.SMTP_FROM) || user);
+  try {
+    const transporter = nodemailer.createTransport({
+      host,
+      port,
+      secure: port === 465,
+      auth: { user, pass },
+      connectionTimeout: 8e3,
+      greetingTimeout: 8e3,
+      socketTimeout: 1e4
+    });
+    const formattedSize = `$${params.accountSize.toLocaleString("en-US")}`;
+    const safeName = escapeHtml(params.traderName || "Trader");
+    const safeLogin = escapeHtml(params.loginId);
+    const safePass = escapeHtml(params.password);
+    const safeRef = escapeHtml(params.paymentReference);
+    const safeUrl = escapeHtml(params.terminalUrl);
+    await transporter.sendMail({
+      from,
+      to: sanitizeHeaderSafeText(params.to),
+      subject: sanitizeHeaderSafeText(`Your Usy FX Challenge Account (${formattedSize})`),
+      text: [
+        `Hello ${params.traderName || "Trader"},`,
+        "",
+        `Your ${formattedSize} Usy FX Challenge trading account is ready.`,
+        "",
+        `Login ID: ${params.loginId}`,
+        `One-Time Password: ${params.password}`,
+        `Payment Reference: ${params.paymentReference}`,
+        `Trading Terminal: ${params.terminalUrl}`,
+        "",
+        "Rules: 10% Profit Target | 5% Daily Loss Limit | 10% Max Drawdown | 3 Min Trading Days.",
+        "Please save your password securely. This is an educational fixed-prize trading competition."
+      ].join("\n"),
+      html: `
+        <div style="font-family:system-ui,-apple-system,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#0f172a;">
+          <h2 style="margin:0 0 12px;font-size:20px;">Your Usy FX Challenge Account</h2>
+          <p style="margin:0 0 16px;font-size:14px;line-height:1.5;">Hello ${safeName}, your <strong>${escapeHtml(formattedSize)}</strong> competition account has been created.</p>
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin:0 0 16px;font-family:ui-monospace,SFMono-Regular,monospace;font-size:14px;">
+            <div style="margin-bottom:8px;"><strong>Login ID:</strong> ${safeLogin}</div>
+            <div style="margin-bottom:8px;"><strong>Password:</strong> ${safePass}</div>
+            <div style="font-size:12px;color:#475569;"><strong>Reference:</strong> ${safeRef}</div>
+          </div>
+          <p style="margin:0 0 16px;">
+            <a href="${safeUrl}" style="display:inline-block;background:#059669;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:700;font-size:14px;">Open Trading Terminal</a>
+          </p>
+          <p style="margin:0;font-size:12px;color:#64748b;line-height:1.5;">
+            Rules: 10% Profit Target &middot; 5% Daily Loss Limit &middot; 10% Max Drawdown &middot; 3 Min Trading Days.<br/>
+            Educational fixed-prize trading competition. Please store your password safely.
+          </p>
+        </div>
+      `
+    });
+    return true;
+  } catch (err) {
+    console.warn(
+      "Optional Prop Firm credentials email failed:",
+      err instanceof Error ? err.message : String(err)
+    );
+    return false;
+  }
+}
+async function verifyAdminCaller(req) {
+  const user = await verifyFirebaseBearerUser(req);
+  if (user.emailVerified && user.email.toLowerCase() === OWNER_ADMIN_EMAIL2) {
+    return { uid: user.uid, email: user.email, idToken: user.idToken };
+  }
+  const { projectId, firestoreDatabaseId } = getFirebaseAppletConfig();
+  if (projectId) {
+    try {
+      const dbSegment = encodeURIComponent(firestoreDatabaseId || "(default)");
+      const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${dbSegment}/documents/users/${encodeURIComponent(user.uid)}`;
+      const docRes = await fetch(docUrl, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${user.idToken}`
+        },
+        signal: AbortSignal.timeout(8e3)
+      });
+      if (docRes.ok) {
+        const docData = await docRes.json().catch(() => ({}));
+        if (docData.fields?.role?.stringValue === "admin") {
+          return { uid: user.uid, email: user.email, idToken: user.idToken };
+        }
+      }
+    } catch {
+    }
+  }
+  throw Object.assign(new Error("Admin access required."), { status: 403 });
+}
+async function verifyPaystackTransactionServerSide(params) {
+  const { secretKey, error: keyError } = resolvePaystackSecretKey();
+  if (keyError || !secretKey) {
+    throw Object.assign(
+      new Error(keyError || "Paystack secret key is not configured on the server."),
+      { status: 500 }
+    );
+  }
+  const verifyUrl = `https://api.paystack.co/transaction/verify/${encodeURIComponent(params.reference)}`;
+  const verifyRes = await fetch(verifyUrl, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${secretKey}`,
+      "Content-Type": "application/json"
+    },
+    signal: AbortSignal.timeout(15e3)
+  });
+  const payload = await verifyRes.json().catch(() => ({}));
+  if (!verifyRes.ok || !payload.status || !payload.data) {
+    throw Object.assign(
+      new Error(payload.message || "Could not verify Paystack payment reference."),
+      { status: 400 }
+    );
+  }
+  if (payload.data.status !== "success") {
+    throw Object.assign(
+      new Error(`Payment is not completed yet (status: ${String(payload.data.status || "unknown")}).`),
+      { status: 400 }
+    );
+  }
+  if ((payload.data.currency || "").toUpperCase() !== "NGN") {
+    throw Object.assign(new Error("Payment currency must be NGN."), { status: 400 });
+  }
+  const paidKobo = Number(payload.data.amount || 0);
+  const expectedKobo = Math.round(params.expectedAmountNgn) * 100;
+  if (!Number.isFinite(paidKobo) || paidKobo < expectedKobo) {
+    throw Object.assign(
+      new Error(
+        `Verified payment amount (\u20A6${Math.round(paidKobo / 100).toLocaleString("en-NG")}) is less than required tier price (\u20A6${params.expectedAmountNgn.toLocaleString("en-NG")}).`
+      ),
+      { status: 400 }
+    );
+  }
+  return {
+    amountNgn: Math.round(paidKobo / 100),
+    email: typeof payload.data.customer?.email === "string" ? payload.data.customer.email.toLowerCase() : ""
+  };
+}
+async function handlePropFirmTiers(req, res) {
+  if ((req.method || "GET").toUpperCase() !== "GET") {
+    sendJson(res, 405, { error: "Method not allowed." });
+    return;
+  }
+  const { baseUrl } = resolvePropFirmBaseUrl();
+  sendJson(res, 200, {
+    ok: true,
+    tiers: PROP_CHALLENGE_TIERS,
+    rules: PROP_CHALLENGE_RULES,
+    terminalUrl: baseUrl || DEFAULT_PROPFIRM_TERMINAL_URL,
+    configured: Boolean(cleanEnvValue(process.env.PROPFIRM_API_SECRET))
+  });
+}
+async function handlePropFirmPurchase(req, res) {
+  if ((req.method || "POST").toUpperCase() !== "POST") {
+    sendJson(res, 405, { error: "Method not allowed." });
+    return;
+  }
+  try {
+    await verifyFirebaseBearerUser(req);
+  } catch (err) {
+    const status = err?.status || 401;
+    sendJson(res, status, {
+      error: err instanceof Error ? err.message : "Authentication required."
+    });
+    return;
+  }
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch {
+    sendJson(res, 400, { error: "Invalid JSON request body." });
+    return;
+  }
+  const paymentReference = String(body.paymentReference ?? body.reference ?? "").trim();
+  if (!PAYSTACK_REF_RE2.test(paymentReference)) {
+    sendJson(res, 400, { error: "Valid Paystack payment reference is required." });
+    return;
+  }
+  const requestedSize = Math.round(Number(body.accountSize));
+  const tier = getTierBySize(requestedSize);
+  if (!tier) {
+    sendJson(res, 400, {
+      error: "Invalid account tier. Allowed sizes are $5,000, $10,000, $25,000, and $50,000."
+    });
+    return;
+  }
+  const traderName = sanitizeTraderName(body.traderName);
+  if (traderName.length < 2) {
+    sendJson(res, 400, { error: "Please enter your full name (at least 2 characters)." });
+    return;
+  }
+  const traderEmail = sanitizeEmail(body.traderEmail);
+  if (!EMAIL_RE.test(traderEmail)) {
+    sendJson(res, 400, { error: "Please enter a valid email address." });
+    return;
+  }
+  let verifiedPayment;
+  try {
+    verifiedPayment = await verifyPaystackTransactionServerSide({
+      reference: paymentReference,
+      expectedAmountNgn: tier.priceNgn
+    });
+  } catch (err) {
+    const status = err?.status || 400;
+    sendJson(res, status, {
+      error: err instanceof Error ? err.message : "Paystack verification failed."
+    });
+    return;
+  }
+  const { baseUrl } = resolvePropFirmBaseUrl();
+  const terminalUrl = baseUrl || DEFAULT_PROPFIRM_TERMINAL_URL;
+  let provision;
+  try {
+    provision = await callPropFirmProvision({
+      accountSize: tier.accountSize,
+      traderName,
+      traderEmail,
+      competitionName: PROP_CHALLENGE_RULES.competitionName,
+      paymentReference,
+      profitTargetPct: PROP_CHALLENGE_RULES.profitTargetPct,
+      phase2TargetPct: PROP_CHALLENGE_RULES.phase2TargetPct,
+      maxDailyLossPct: PROP_CHALLENGE_RULES.maxDailyLossPct,
+      maxDrawdownPct: PROP_CHALLENGE_RULES.maxDrawdownPct,
+      minTradingDays: PROP_CHALLENGE_RULES.minTradingDays
+    });
+  } catch (err) {
+    const status = err?.status || 502;
+    sendJson(res, status, {
+      error: err instanceof Error ? err.message : "Failed to provision trading competition account.",
+      paymentReference
+    });
+    return;
+  }
+  const emailed = !provision.alreadyProvisioned && provision.password ? await trySendPropCredentialsEmail({
+    to: traderEmail,
+    traderName,
+    loginId: provision.loginId,
+    password: provision.password,
+    accountSize: provision.accountSize,
+    paymentReference,
+    terminalUrl
+  }) : false;
+  sendJson(res, 200, {
+    ok: true,
+    loginId: provision.loginId,
+    password: provision.password,
+    alreadyProvisioned: provision.alreadyProvisioned,
+    accountSize: provision.accountSize,
+    traderName,
+    traderEmail,
+    paymentReference,
+    amountNgn: verifiedPayment.amountNgn,
+    terminalUrl,
+    emailed,
+    status: "success"
+  });
+}
+async function handlePropFirmAdminIssue(req, res) {
+  if ((req.method || "POST").toUpperCase() !== "POST") {
+    sendJson(res, 405, { error: "Method not allowed." });
+    return;
+  }
+  try {
+    await verifyAdminCaller(req);
+  } catch (err) {
+    const status = err?.status || 403;
+    sendJson(res, status, {
+      error: err instanceof Error ? err.message : "Admin access required."
+    });
+    return;
+  }
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch {
+    sendJson(res, 400, { error: "Invalid JSON request body." });
+    return;
+  }
+  const accountSize = Math.round(Number(body.accountSize));
+  if (!Number.isFinite(accountSize) || accountSize < 1e3 || accountSize > 5e5) {
+    sendJson(res, 400, {
+      error: "Account size must be between $1,000 and $500,000."
+    });
+    return;
+  }
+  const traderName = sanitizeTraderName(body.traderName);
+  if (traderName.length < 2) {
+    sendJson(res, 400, { error: "Trader name is required (at least 2 characters)." });
+    return;
+  }
+  const traderEmail = sanitizeEmail(body.traderEmail);
+  if (!EMAIL_RE.test(traderEmail)) {
+    sendJson(res, 400, { error: "Valid trader email is required." });
+    return;
+  }
+  const rawRef = String(body.paymentReference ?? "").trim();
+  const paymentReference = rawRef ? rawRef.replace(/[^a-zA-Z0-9._\-]/g, "_").slice(0, 128) : `BANK_${Date.now()}_${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+  if (paymentReference.length < 4) {
+    sendJson(res, 400, { error: "Payment reference must be at least 4 characters." });
+    return;
+  }
+  const tier = getTierBySize(accountSize);
+  const rawAmount = Number(body.amountNgn);
+  const amountNgn = Number.isFinite(rawAmount) && rawAmount >= 0 && rawAmount <= 1e8 ? Math.round(rawAmount) : tier?.priceNgn ?? 0;
+  const { baseUrl } = resolvePropFirmBaseUrl();
+  const terminalUrl = baseUrl || DEFAULT_PROPFIRM_TERMINAL_URL;
+  let provision;
+  try {
+    provision = await callPropFirmProvision({
+      accountSize,
+      traderName,
+      traderEmail,
+      competitionName: PROP_CHALLENGE_RULES.competitionName,
+      paymentReference,
+      profitTargetPct: PROP_CHALLENGE_RULES.profitTargetPct,
+      phase2TargetPct: PROP_CHALLENGE_RULES.phase2TargetPct,
+      maxDailyLossPct: PROP_CHALLENGE_RULES.maxDailyLossPct,
+      maxDrawdownPct: PROP_CHALLENGE_RULES.maxDrawdownPct,
+      minTradingDays: PROP_CHALLENGE_RULES.minTradingDays
+    });
+  } catch (err) {
+    const status = err?.status || 502;
+    sendJson(res, status, {
+      error: err instanceof Error ? err.message : "Failed to provision account on trading terminal.",
+      paymentReference
+    });
+    return;
+  }
+  const emailed = !provision.alreadyProvisioned && provision.password ? await trySendPropCredentialsEmail({
+    to: traderEmail,
+    traderName,
+    loginId: provision.loginId,
+    password: provision.password,
+    accountSize: provision.accountSize,
+    paymentReference,
+    terminalUrl
+  }) : false;
+  sendJson(res, 200, {
+    ok: true,
+    loginId: provision.loginId,
+    password: provision.password,
+    alreadyProvisioned: provision.alreadyProvisioned,
+    accountSize: provision.accountSize,
+    traderName,
+    traderEmail,
+    paymentReference,
+    amountNgn,
+    terminalUrl,
+    emailed,
+    status: "success"
+  });
+}
+async function handlePropFirmRouter(req, res) {
+  const rawUrl = String(req.url || "/api/propfirm");
+  let pathname = "";
+  let sub = "";
+  try {
+    const parsed = new URL(rawUrl, "http://localhost");
+    pathname = parsed.pathname;
+    sub = (parsed.searchParams.get("sub") || "").replace(/^\/+|\/+$/g, "");
+  } catch {
+    pathname = rawUrl;
+  }
+  const normalizedSub = sub.toLowerCase();
+  if (normalizedSub === "tiers" || pathname.endsWith("/api/propfirm/tiers")) {
+    await handlePropFirmTiers(req, res);
+    return;
+  }
+  if (normalizedSub === "admin-issue" || pathname.endsWith("/api/propfirm/admin-issue")) {
+    await handlePropFirmAdminIssue(req, res);
+    return;
+  }
+  if (normalizedSub === "provision" || pathname.endsWith("/api/propfirm/provision") || pathname.endsWith("/api/propfirm")) {
+    await handlePropFirmPurchase(req, res);
+    return;
+  }
+  sendJson(res, 404, { error: "Prop firm API endpoint not found." });
+}
+
 // server.ts
 var __filename = fileURLToPath(import.meta.url);
 var __dirname2 = path3.dirname(__filename);
@@ -7252,6 +7831,10 @@ async function startServer() {
   app.get("/api/group-meet/status", handleGroupMeetStatus);
   app.all("/api/group-meet/action", handleGroupMeetHttp);
   app.all("/api/group-meet/poll", handleGroupMeetHttp);
+  app.get("/api/propfirm/tiers", handlePropFirmTiers);
+  app.post("/api/propfirm/provision", handlePropFirmPurchase);
+  app.post("/api/propfirm/admin-issue", handlePropFirmAdminIssue);
+  app.all("/api/propfirm/*", handlePropFirmRouter);
   app.all("/api/v1", handleDeveloperApi);
   app.all("/api/v1/*", handleDeveloperApi);
   app.all("/api/*", (req, res) => {

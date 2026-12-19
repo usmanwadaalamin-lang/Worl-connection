@@ -8,6 +8,7 @@ import {
   handleGroupMeetHttp,
   handleGroupMeetStatus,
 } from '../server/groupMeetWs.ts';
+import { handlePropFirmRouter } from '../server/propfirmHandlers.ts';
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
   const rawUrl = String(req.url || '/api/growth');
@@ -36,6 +37,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     rawUrl.includes('/api/group-meet/poll')
   ) {
     await handleGroupMeetHttp(req, res);
+    return;
+  }
+  if (route === 'propfirm' || rawUrl.includes('/api/propfirm')) {
+    await handlePropFirmRouter(req, res);
     return;
   }
 

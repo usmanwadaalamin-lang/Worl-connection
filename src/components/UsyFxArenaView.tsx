@@ -82,6 +82,7 @@ import { publishFirestoreChannelPost, sendFirestoreGroupMessage } from '../lib/f
 import { Avatar } from './Avatar';
 import { VerifiedBadge } from './VerifiedBadge';
 import { EducationalDisclaimer } from './EducationalDisclaimer';
+import { PropChallengePanel } from './PropChallengePanel';
 
 interface UsyFxArenaViewProps {
   currentUser: UserProfile;
@@ -949,6 +950,7 @@ export const UsyFxArenaView: React.FC<UsyFxArenaViewProps> = ({
   const myOwnedChannels = channels.filter((c) => c.creatorId === currentUser.id);
 
   const arenaTabs: Array<{ id: ArenaTabId; label: string; icon: typeof Trophy }> = [
+    { id: 'prop', label: isHa ? 'Prop Challenge' : 'Prop Challenge', icon: Award },
     { id: 'quiz', label: isHa ? 'Quiz & Rank' : 'Quiz & Rank', icon: Trophy },
     { id: 'market', label: isHa ? 'Kasuwa & Labarai' : 'Market & News', icon: TrendingUp },
     { id: 'spaces', label: isHa ? 'Audio Spaces' : 'Audio Spaces', icon: Headphones },
@@ -2971,6 +2973,15 @@ export const UsyFxArenaView: React.FC<UsyFxArenaViewProps> = ({
             )}
           </div>
         </div>
+      )}
+
+      {activeSubTab === 'prop' && (
+        <PropChallengePanel
+          currentUser={currentUser}
+          isAdmin={isAdmin}
+          language={language}
+          onShowToast={onShowToast}
+        />
       )}
     </section>
   );

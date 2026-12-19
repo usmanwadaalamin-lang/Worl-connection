@@ -32,6 +32,7 @@ import {
   LedgerTransactionItem,
   UserProfile,
 } from '../../types/social';
+import { AdminPropIssueCard } from './AdminPropIssueCard';
 
 interface AdminBusinessLedgerProps {
   isAdmin: boolean;
@@ -174,6 +175,7 @@ export const AdminBusinessLedger: React.FC<AdminBusinessLedgerProps> = ({
   const [formError, setFormError] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [showPropIssue, setShowPropIssue] = useState(false);
 
   useEffect(() => {
     if (!isAdmin) {
@@ -572,6 +574,19 @@ export const AdminBusinessLedger: React.FC<AdminBusinessLedgerProps> = ({
 
           <button
             type="button"
+            onClick={() => setShowPropIssue((prev) => !prev)}
+            className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer border ${
+              showPropIssue
+                ? 'bg-slate-900 text-white border-slate-900 dark:bg-emerald-700 dark:border-emerald-700'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/80'
+            }`}
+          >
+            <Crown className="w-4 h-4 text-amber-500" />
+            <span>{isHa ? 'Samar da Prop Account' : 'Issue Prop Account'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={openCreateModal}
             className="min-h-[38px] px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs transition-colors"
           >
@@ -580,6 +595,14 @@ export const AdminBusinessLedger: React.FC<AdminBusinessLedgerProps> = ({
           </button>
         </div>
       </div>
+
+      {showPropIssue && (
+        <AdminPropIssueCard
+          adminUid={adminUid}
+          language={lang}
+          onShowToast={onNotify}
+        />
+      )}
 
       {/* Top 5 KPI Summary Cards */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">

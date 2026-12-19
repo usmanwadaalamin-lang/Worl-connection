@@ -1,6 +1,6 @@
 import { extractReadableError } from './thinkApi';
 
-export type ArenaTabId = 'quiz' | 'market' | 'spaces' | 'referral' | 'journal';
+export type ArenaTabId = 'quiz' | 'market' | 'spaces' | 'referral' | 'journal' | 'prop';
 
 export interface UserArenaProgress {
   xp: number;

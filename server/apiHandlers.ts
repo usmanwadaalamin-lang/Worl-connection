@@ -1974,7 +1974,7 @@ interface PaystackBankItem {
 
 let cachedNigerianBanks: { banks: PaystackBankItem[]; fetchedAt: number } | null = null;
 
-function resolvePaystackSecretKey(): { secretKey: string; error?: string } {
+export function resolvePaystackSecretKey(): { secretKey: string; error?: string } {
   let secretKey = (process.env.PAYSTACK_SECRET_KEY || '')
     .trim()
     .replace(/^['"]+|['"]+$/g, '')
@@ -2865,7 +2865,7 @@ let inflightBilalsadasubCatalog: Promise<{
   plans: SmePlugDataPlanItem[];
 }> | null = null;
 
-function getFirebaseAppletConfig(): FirebaseAppletServerConfig {
+export function getFirebaseAppletConfig(): FirebaseAppletServerConfig {
   if (cachedFirebaseConfig !== null) return cachedFirebaseConfig;
 
   const envApiKey = (

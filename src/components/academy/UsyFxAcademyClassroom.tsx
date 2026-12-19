@@ -101,6 +101,7 @@ interface UsyFxAcademyClassroomProps {
   lang: Language;
   walletBalanceNgn: number;
   onOpenFundWallet: () => void;
+  onOpenPropChallenge?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -128,6 +129,7 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
   lang,
   walletBalanceNgn,
   onOpenFundWallet,
+  onOpenPropChallenge,
   onNotify,
 }) => {
   const isHa = lang === 'ha';
@@ -1142,6 +1144,16 @@ export const UsyFxAcademyClassroom: React.FC<UsyFxAcademyClassroomProps> = ({
                 <Calculator className="w-4 h-4" />
                 <span>{isHa ? 'Lissafin Lot Size' : 'Lot Size Calculator'}</span>
               </button>
+              {onOpenPropChallenge && (
+                <button
+                  type="button"
+                  onClick={onOpenPropChallenge}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                >
+                  <Award className="w-4 h-4" />
+                  <span>{isHa ? 'Prop Challenge' : 'Prop Challenge'}</span>
+                </button>
+              )}
             </div>
 
             {selectedCourse && academyTab !== 'courses' && (
