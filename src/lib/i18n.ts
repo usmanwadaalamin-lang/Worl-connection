@@ -1628,17 +1628,17 @@ const ENGLISH: Translations = {
   tapToChat: 'Tap to chat',
   deepThinkTitle: 'USY FX AI',
   deepThinkTagline: 'AI Learning · Trading & Q&A',
-  deepThinkHeaderSub: 'AI learning assistant · Hausa & English',
+  deepThinkHeaderSub: 'AI learning assistant · English',
   deepThinkWelcome:
-    'Welcome to USY FX. Ask me any question about trading education, market concepts, technology, math, or community topics—in Hausa or English.',
+    'Welcome to USY FX. Ask me any question about trading education, market concepts, technology, math, or community topics.',
   emptyChatTitlePrefix: 'Start a conversation with',
   emptyChatHint: 'Write a message below to say hello.',
   deepThinkTyping: 'USY FX is thinking...',
-  askDeepThinkPlaceholder: 'Ask USY FX (Hausa or English)...',
+  askDeepThinkPlaceholder: 'Ask USY FX...',
   writeMessagePlaceholder: 'Write a message...',
   fullChat: 'Full Chat',
   deepThinkPanelDesc:
-    'USY FX assistant for trading education, Hausa/English insights, and step-by-step analysis.',
+    'USY FX assistant for trading education, market insights, and step-by-step analysis.',
   askHighThinkingBtn: 'Ask USY FX',
   thinkingShort: 'Thinking...',
   answerHeader: 'Answer (USY FX)',
@@ -1681,16 +1681,16 @@ const ENGLISH: Translations = {
   lightLabel: 'Light',
   darkLabel: 'Dark',
   languageTitle: 'Language',
-  languageDesc: 'Choose Hausa or English for the interface',
+  languageDesc: 'Interface language is English',
   hausaName: 'Hausa',
   englishName: 'English',
   aboutTitle: 'About USY FX',
   aboutBody:
-    'USY FX is a trading education and community platform powered by Firebase Authentication and Cloud Firestore for real-time chats, study groups, VIP channels, and USY FX AI learning in Hausa and English. (USY FX Community & Education Platform — operated under World Connection)',
+    'USY FX is a trading education and community platform powered by Firebase Authentication and Cloud Firestore for real-time chats, study groups, VIP channels, and USY FX AI learning. (USY FX Community & Education Platform — operated under World Connection)',
   toastPostPublished: 'Post published!',
   toastCopiedPrefix: 'Copied post from',
   toastProfileSaved: 'Profile updated!',
-  toastLanguageChanged: 'Language switched to English',
+  toastLanguageChanged: 'Language is set to English',
   connectingApp: 'Connecting USY FX...',
   voiceMessageLabel: 'Voice message',
   recordingVoice: 'Recording voice...',
@@ -2274,6 +2274,6 @@ const ENGLISH: Translations = {
   adminLedgerNavBtn: 'Business Ledger',
 };
 
-export function getTranslations(lang: Language): Translations {
-  return lang === 'ha' ? HAUSA : ENGLISH;
+export function getTranslations(_lang?: Language): Translations {
+  return ENGLISH;
 }

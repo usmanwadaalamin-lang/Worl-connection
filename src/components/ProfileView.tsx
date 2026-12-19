@@ -9,7 +9,6 @@ import {
   GraduationCap,
   Info,
   KeyRound,
-  Languages,
   Loader2,
   LogOut,
   Megaphone,
@@ -44,7 +43,6 @@ import { useBackHandler } from '../lib/backNavigation';
 import { Avatar } from './Avatar';
 import { CreatorEarningsCard } from './CreatorEarningsCard';
 import { PostCard } from './PostCard';
-import { LanguageSwitcher } from './LanguageSwitcher';
 import { VerifiedBadge } from './VerifiedBadge';
 import { EducationalDisclaimer } from './EducationalDisclaimer';
 
@@ -312,26 +310,6 @@ export function ProfileView({
           </div>
         </div>
 
-        {/* Direct Language Selection Row */}
-        <div className="px-5 sm:px-6 pt-4 pb-4 border-t border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <Languages className="w-4 h-4 text-slate-500 shrink-0" />
-            <div>
-              <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
-                {t.languageTitle}
-              </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {t.languageDesc}
-              </p>
-            </div>
-          </div>
-          <div className="sm:w-52">
-            <LanguageSwitcher
-              language={settings.language}
-              onChange={onChangeLanguage}
-            />
-          </div>
-        </div>
 
         <div className="px-5 sm:px-6 pb-3 pt-1 border-t border-slate-100 dark:border-slate-800/80 divide-y divide-slate-100 dark:divide-slate-800/80">
           <button
@@ -474,8 +452,7 @@ export function ProfileView({
               <span>{t.settingsTitle}</span>
             </span>
             <span className="text-xs text-slate-400">
-              {settings.darkMode ? t.darkLabel : t.lightLabel} ·{' '}
-              {settings.language === 'ha' ? t.hausaName : t.englishName}
+              {settings.darkMode ? t.darkLabel : t.lightLabel}
             </span>
           </button>
 
@@ -791,21 +768,6 @@ export function ProfileView({
                       </>
                     )}
                   </button>
-                </div>
-
-                <div className="py-2 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
-                  <div>
-                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      {t.languageTitle}
-                    </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      {t.languageDesc}
-                    </p>
-                  </div>
-                  <LanguageSwitcher
-                    language={settings.language}
-                    onChange={onChangeLanguage}
-                  />
                 </div>
               </div>
             )}

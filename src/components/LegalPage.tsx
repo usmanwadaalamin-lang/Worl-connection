@@ -1,6 +1,5 @@
 import { ArrowLeft, ShieldCheck, FileText } from 'lucide-react';
 import { Language } from '../lib/i18n';
-import { LanguageSwitcher } from './LanguageSwitcher';
 import { EducationalDisclaimer } from './EducationalDisclaimer';
 
 export type LegalDocKind = 'privacy' | 'terms';
@@ -16,7 +15,7 @@ interface LegalPageProps {
 export function LegalPage({
   kind,
   language,
-  onChangeLanguage,
+  onChangeLanguage: _onChangeLanguage,
   onNavigateKind,
   onBack,
 }: LegalPageProps) {
@@ -33,14 +32,8 @@ export function LegalPage({
             className="min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-2 transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>{isHa ? 'Koma USY FX' : 'Back to USY FX'}</span>
+            <span>Back to USY FX</span>
           </button>
-
-          <LanguageSwitcher
-            language={language}
-            onChange={onChangeLanguage}
-            compact
-          />
         </div>
 
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 shadow-sm space-y-6">

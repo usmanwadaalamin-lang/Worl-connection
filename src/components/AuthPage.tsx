@@ -11,7 +11,6 @@ import { Loader2, MessageSquare, ShieldCheck, Users } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import { Language, Translations } from '../lib/i18n';
 import { PWAInstallState } from '../lib/usePWAInstall';
-import { LanguageSwitcher } from './LanguageSwitcher';
 import { LegalDocKind } from './LegalPage';
 import { PWAInstallBanner } from './PWAInstallBanner';
 import { EducationalDisclaimer } from './EducationalDisclaimer';
@@ -30,7 +29,7 @@ export function AuthPage({
   unverifiedUser,
   language,
   t,
-  onChangeLanguage,
+  onChangeLanguage: _onChangeLanguage,
   onOpenLegal,
   pwa,
 }: AuthPageProps) {
@@ -210,14 +209,6 @@ export function AuthPage({
 
         {/* Google-Only Auth Card */}
         <div className="w-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/80 dark:border-slate-800/90 rounded-3xl p-6 sm:p-8 shadow-xl shadow-slate-900/5 dark:shadow-black/30">
-          <div className="flex justify-end mb-5">
-            <LanguageSwitcher
-              language={language}
-              onChange={onChangeLanguage}
-              compact
-            />
-          </div>
-
           <div className="flex flex-col items-center text-center">
             <img
               src="/pwa-192x192.png"

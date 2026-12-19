@@ -115,7 +115,6 @@ import { CommunitiesView } from './components/CommunitiesView';
 import { NotificationsView } from './components/NotificationsView';
 import { ProfileView } from './components/ProfileView';
 import { DeepThinkPanel } from './components/DeepThinkPanel';
-import { LanguageSwitcher } from './components/LanguageSwitcher';
 import { LegalDocKind, LegalPage } from './components/LegalPage';
 import { PWAInstallBanner } from './components/PWAInstallBanner';
 import { NotificationPromptBanner } from './components/NotificationPromptBanner';
@@ -158,24 +157,16 @@ function loadSettings(): AppSettings {
       localStorage.getItem(SETTINGS_STORAGE_KEY) ||
       localStorage.getItem('al_amana_settings_v1');
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<
-        AppSettings & { hausaLabels?: boolean }
-      >;
-      const lang: Language =
-        parsed.language === 'en' || parsed.language === 'ha'
-          ? parsed.language
-          : parsed.hausaLabels === false
-            ? 'en'
-            : 'ha';
+      const parsed = JSON.parse(raw) as Partial<AppSettings>;
       return {
         darkMode: Boolean(parsed.darkMode),
-        language: lang,
+        language: 'en',
       };
     }
   } catch {
     // Ignore storage errors
   }
-  return { darkMode: false, language: 'ha' };
+  return { darkMode: false, language: 'en' };
 }
 
 function computeIsVerified(user: User | null): boolean {
@@ -1778,15 +1769,14 @@ export default function App() {
     });
   }, [incomingCall, outgoingCall]);
 
-  const handleChangeLanguage = (lang: Language) => {
-    setSettings((prev) => ({ ...prev, language: lang }));
-    const nextT = getTranslations(lang);
+  const handleChangeLanguage = (_lang: Language) => {
+    setSettings((prev) => ({ ...prev, language: 'en' }));
+    const nextT = getTranslations('en');
     setDeepThinkMessages((prev) =>
       prev.map((m) =>
         m.id === 'dt-welcome' ? { ...m, text: nextT.deepThinkWelcome } : m,
       ),
     );
-    setToast(nextT.toastLanguageChanged);
   };
 
   useEffect(() => {
@@ -2837,11 +2827,6 @@ export default function App() {
                 )}
               </div>
             </div>
-
-            <LanguageSwitcher
-              language={settings.language}
-              onChange={handleChangeLanguage}
-            />
           </div>
 
           <div className="pt-4 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
