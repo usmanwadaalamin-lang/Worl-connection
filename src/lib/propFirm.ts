@@ -49,6 +49,8 @@ export interface PropProvisionResponse {
   amountNgn: number;
   terminalUrl: string;
   emailed: boolean;
+  emailProvider?: string | null;
+  emailError?: string;
   status: 'success';
 }
 
@@ -191,6 +193,39 @@ export async function adminIssuePropChallengeViaServer(params: {
     );
   }
   return payload as PropProvisionResponse;
+}
+
+export async function sendAdminPropTestEmail(toEmail?: string): Promise<{
+  ok: boolean;
+  provider?: string | null;
+  to?: string;
+  error?: string;
+}> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/propfirm/test-email', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ to: toEmail?.trim() || undefined }),
+    signal: AbortSignal.timeout(25_000),
+  });
+  const payload = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    provider?: string | null;
+    to?: string;
+    error?: string;
+  };
+  if (!res.ok || !payload.ok) {
+    return {
+      ok: false,
+      provider: payload.provider ?? null,
+      error: payload.error || `Test email failed (HTTP ${res.status}).`,
+    };
+  }
+  return {
+    ok: true,
+    provider: payload.provider ?? null,
+    to: payload.to,
+  };
 }
 
 /**

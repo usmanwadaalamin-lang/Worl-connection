@@ -6,6 +6,7 @@ import {
   Copy,
   ExternalLink,
   Loader2,
+  Mail,
   ShieldCheck,
 } from 'lucide-react';
 import { Language } from '../../lib/i18n';
@@ -16,6 +17,7 @@ import {
   PROP_TERMINAL_URL,
   PropProvisionResponse,
   savePropChallengeReceiptToFirestore,
+  sendAdminPropTestEmail,
 } from '../../lib/propFirm';
 
 interface AdminPropIssueCardProps {
@@ -41,6 +43,37 @@ export const AdminPropIssueCard: React.FC<AdminPropIssueCardProps> = ({
   const [error, setError] = useState<string>('');
   const [issued, setIssued] = useState<PropProvisionResponse | null>(null);
   const [copied, setCopied] = useState<'login' | 'password' | 'all' | null>(null);
+  const [testingEmail, setTestingEmail] = useState<boolean>(false);
+  const [testEmailStatus, setTestEmailStatus] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+
+  const handleTestEmail = async () => {
+    setTestingEmail(true);
+    setTestEmailStatus(null);
+    try {
+      const target = traderEmail.trim() || undefined;
+      const res = await sendAdminPropTestEmail(target);
+      if (res.ok) {
+        const msg = `Test email sent to ${res.to || target || 'your email'} via ${res.provider || 'email provider'}.`;
+        setTestEmailStatus({ ok: true, message: msg });
+        onShowToast('Test email sent!');
+      } else {
+        setTestEmailStatus({
+          ok: false,
+          message: res.error || 'Email test failed.',
+        });
+      }
+    } catch (err) {
+      setTestEmailStatus({
+        ok: false,
+        message: err instanceof Error ? err.message : 'Unable to send test email.',
+      });
+    } finally {
+      setTestingEmail(false);
+    }
+  };
 
   const handleSelectSize = (size: number) => {
     setAccountSize(size);
@@ -119,23 +152,51 @@ export const AdminPropIssueCard: React.FC<AdminPropIssueCardProps> = ({
       aria-label="Admin Issue Prop Challenge Account"
       className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4"
     >
-      <div className="flex items-start gap-3">
-        <div className="w-9 h-9 rounded-xl bg-slate-900 dark:bg-emerald-600 text-white flex items-center justify-center shrink-0">
-          <ShieldCheck className="w-4 h-4" />
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-xl bg-slate-900 dark:bg-emerald-600 text-white flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-4 h-4" />
+          </div>
+          <div>
+            <h3 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+              Admin: Issue Prop Challenge Account (Bank Transfer)
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Manually provision an account for verified direct bank transfer buyers. Saves a password-free receipt to the Business Ledger.
+            </p>
+          </div>
         </div>
-        <div>
-          <h3 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
-            {isHa
-              ? 'Admin: Samar da Asusun Gasa (Bank Transfer)'
-              : 'Admin: Issue Prop Challenge Account (Bank Transfer)'}
-          </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            {isHa
-              ? 'Don masu biyan kuɗi kai tsaye ta banki — yana haɗa da Trading Terminal kuma yana rubuta rasiti a Ledger ba tare da password ba.'
-              : 'Manually provision an account for verified direct bank transfer buyers. Saves a password-free receipt to the Business Ledger.'}
-          </p>
-        </div>
+        <button
+          type="button"
+          onClick={handleTestEmail}
+          disabled={testingEmail}
+          className="min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60"
+        >
+          {testingEmail ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : (
+            <Mail className="w-3.5 h-3.5 text-emerald-600" />
+          )}
+          <span>{testingEmail ? 'Sending...' : 'Send Test Email'}</span>
+        </button>
       </div>
+
+      {testEmailStatus && (
+        <div
+          className={`rounded-xl border p-3 text-xs flex items-start gap-2 ${
+            testEmailStatus.ok
+              ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/50 text-emerald-800 dark:text-emerald-200'
+              : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/50 text-rose-800 dark:text-rose-200'
+          }`}
+        >
+          {testEmailStatus.ok ? (
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+          ) : (
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          )}
+          <span className="break-all">{testEmailStatus.message}</span>
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         <div>
@@ -312,6 +373,19 @@ export const AdminPropIssueCard: React.FC<AdminPropIssueCardProps> = ({
               <ExternalLink className="w-3 h-3" />
             </a>
           </div>
+          {!issued.alreadyProvisioned && (
+            <p
+              className={`text-[11px] break-all ${
+                issued.emailed
+                  ? 'text-emerald-700 dark:text-emerald-300'
+                  : 'text-amber-700 dark:text-amber-300'
+              }`}
+            >
+              {issued.emailed
+                ? `Email sent to ${issued.traderEmail} via ${issued.emailProvider || 'email provider'}.`
+                : `Email not sent${issued.emailError ? `: ${issued.emailError}` : '.'}`}
+            </p>
+          )}
         </div>
       )}
     </section>

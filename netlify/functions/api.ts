@@ -33,6 +33,7 @@ import {
   handlePropFirmAdminIssue,
   handlePropFirmPurchase,
   handlePropFirmRouter,
+  handlePropFirmTestEmail,
   handlePropFirmTiers,
 } from '../../server/propfirmHandlers.ts';
 
@@ -117,6 +118,7 @@ app.all('/api/group-meet/poll', handleGroupMeetHttp);
 app.get('/api/propfirm/tiers', handlePropFirmTiers);
 app.post('/api/propfirm/provision', handlePropFirmPurchase);
 app.post('/api/propfirm/admin-issue', handlePropFirmAdminIssue);
+app.post('/api/propfirm/test-email', handlePropFirmTestEmail);
 app.all('/api/propfirm/*', handlePropFirmRouter);
 app.all('/api/v1', handleDeveloperApi);
 app.all('/api/v1/*', handleDeveloperApi);

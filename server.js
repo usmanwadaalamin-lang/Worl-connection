@@ -7395,9 +7395,126 @@ function getConfiguredEmailProvider() {
   }
   return null;
 }
+async function sendEmailViaConfiguredProviders(params) {
+  const safeTo = sanitizeHeaderSafeText(params.to);
+  if (!safeTo || !EMAIL_RE.test(safeTo)) {
+    return { sent: false, provider: null, error: "Invalid recipient email address." };
+  }
+  const errors = [];
+  const brevoKey = cleanEnvValue(process.env.BREVO_API_KEY);
+  if (brevoKey) {
+    const rawFrom = cleanEnvValue(process.env.EMAIL_FROM) || cleanEnvValue(process.env.BREVO_FROM) || cleanEnvValue(process.env.SMTP_FROM) || OWNER_ADMIN_EMAIL2;
+    const sender = parseSenderAddress(rawFrom);
+    if (!EMAIL_RE.test(sender.email)) {
+      errors.push("Brevo EMAIL_FROM is not a valid email address.");
+    } else if (!brevoKey.startsWith("xkeysib-")) {
+      errors.push(
+        'BREVO_API_KEY does not start with "xkeysib-". Copy the full API Key from Brevo -> SMTP & API -> API Keys (not an SMTP key or secret ID).'
+      );
+    } else {
+      try {
+        const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+          method: "POST",
+          headers: {
+            accept: "application/json",
+            "api-key": brevoKey,
+            "content-type": "application/json"
+          },
+          body: JSON.stringify({
+            sender: { name: sender.name, email: sender.email },
+            to: [{ email: safeTo, name: sanitizeHeaderSafeText(params.toName || "Trader") }],
+            subject: sanitizeHeaderSafeText(params.subject),
+            textContent: params.textContent,
+            htmlContent: params.htmlContent
+          }),
+          signal: AbortSignal.timeout(12e3)
+        });
+        if (res.ok) return { sent: true, provider: "brevo" };
+        const errBody = await res.text().catch(() => "");
+        const msg = `Brevo HTTP ${res.status}: ${errBody.slice(0, 220)}`;
+        console.warn("Brevo email API failed:", msg);
+        errors.push(msg);
+      } catch (err) {
+        const msg = `Brevo network error: ${err instanceof Error ? err.message : String(err)}`;
+        console.warn(msg);
+        errors.push(msg);
+      }
+    }
+  }
+  const resendKey = cleanEnvValue(process.env.RESEND_API_KEY);
+  if (resendKey) {
+    const from = sanitizeHeaderSafeText(
+      cleanEnvValue(process.env.EMAIL_FROM) || cleanEnvValue(process.env.RESEND_FROM) || cleanEnvValue(process.env.SMTP_FROM) || "Usy FX Academy <onboarding@resend.dev>"
+    );
+    try {
+      const res = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          from,
+          to: [safeTo],
+          subject: sanitizeHeaderSafeText(params.subject),
+          text: params.textContent,
+          html: params.htmlContent
+        }),
+        signal: AbortSignal.timeout(12e3)
+      });
+      if (res.ok) return { sent: true, provider: "resend" };
+      const errBody = await res.text().catch(() => "");
+      const msg = `Resend HTTP ${res.status}: ${errBody.slice(0, 220)}`;
+      console.warn("Resend email API failed:", msg);
+      errors.push(msg);
+    } catch (err) {
+      const msg = `Resend network error: ${err instanceof Error ? err.message : String(err)}`;
+      console.warn(msg);
+      errors.push(msg);
+    }
+  }
+  const host = cleanEnvValue(process.env.SMTP_HOST);
+  const user = cleanEnvValue(process.env.SMTP_USER);
+  const pass = cleanEnvValue(process.env.SMTP_PASS);
+  if (host && user && pass && !brevoKey && !resendKey) {
+    const portNum = Number(cleanEnvValue(process.env.SMTP_PORT) || "587");
+    const port = Number.isFinite(portNum) && portNum > 0 && portNum <= 65535 ? portNum : 587;
+    const from = sanitizeHeaderSafeText(
+      cleanEnvValue(process.env.SMTP_FROM) || cleanEnvValue(process.env.EMAIL_FROM) || user
+    );
+    try {
+      const transporter = nodemailer.createTransport({
+        host,
+        port,
+        secure: port === 465,
+        auth: { user, pass },
+        connectionTimeout: 8e3,
+        greetingTimeout: 8e3,
+        socketTimeout: 1e4
+      });
+      await transporter.sendMail({
+        from,
+        to: safeTo,
+        subject: sanitizeHeaderSafeText(params.subject),
+        text: params.textContent,
+        html: params.htmlContent
+      });
+      return { sent: true, provider: "smtp" };
+    } catch (err) {
+      const msg = `SMTP error (note: Render Free Tier blocks ports 25/465/587): ${err instanceof Error ? err.message : String(err)}`;
+      console.warn(msg);
+      errors.push(msg);
+    }
+  }
+  return {
+    sent: false,
+    provider: getConfiguredEmailProvider(),
+    error: errors.join(" | ") || "No email provider configured (set BREVO_API_KEY or RESEND_API_KEY)."
+  };
+}
 async function trySendPropCredentialsEmail(params) {
-  if (!params.password || !params.to || !EMAIL_RE.test(params.to)) {
-    return false;
+  if (!params.password) {
+    return { sent: false, provider: getConfiguredEmailProvider() };
   }
   const formattedSize = `$${params.accountSize.toLocaleString("en-US")}`;
   const safeName = escapeHtml(params.traderName || "Trader");
@@ -7405,8 +7522,7 @@ async function trySendPropCredentialsEmail(params) {
   const safePass = escapeHtml(params.password);
   const safeRef = escapeHtml(params.paymentReference);
   const safeUrl = escapeHtml(params.terminalUrl);
-  const safeTo = sanitizeHeaderSafeText(params.to);
-  const subject = sanitizeHeaderSafeText(`Your Usy FX Challenge Account (${formattedSize})`);
+  const subject = `Your Usy FX Challenge Account (${formattedSize})`;
   const textContent = [
     `Hello ${params.traderName || "Trader"},`,
     "",
@@ -7438,106 +7554,13 @@ async function trySendPropCredentialsEmail(params) {
       </p>
     </div>
   `;
-  const brevoKey = cleanEnvValue(process.env.BREVO_API_KEY);
-  if (brevoKey) {
-    const rawFrom = cleanEnvValue(process.env.EMAIL_FROM) || cleanEnvValue(process.env.BREVO_FROM) || cleanEnvValue(process.env.SMTP_FROM) || OWNER_ADMIN_EMAIL2;
-    const sender = parseSenderAddress(rawFrom);
-    if (EMAIL_RE.test(sender.email)) {
-      try {
-        const res = await fetch("https://api.brevo.com/v3/smtp/email", {
-          method: "POST",
-          headers: {
-            accept: "application/json",
-            "api-key": brevoKey,
-            "content-type": "application/json"
-          },
-          body: JSON.stringify({
-            sender: { name: sender.name, email: sender.email },
-            to: [{ email: safeTo, name: sanitizeHeaderSafeText(params.traderName || "Trader") }],
-            subject,
-            textContent,
-            htmlContent
-          }),
-          signal: AbortSignal.timeout(12e3)
-        });
-        if (res.ok) return true;
-        const errBody = await res.text().catch(() => "");
-        console.warn("Brevo email API failed:", res.status, errBody.slice(0, 200));
-      } catch (err) {
-        console.warn(
-          "Brevo email API error:",
-          err instanceof Error ? err.message : String(err)
-        );
-      }
-    }
-  }
-  const resendKey = cleanEnvValue(process.env.RESEND_API_KEY);
-  if (resendKey) {
-    const from2 = sanitizeHeaderSafeText(
-      cleanEnvValue(process.env.EMAIL_FROM) || cleanEnvValue(process.env.RESEND_FROM) || cleanEnvValue(process.env.SMTP_FROM) || "Usy FX Academy <onboarding@resend.dev>"
-    );
-    try {
-      const res = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${resendKey}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          from: from2,
-          to: [safeTo],
-          subject,
-          text: textContent,
-          html: htmlContent
-        }),
-        signal: AbortSignal.timeout(12e3)
-      });
-      if (res.ok) return true;
-      const errBody = await res.text().catch(() => "");
-      console.warn("Resend email API failed:", res.status, errBody.slice(0, 200));
-    } catch (err) {
-      console.warn(
-        "Resend email API error:",
-        err instanceof Error ? err.message : String(err)
-      );
-    }
-  }
-  const host = cleanEnvValue(process.env.SMTP_HOST);
-  const user = cleanEnvValue(process.env.SMTP_USER);
-  const pass = cleanEnvValue(process.env.SMTP_PASS);
-  if (!host || !user || !pass) {
-    return false;
-  }
-  const portNum = Number(cleanEnvValue(process.env.SMTP_PORT) || "587");
-  const port = Number.isFinite(portNum) && portNum > 0 && portNum <= 65535 ? portNum : 587;
-  const from = sanitizeHeaderSafeText(
-    cleanEnvValue(process.env.SMTP_FROM) || cleanEnvValue(process.env.EMAIL_FROM) || user
-  );
-  try {
-    const transporter = nodemailer.createTransport({
-      host,
-      port,
-      secure: port === 465,
-      auth: { user, pass },
-      connectionTimeout: 8e3,
-      greetingTimeout: 8e3,
-      socketTimeout: 1e4
-    });
-    await transporter.sendMail({
-      from,
-      to: safeTo,
-      subject,
-      text: textContent,
-      html: htmlContent
-    });
-    return true;
-  } catch (err) {
-    console.warn(
-      "Optional Prop Firm credentials SMTP email failed:",
-      err instanceof Error ? err.message : String(err)
-    );
-    return false;
-  }
+  return sendEmailViaConfiguredProviders({
+    to: params.to,
+    toName: params.traderName || "Trader",
+    subject,
+    textContent,
+    htmlContent
+  });
 }
 async function verifyAdminCaller(req) {
   const user = await verifyFirebaseBearerUser(req);
@@ -7711,7 +7734,7 @@ async function handlePropFirmPurchase(req, res) {
     });
     return;
   }
-  const emailed = !provision.alreadyProvisioned && provision.password ? await trySendPropCredentialsEmail({
+  const emailResult = !provision.alreadyProvisioned && provision.password ? await trySendPropCredentialsEmail({
     to: traderEmail,
     traderName,
     loginId: provision.loginId,
@@ -7719,7 +7742,7 @@ async function handlePropFirmPurchase(req, res) {
     accountSize: provision.accountSize,
     paymentReference,
     terminalUrl
-  }) : false;
+  }) : { sent: false, provider: getConfiguredEmailProvider() };
   sendJson(res, 200, {
     ok: true,
     loginId: provision.loginId,
@@ -7731,7 +7754,9 @@ async function handlePropFirmPurchase(req, res) {
     paymentReference,
     amountNgn: verifiedPayment.amountNgn,
     terminalUrl,
-    emailed,
+    emailed: emailResult.sent,
+    emailProvider: emailResult.provider,
+    emailError: emailResult.error,
     status: "success"
   });
 }
@@ -7806,7 +7831,7 @@ async function handlePropFirmAdminIssue(req, res) {
     });
     return;
   }
-  const emailed = !provision.alreadyProvisioned && provision.password ? await trySendPropCredentialsEmail({
+  const emailResult = !provision.alreadyProvisioned && provision.password ? await trySendPropCredentialsEmail({
     to: traderEmail,
     traderName,
     loginId: provision.loginId,
@@ -7814,7 +7839,7 @@ async function handlePropFirmAdminIssue(req, res) {
     accountSize: provision.accountSize,
     paymentReference,
     terminalUrl
-  }) : false;
+  }) : { sent: false, provider: getConfiguredEmailProvider() };
   sendJson(res, 200, {
     ok: true,
     loginId: provision.loginId,
@@ -7826,8 +7851,57 @@ async function handlePropFirmAdminIssue(req, res) {
     paymentReference,
     amountNgn,
     terminalUrl,
-    emailed,
+    emailed: emailResult.sent,
+    emailProvider: emailResult.provider,
+    emailError: emailResult.error,
     status: "success"
+  });
+}
+async function handlePropFirmTestEmail(req, res) {
+  if ((req.method || "POST").toUpperCase() !== "POST") {
+    sendJson(res, 405, { error: "Method not allowed." });
+    return;
+  }
+  let adminUser;
+  try {
+    adminUser = await verifyAdminCaller(req);
+  } catch (err) {
+    const status = err?.status || 403;
+    sendJson(res, status, {
+      error: err instanceof Error ? err.message : "Admin access required."
+    });
+    return;
+  }
+  let body = {};
+  try {
+    body = await readJsonBody(req) || {};
+  } catch {
+    body = {};
+  }
+  const recipient = sanitizeEmail(body.to || adminUser.email);
+  if (!EMAIL_RE.test(recipient)) {
+    sendJson(res, 400, { error: "Please provide a valid recipient email address." });
+    return;
+  }
+  const result = await sendEmailViaConfiguredProviders({
+    to: recipient,
+    toName: "USY FX Admin",
+    subject: "Usy FX Challenge Email Test",
+    textContent: `Your Usy FX Challenge email integration (${getConfiguredEmailProvider() || "none"}) is working properly!`,
+    htmlContent: `<div style="font-family:system-ui,sans-serif;padding:20px;color:#0f172a;"><h2>Email Test Successful</h2><p>Your Usy FX Challenge email integration is working properly via <strong>${escapeHtml(getConfiguredEmailProvider() || "unknown")}</strong>.</p></div>`
+  });
+  if (!result.sent) {
+    sendJson(res, 502, {
+      ok: false,
+      provider: result.provider,
+      error: result.error || "Failed to send test email."
+    });
+    return;
+  }
+  sendJson(res, 200, {
+    ok: true,
+    provider: result.provider,
+    to: recipient
   });
 }
 async function handlePropFirmRouter(req, res) {
@@ -7844,6 +7918,10 @@ async function handlePropFirmRouter(req, res) {
   const normalizedSub = sub.toLowerCase();
   if (normalizedSub === "tiers" || pathname.endsWith("/api/propfirm/tiers")) {
     await handlePropFirmTiers(req, res);
+    return;
+  }
+  if (normalizedSub === "test-email" || pathname.endsWith("/api/propfirm/test-email")) {
+    await handlePropFirmTestEmail(req, res);
     return;
   }
   if (normalizedSub === "admin-issue" || pathname.endsWith("/api/propfirm/admin-issue")) {
@@ -7924,6 +8002,7 @@ async function startServer() {
   app.get("/api/propfirm/tiers", handlePropFirmTiers);
   app.post("/api/propfirm/provision", handlePropFirmPurchase);
   app.post("/api/propfirm/admin-issue", handlePropFirmAdminIssue);
+  app.post("/api/propfirm/test-email", handlePropFirmTestEmail);
   app.all("/api/propfirm/*", handlePropFirmRouter);
   app.all("/api/v1", handleDeveloperApi);
   app.all("/api/v1/*", handleDeveloperApi);
