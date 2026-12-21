@@ -298,7 +298,8 @@ function parseSenderAddress(rawFrom: string): { name: string; email: string } {
   return { name: 'Usy FX Academy', email: cleaned };
 }
 
-function getConfiguredEmailProvider(): 'brevo' | 'resend' | 'smtp' | null {
+function getConfiguredEmailProvider(): 'webhook' | 'brevo' | 'resend' | 'smtp' | null {
+  if (cleanEnvValue(process.env.EMAIL_WEBHOOK_URL)) return 'webhook';
   if (cleanEnvValue(process.env.BREVO_API_KEY)) return 'brevo';
   if (cleanEnvValue(process.env.RESEND_API_KEY)) return 'resend';
   if (
@@ -313,7 +314,7 @@ function getConfiguredEmailProvider(): 'brevo' | 'resend' | 'smtp' | null {
 
 interface EmailDeliveryResult {
   sent: boolean;
-  provider: 'brevo' | 'resend' | 'smtp' | null;
+  provider: 'webhook' | 'brevo' | 'resend' | 'smtp' | null;
   error?: string;
 }
 
@@ -330,6 +331,42 @@ async function sendEmailViaConfiguredProviders(params: {
   }
 
   const errors: string[] = [];
+
+  // 0. Optional Google Apps Script Gmail Web App (no API key needed; HTTPS port 443)
+  const webhookUrlRaw = cleanEnvValue(process.env.EMAIL_WEBHOOK_URL);
+  if (webhookUrlRaw) {
+    try {
+      const parsedWebhook = new URL(webhookUrlRaw);
+      const allowedHost = parsedWebhook.hostname.toLowerCase() === 'script.google.com';
+      if (parsedWebhook.protocol !== 'https:' || !allowedHost) {
+        errors.push('EMAIL_WEBHOOK_URL must be an https://script.google.com/... Web App URL.');
+      } else {
+        const res = await fetch(parsedWebhook.toString(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            to: safeTo,
+            subject: sanitizeHeaderSafeText(params.subject),
+            text: params.textContent,
+            html: params.htmlContent,
+          }),
+          redirect: 'follow',
+          signal: AbortSignal.timeout(15_000),
+        });
+        const respText = await res.text().catch(() => '');
+        if (res.ok && !/error|exception|unauthorized/i.test(respText.slice(0, 120))) {
+          return { sent: true, provider: 'webhook' };
+        }
+        const msg = `Gmail Webhook HTTP ${res.status}: ${respText.slice(0, 180)}`;
+        console.warn(msg);
+        errors.push(msg);
+      }
+    } catch (err) {
+      const msg = `Gmail Webhook error: ${err instanceof Error ? err.message : String(err)}`;
+      console.warn(msg);
+      errors.push(msg);
+    }
+  }
 
   // 1. Brevo HTTPS API (works on Render Free Tier port 443, supports free Gmail sender)
   const brevoKey = cleanEnvValue(process.env.BREVO_API_KEY);

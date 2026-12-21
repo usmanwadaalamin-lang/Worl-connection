@@ -349,19 +349,37 @@ export const AdminPropIssueCard: React.FC<AdminPropIssueCardProps> = ({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {issued.password && !issued.alreadyProvisioned && (
-              <button
-                type="button"
-                onClick={() =>
-                  handleCopy(
-                    `Usy FX Challenge ($${issued.accountSize.toLocaleString('en-US')})\nLogin ID: ${issued.loginId}\nPassword: ${issued.password}\nTerminal: ${issued.terminalUrl || terminalUrl}\nRef: ${issued.paymentReference}`,
-                    'all',
-                  )
-                }
-                className="min-h-[34px] px-3 rounded-lg bg-emerald-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                {copied === 'all' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copied === 'all' ? 'Copied All' : 'Copy Credentials'}</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleCopy(
+                      `Usy FX Challenge ($${issued.accountSize.toLocaleString('en-US')})\nLogin ID: ${issued.loginId}\nPassword: ${issued.password}\nTerminal: ${issued.terminalUrl || terminalUrl}\nRef: ${issued.paymentReference}`,
+                      'all',
+                    )
+                  }
+                  className="min-h-[34px] px-3 rounded-lg bg-emerald-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copied === 'all' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copied === 'all' ? 'Copied All' : 'Copy Credentials'}</span>
+                </button>
+                <a
+                  href={`mailto:${encodeURIComponent(issued.traderEmail)}?subject=${encodeURIComponent(`Your Usy FX Challenge Account ($${issued.accountSize.toLocaleString('en-US')})`)}&body=${encodeURIComponent(`Hello ${issued.traderName},\n\nYour $${issued.accountSize.toLocaleString('en-US')} Usy FX Challenge account is ready!\n\nLogin ID: ${issued.loginId}\nPassword: ${issued.password}\nReference: ${issued.paymentReference}\nTrading Terminal: ${issued.terminalUrl || terminalUrl}\n\nRules: 10% Profit Target | 5% Daily Loss | 10% Max Drawdown | 3 Min Trading Days.\nPlease save your password securely.`)}`}
+                  className="min-h-[34px] px-3 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <Mail className="w-3.5 h-3.5" />
+                  <span>Send via Email App</span>
+                </a>
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(`Hello ${issued.traderName}, your $${issued.accountSize.toLocaleString('en-US')} Usy FX Challenge account is ready!\n\nLogin ID: ${issued.loginId}\nPassword: ${issued.password}\nTerminal: ${issued.terminalUrl || terminalUrl}\nRef: ${issued.paymentReference}`)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[34px] px-3 rounded-lg bg-green-600 hover:bg-green-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <span>Send via WhatsApp</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </>
             )}
             <a
               href={issued.terminalUrl || terminalUrl}

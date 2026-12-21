@@ -7388,6 +7388,7 @@ function parseSenderAddress(rawFrom) {
   return { name: "Usy FX Academy", email: cleaned };
 }
 function getConfiguredEmailProvider() {
+  if (cleanEnvValue(process.env.EMAIL_WEBHOOK_URL)) return "webhook";
   if (cleanEnvValue(process.env.BREVO_API_KEY)) return "brevo";
   if (cleanEnvValue(process.env.RESEND_API_KEY)) return "resend";
   if (cleanEnvValue(process.env.SMTP_HOST) && cleanEnvValue(process.env.SMTP_USER) && cleanEnvValue(process.env.SMTP_PASS)) {
@@ -7401,6 +7402,40 @@ async function sendEmailViaConfiguredProviders(params) {
     return { sent: false, provider: null, error: "Invalid recipient email address." };
   }
   const errors = [];
+  const webhookUrlRaw = cleanEnvValue(process.env.EMAIL_WEBHOOK_URL);
+  if (webhookUrlRaw) {
+    try {
+      const parsedWebhook = new URL(webhookUrlRaw);
+      const allowedHost = parsedWebhook.hostname.toLowerCase() === "script.google.com";
+      if (parsedWebhook.protocol !== "https:" || !allowedHost) {
+        errors.push("EMAIL_WEBHOOK_URL must be an https://script.google.com/... Web App URL.");
+      } else {
+        const res = await fetch(parsedWebhook.toString(), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            to: safeTo,
+            subject: sanitizeHeaderSafeText(params.subject),
+            text: params.textContent,
+            html: params.htmlContent
+          }),
+          redirect: "follow",
+          signal: AbortSignal.timeout(15e3)
+        });
+        const respText = await res.text().catch(() => "");
+        if (res.ok && !/error|exception|unauthorized/i.test(respText.slice(0, 120))) {
+          return { sent: true, provider: "webhook" };
+        }
+        const msg = `Gmail Webhook HTTP ${res.status}: ${respText.slice(0, 180)}`;
+        console.warn(msg);
+        errors.push(msg);
+      }
+    } catch (err) {
+      const msg = `Gmail Webhook error: ${err instanceof Error ? err.message : String(err)}`;
+      console.warn(msg);
+      errors.push(msg);
+    }
+  }
   const brevoKey = cleanEnvValue(process.env.BREVO_API_KEY);
   if (brevoKey) {
     const rawFrom = cleanEnvValue(process.env.EMAIL_FROM) || cleanEnvValue(process.env.BREVO_FROM) || cleanEnvValue(process.env.SMTP_FROM) || OWNER_ADMIN_EMAIL2;
